@@ -59,6 +59,15 @@ export async function comparePassword(password: string, hash?: string | null): P
   return await bcrypt.compare(password, hash)
 }
 
+export function genPassword(length = 12): string {
+  const chars = '0123456789abcdefghijklmnopqrstuvwxyz!@#$%^&*()ABCDEFGHIJKLMNOPQRSTUVWXYZ'
+  let password = ''
+  for (let i = 0; i < length; i++) {
+    password += chars[crypto.randomInt(chars.length)]
+  }
+  return password
+}
+
 export function generateShortUUID(length: number = 32, encoding: BufferEncoding = 'base64url'): string {
   const bytes = Math.ceil((length * 3) / 4) // adapt to real length
   return crypto.randomBytes(bytes).toString(encoding)

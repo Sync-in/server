@@ -111,12 +111,14 @@ export function createLightSlug(input: string) {
     .replace(/[\u0300-\u036f]/g, '')
 }
 
-export function genPassword(length = 12) {
+export function genPassword(length = 12): string {
   const chars = '0123456789abcdefghijklmnopqrstuvwxyz!@#$%^&*()ABCDEFGHIJKLMNOPQRSTUVWXYZ'
+  const maxUnbiasedValue = Math.floor(0x100000000 / chars.length) * chars.length
   let password = ''
-  for (let i = 0; i <= length; i++) {
-    const randomNumber = Math.floor(Math.random() * chars.length)
-    password += chars.substring(randomNumber, randomNumber + 1)
+  while (password.length < length) {
+    const randomValue = globalThis.crypto.getRandomValues(new Uint32Array(1))[0]
+    if (randomValue >= maxUnbiasedValue) continue
+    password += chars[randomValue % chars.length]
   }
   return password
 }
