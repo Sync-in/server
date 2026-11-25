@@ -273,16 +273,16 @@ export class SharesManager {
     if ('storageQuota' in shareDiffProps) {
       void this.filesQuotaManager.updateStorageQuota(shareId, FILE_REPOSITORY.SHARE, shareDiffProps.storageQuota as number | null)
     }
-    // check & update members
-    const linkMembers: ShareMemberDto[] = await this.createOrUpdateLinksAsMembers(user, share, LINK_TYPE.SHARE, createOrUpdateShareDto.links)
     // intersect share permissions for members
     for (const m of createOrUpdateShareDto.members) {
       m.permissions = intersectPermissions(share.file.permissions!, m.permissions ?? '')
     }
-    // intersect share permissions for links
-    for (const l of linkMembers) {
+    // intersect share permissions for links before creating new ones
+    for (const l of createOrUpdateShareDto.links) {
       l.permissions = intersectPermissions(share.file.permissions!, l.permissions ?? '')
     }
+    // check & update members
+    const linkMembers: ShareMemberDto[] = await this.createOrUpdateLinksAsMembers(user, share, LINK_TYPE.SHARE, createOrUpdateShareDto.links)
     await this.updateMembers(user, share, share.members, [...createOrUpdateShareDto.members, ...linkMembers])
     return this.getShareWithMembers(user, share.id, asAdmin)
   }

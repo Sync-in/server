@@ -213,6 +213,23 @@ describe(SharesManager.name, () => {
     })
   })
 
+  describe('updateShare link permission delegation', () => {
+    it('intersects new link permissions before creating the link', async () => {
+      const share = { id: 10, name: 'Share', file: { permissions: 'so' }, members: [] } as any
+      const link = { id: -1, permissions: 'a:m:d', linkSettings: { uuid: 'new-link' } } as any
+      vi.spyOn(service, 'getShareWithMembers').mockResolvedValue(share)
+      sharesQueriesMock.updateShare.mockResolvedValueOnce(true)
+      vi.mocked(intersectPermissions).mockReturnValueOnce('')
+      const createLinkSpy = vi.spyOn<any, any>(service as any, 'createLinkFromSpaceOrShare').mockResolvedValue(void 0)
+      vi.spyOn<any, any>(service as any, 'notifyGuestLink').mockResolvedValue(void 0)
+
+      await service.updateShare(user, share.id, { name: share.name, members: [], links: [link] } as any)
+
+      expect(intersectPermissions).toHaveBeenCalledWith('so', 'a:m:d')
+      expect(createLinkSpy).toHaveBeenCalledWith(user, 'new-link', share.id, LINK_TYPE.SHARE, expect.objectContaining({ permissions: '' }))
+    })
+  })
+
   describe('generateLinkUUID', () => {
     it('loops until a unique UUID is found', async () => {
       vi.mocked(commonFunctions.generateShortUUID).mockReturnValueOnce('aaa').mockReturnValueOnce('bbb')
