@@ -12,14 +12,16 @@ Members can read an accessible space. Additional operations are granted independ
 
 | Operation | Backend permission | Meaning                                                 |
 |-----------|--------------------|---------------------------------------------------------|
-| Add       | `ADD`              | Create, upload, copy, or move content into a location   |
+| Add       | `ADD`              | Create content or add it at a destination               |
 | Modify    | `MODIFY`           | Edit content and manage locks                           |
 | Delete    | `DELETE`           | Delete content or move it out of its current location   |
 | Anchor    | `SHARE_INSIDE`     | Add personal content as a virtual root inside the space |
 | Share     | `SHARE_OUTSIDE`    | Create a share from content exposed by the space        |
 
-A move requires `DELETE` on the source and `ADD` on the destination. Space managers receive every space-level operation and can manage the space, its
-members, roots, quota, indexing setting, and shares. This does not bypass the permissions attached to an anchored root.
+A move requires `DELETE` on the source and `ADD` on the destination; replacing an existing destination also requires destination `DELETE`. A regular
+file copied over another regular file is an in-place `MODIFY`, while structural replacement requires destination `ADD` and `DELETE`. See the
+[file operation permission matrix](../files/files.md#permission-matrix) for the complete rules. Space managers receive every space-level operation
+and can manage the space, its members, roots, quota, indexing setting, and shares. This does not bypass the permissions attached to an anchored root.
 
 ## Anchored root model
 

@@ -5,6 +5,9 @@ one exact resource, which may be either a file or a collection. It is not a
 stateless compatibility response: the token remains usable for refresh, discovery,
 unlock, and protected operations until it is removed or expires.
 
+WebDAV methods use the same [file operation permission matrix](../files/files.md#permission-matrix) as the browser, API, and synchronization routes.
+Protocol preconditions and lock tokens do not replace the required content permissions.
+
 ## Lock lifecycle
 
 - `LOCK` creates an exclusive or shared lock and returns its opaque token in the

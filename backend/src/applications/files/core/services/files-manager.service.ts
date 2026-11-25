@@ -31,15 +31,16 @@ import { SAMPLE_DOCUMENT_EXTENSIONS, SAMPLE_PATH_WITHOUT_EXT } from '../constant
 import type { CompressFileDto, DownloadFileDto } from '../../operations/dto/file-operations.dto.js'
 import type { DeleteFileOptions } from '../interfaces/delete-file.interface.js'
 import type { FileDBProps } from '../interfaces/file-db-props.interface.js'
+import type { CopyMoveDestinationMode } from '../interfaces/copy-move-file.interface.js'
 import type { FileLock } from '../../locks/interfaces/file-lock.interface.js'
 import type { FileLockProps } from '../interfaces/file-props.interface.js'
 import type { FileThumbnail } from '../interfaces/file-thumbnail.interface.js'
 import { SaveStreamOptions } from '../interfaces/save-stream.interface.js'
-import { FileError, SourceCleanupError } from '../models/file-error.js'
+import { DestinationChangedError, FileError, SourceCleanupError } from '../models/file-error.js'
 import { LockConflict } from '../../locks/models/file-lock-error.js'
 import {
   checkFileName,
-  copyFileContent,
+  copyFileContentToExisting,
   copyFiles,
   createEmptyFile,
   dirName,
@@ -59,6 +60,7 @@ import {
   removeFiles,
   temporaryFilePath,
   touchFile,
+  truncateExistingFile,
   uniqueDatedFilePath,
   uniqueFilePathFromDir,
   writeUploadFromStream,
@@ -88,7 +90,7 @@ import { FILE_ERROR } from '../constants/errors.js'
 
 @Injectable()
 export class FilesManager {
-  // Spaces permissions are checked in the space guard, except for the copy/move destination
+  // Request permissions are checked in the space guard. Dynamic filesystem operations also enforce their resolved destination permission here.
   private logger = new Logger(FilesManager.name)
 
   constructor(
@@ -366,7 +368,7 @@ export class FilesManager {
             await removeFiles(tmpFile).catch((error) =>
               this.logger.warn({ tag: this.saveMultipart.name, ...toErrorLog(error, `Failed to remove temporary upload ${tmpFile}`) })
             )
-            if (postMethod && this.isMoveDestinationExistsError(e, dstFile)) {
+            if (postMethod && this.isDestinationExistsError(e, dstFile)) {
               throw new FileError(HttpStatus.METHOD_NOT_ALLOWED, 'Resource already exists')
             }
             if (isMultipartFileTooLargeError(e)) {
@@ -429,21 +431,46 @@ export class FilesManager {
   async mkFile(user: UserModel, space: SpaceEnv, overwrite = false, checkLocks = true, checkDocument = false): Promise<void> {
     this.checkNotTrashRepository(space)
     checkFileName(space.realPath)
-    if (!overwrite && (await isPathExists(space.realPath))) {
+    const fileExists = await isPathExists(space.realPath)
+    if (fileExists && !overwrite) {
       throw new FileError(HttpStatus.BAD_REQUEST, 'Resource already exists')
+    }
+    if (fileExists && (await isPathIsDir(space.realPath))) {
+      throw new FileError(HttpStatus.BAD_REQUEST, 'The destination is not a file')
+    }
+    if (!haveSpaceEnvPermissions(space, fileExists ? SPACE_OPERATION.MODIFY : SPACE_OPERATION.ADD)) {
+      throw new FileError(
+        HttpStatus.FORBIDDEN,
+        fileExists ? 'You are not allowed to overwrite the destination' : 'You are not allowed to create the destination'
+      )
     }
     if (checkLocks) {
       await this.filesLockManager.checkConflicts(space.dbFile, DEPTH.RESOURCE, { userId: user.id })
     }
     // use sample documents when possible
     const fileExtension = path.extname(space.realPath).slice(1)
-    if (checkDocument && SAMPLE_DOCUMENT_EXTENSIONS.has(fileExtension)) {
-      const srcSample = path.join(path.dirname(fileURLToPath(import.meta.url)), `${SAMPLE_PATH_WITHOUT_EXT}.${fileExtension}`)
-      await copyFileContent(srcSample, space.realPath)
-      // emit file event
-      FileEvent.emit('event', { user, space, action: ACTION.ADD, rPath: space.realPath })
-    } else {
-      await createEmptyFile(space.realPath)
+    const useSample = checkDocument && SAMPLE_DOCUMENT_EXTENSIONS.has(fileExtension)
+    try {
+      if (useSample) {
+        const srcSample = path.join(path.dirname(fileURLToPath(import.meta.url)), `${SAMPLE_PATH_WITHOUT_EXT}.${fileExtension}`)
+        if (fileExists) {
+          await copyFileContentToExisting(srcSample, space.realPath)
+        } else {
+          await fs.copyFile(srcSample, space.realPath, fs.constants.COPYFILE_EXCL)
+        }
+      } else if (fileExists) {
+        await truncateExistingFile(space.realPath)
+      } else {
+        await createEmptyFile(space.realPath)
+      }
+    } catch (error) {
+      if (error instanceof DestinationChangedError || (!fileExists && this.isDestinationExistsError(error, space.realPath))) {
+        throw new FileError(HttpStatus.CONFLICT, 'The destination changed during the operation')
+      }
+      throw error
+    }
+    if (fileExists || useSample) {
+      FileEvent.emit('event', { user, space, action: fileExists ? ACTION.UPDATE : ACTION.ADD, rPath: space.realPath })
     }
   }
 
@@ -482,34 +509,8 @@ export class FilesManager {
       this.logger.warn({ tag: this.copyMove.name, msg: `is not allowed to access to this space repository : ${dstSpace.repository}` })
       throw new FileError(HttpStatus.FORBIDDEN, 'You are not allowed to access to this repository')
     }
-    if (!haveSpaceEnvPermissions(dstSpace, SPACE_OPERATION.ADD)) {
-      this.logger.warn({
-        tag: this.copyMove.name,
-        msg: `is not allowed to copy/move on this space : *${dstSpace.alias}* (${dstSpace.id}) : ${dstSpace.url}`
-      })
-      throw new FileError(HttpStatus.FORBIDDEN, 'You are not allowed to copy/move on the destination')
-    }
-    if (dstSpace.quotaIsExceeded) {
-      this.logger.warn({ tag: this.copyMove.name, msg: `quota is exceeded for *${dstSpace.alias}* (${dstSpace.id})` })
-      throw new FileError(HttpStatus.INSUFFICIENT_STORAGE, FILE_ERROR.STORAGE_QUOTA_EXCEEDED)
-    }
     if (!(await isPathExists(srcSpace.realPath))) {
       throw new FileError(HttpStatus.NOT_FOUND, 'Location not found')
-    }
-    if (!(await isPathExists(dirName(dstSpace.realPath)))) {
-      if (mkdirDstParentPath) {
-        try {
-          await makeDir(dirName(dstSpace.realPath), true)
-        } catch (e) {
-          this.logger.error({
-            tag: this.copyMove.name,
-            msg: `Cannot create parent directory for destination ${dstSpace.realPath} : ${toErrorMessage(e)}`
-          })
-          throw new FileError(HttpStatus.INTERNAL_SERVER_ERROR, 'Cannot create parent directory for destination')
-        }
-      } else {
-        throw new FileError(HttpStatus.CONFLICT, 'Parent must exists')
-      }
     }
     if (srcSpace.realPath === dstSpace.realPath) {
       throw new FileError(HttpStatus.FORBIDDEN, 'Cannot copy/move source onto itself')
@@ -530,40 +531,54 @@ export class FilesManager {
        */
       throw new FileError(HttpStatus.BAD_REQUEST, 'An anchored file already has this name')
     }
-    if (!overwrite && (await isPathExists(dstSpace.realPath))) {
+    const [destinationExists, isDir] = await Promise.all([isPathExists(dstSpace.realPath), isPathIsDir(srcSpace.realPath)])
+    let destinationMode: CopyMoveDestinationMode = 'add'
+    if (overwrite && destinationExists && !isSameResourceMove) {
+      destinationMode = !isMove && !isDir && !(await isPathIsDir(dstSpace.realPath)) ? 'update' : 'replace'
+    }
+    const hasDestinationPermission =
+      destinationMode === 'update'
+        ? haveSpaceEnvPermissions(dstSpace, SPACE_OPERATION.MODIFY)
+        : haveSpaceEnvPermissions(dstSpace, SPACE_OPERATION.ADD) &&
+          (destinationMode !== 'replace' || haveSpaceEnvPermissions(dstSpace, SPACE_OPERATION.DELETE))
+    if (!hasDestinationPermission) {
+      this.logger.warn({
+        tag: this.copyMove.name,
+        msg: `is not allowed to copy/move on this space : *${dstSpace.alias}* (${dstSpace.id}) : ${dstSpace.url}`
+      })
+      throw new FileError(HttpStatus.FORBIDDEN, 'You are not allowed to copy/move on the destination')
+    }
+    if (!overwrite && destinationExists && !isSameResourceMove) {
       /* Handle case-sensitive (in renaming context):
         srcSpace.url = '/space/sync-in/code.ts'
         dstSpace.url = '/space/sync-in/code.TS'
        The destination exists because it's the same file, bypass this
      */
-      if (!isSameResourceMove) {
-        throw new FileError(dav ? HttpStatus.PRECONDITION_FAILED : HttpStatus.BAD_REQUEST, 'The destination already exists')
-      }
+      throw new FileError(dav ? HttpStatus.PRECONDITION_FAILED : HttpStatus.BAD_REQUEST, 'The destination already exists')
     }
+    const destinationParentPath = dirName(dstSpace.realPath)
+    const destinationParentExists = await isPathExists(destinationParentPath)
+    if (!destinationParentExists && !mkdirDstParentPath) {
+      throw new FileError(HttpStatus.CONFLICT, 'Parent must exists')
+    }
+    if (dstSpace.quotaIsExceeded) {
+      this.logger.warn({ tag: this.copyMove.name, msg: `quota is exceeded for *${dstSpace.alias}* (${dstSpace.id})` })
+      throw new FileError(HttpStatus.INSUFFICIENT_STORAGE, FILE_ERROR.STORAGE_QUOTA_EXCEEDED)
+    }
+    const effectiveOverwrite = overwrite && destinationExists
 
-    const isDir = await isPathIsDir(srcSpace.realPath)
-
-    if (dstSpace.storageQuota) {
-      // Skip validation when moving to the same space; for copy operations, run all checks.
-      if (!isMove || (isMove && srcSpace.id !== dstSpace.id)) {
-        const size = isDir ? (await dirSize(srcSpace.realPath))[0] : await fileSize(srcSpace.realPath)
-        if (dstSpace.willExceedQuota(size)) {
-          this.logger.warn({ tag: this.copyMove.name, msg: `${FILE_ERROR.STORAGE_QUOTA_EXCEEDED} for *${dstSpace.alias}* (${dstSpace.id})` })
-          throw new FileError(HttpStatus.INSUFFICIENT_STORAGE, FILE_ERROR.STORAGE_QUOTA_EXCEEDED)
-        }
+    // Skip validation when moving to the same space; for copy operations, run all checks.
+    if (dstSpace.storageQuota && (!isMove || srcSpace.id !== dstSpace.id)) {
+      const size = isDir ? (await dirSize(srcSpace.realPath))[0] : await fileSize(srcSpace.realPath)
+      if (dstSpace.willExceedQuota(size)) {
+        this.logger.warn({ tag: this.copyMove.name, msg: `${FILE_ERROR.STORAGE_QUOTA_EXCEEDED} for *${dstSpace.alias}* (${dstSpace.id})` })
+        throw new FileError(HttpStatus.INSUFFICIENT_STORAGE, FILE_ERROR.STORAGE_QUOTA_EXCEEDED)
       }
     }
 
     // check lock conflicts on source and destination
-    let recursive: boolean
-    let depth: LOCK_DEPTH
-    if (dav?.depth) {
-      recursive = dav.depth === DEPTH.INFINITY
-      depth = dav.depth
-    } else {
-      recursive = isDir
-      depth = recursive ? DEPTH.INFINITY : DEPTH.RESOURCE
-    }
+    const recursive = dav ? dav.depth === DEPTH.INFINITY : isDir
+    const depth = dav?.depth ?? (recursive ? DEPTH.INFINITY : DEPTH.RESOURCE)
     if (isMove) {
       // check source
       await this.filesLockManager.checkConflicts(srcSpace.dbFile, depth, { userId: user.id, lockTokens: dav?.lockTokens })
@@ -579,6 +594,18 @@ export class FilesManager {
           })
         : undefined
 
+    if (!destinationParentExists) {
+      try {
+        await makeDir(destinationParentPath, true)
+      } catch (e) {
+        this.logger.error({
+          tag: this.copyMove.name,
+          msg: `Cannot create parent directory for destination ${dstSpace.realPath} : ${toErrorMessage(e)}`
+        })
+        throw new FileError(HttpStatus.INTERNAL_SERVER_ERROR, 'Cannot create parent directory for destination')
+      }
+    }
+
     const deleteDestination = (): Promise<void> => {
       if (isSameResourceMove) return Promise.resolve()
       const options: DeleteFileOptions = { preserveExactLocks: true }
@@ -587,7 +614,7 @@ export class FilesManager {
     }
 
     // Task transfers defer overwrite handling until their staged content is ready to commit.
-    if (!useTaskTransfer && overwrite && (await isPathExists(dstSpace.realPath))) {
+    if (!useTaskTransfer && destinationMode === 'replace') {
       await deleteDestination()
     }
 
@@ -595,9 +622,9 @@ export class FilesManager {
     if (isMove) {
       let sourceCleanupError: SourceCleanupError | undefined
       if (useTaskTransfer && signal) {
-        sourceCleanupError = await this.filesTasksTransfer.move(user, srcSpace, dstSpace, overwrite, isDir, signal, deleteDestination)
+        sourceCleanupError = await this.filesTasksTransfer.move(user, srcSpace, dstSpace, effectiveOverwrite, isDir, signal, deleteDestination)
       } else {
-        await moveFiles(srcSpace.realPath, dstSpace.realPath, overwrite)
+        await moveFiles(srcSpace.realPath, dstSpace.realPath, effectiveOverwrite)
       }
       // emit a file event when the source space is different from the destination space
       if (srcSpace.realBasePath !== dstSpace.realBasePath) {
@@ -614,16 +641,33 @@ export class FilesManager {
         throw sourceCleanupError
       }
     } else {
-      if (isTaskContext) {
-        if (!signal) {
-          throw new Error('An abort signal is required for a copy task')
+      if (isTaskContext && !signal) throw new Error('An abort signal is required for a copy task')
+      try {
+        if (isTaskContext && signal) {
+          await this.filesTasksTransfer.copy(user, srcSpace, dstSpace, {
+            deleteDestination,
+            destinationMode,
+            isDirectory: isDir,
+            overwrite: effectiveOverwrite,
+            recursive,
+            signal
+          })
+        } else if (destinationMode === 'update') {
+          await copyFileContentToExisting(srcSpace.realPath, dstSpace.realPath)
+        } else {
+          await copyFiles(srcSpace.realPath, dstSpace.realPath, effectiveOverwrite, recursive)
         }
-        await this.filesTasksTransfer.copy(user, srcSpace, dstSpace, overwrite, recursive, isDir, signal, deleteDestination)
-      } else {
-        await copyFiles(srcSpace.realPath, dstSpace.realPath, overwrite, recursive)
+      } catch (error) {
+        if (destinationMode === 'add' && this.isDestinationExistsError(error, dstSpace.realPath)) {
+          throw new FileError(dav ? HttpStatus.PRECONDITION_FAILED : HttpStatus.BAD_REQUEST, 'The destination already exists')
+        }
+        if (error instanceof DestinationChangedError) {
+          throw new FileError(HttpStatus.CONFLICT, error.message)
+        }
+        throw error
       }
       // emit file event
-      FileEvent.emit('event', { user, space: dstSpace, action: ACTION.ADD, rPath: dstSpace.realPath })
+      FileEvent.emit('event', { user, space: dstSpace, action: destinationMode === 'update' ? ACTION.UPDATE : ACTION.ADD, rPath: dstSpace.realPath })
     }
   }
 
@@ -1003,9 +1047,9 @@ export class FilesManager {
     return space.inTrashRepository && Array.isArray(space.paths) && space.paths.length === 0
   }
 
-  private isMoveDestinationExistsError(error: unknown, destination: string): boolean {
+  private isDestinationExistsError(error: unknown, destination: string): boolean {
     return (
-      (error as NodeJS.ErrnoException)?.code === 'EEXIST' ||
+      ['EEXIST', 'ERR_FS_CP_EEXIST'].includes((error as NodeJS.ErrnoException)?.code || '') ||
       (error instanceof Error && (error.message === 'dest already exists.' || error.message === `'${destination}' already exists`))
     )
   }

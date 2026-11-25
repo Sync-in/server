@@ -852,7 +852,9 @@ describe(UsersManager.name, () => {
     const [p, m] = (await usersManager.getAvatar(userTest.login, false, true)) as [string, string]
     expect(fileName(p)).toBe('avatar.png')
     expect(m).toBe(pngMimeType)
-    vi.spyOn(imageModule, 'generateAvatar').mockImplementation(() => errStream('gen error'))
+    const generateAvatarSpy = vi.spyOn(imageModule, 'generateAvatar').mockRejectedValueOnce(new Error('generation error'))
+    await expect(usersManager.getAvatar(userTest.login, true)).rejects.toThrow('Unable to create avatar')
+    generateAvatarSpy.mockImplementationOnce(() => errStream('stream error'))
     await expect(usersManager.getAvatar(userTest.login, true)).rejects.toThrow('Unable to create avatar')
     usersManager.findUser = vi.fn().mockResolvedValue(null)
     await expect(usersManager.getAvatar(userTest.login, true)).rejects.toThrow('avatar not found')

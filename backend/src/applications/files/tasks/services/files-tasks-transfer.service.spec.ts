@@ -50,7 +50,14 @@ describe(FilesTasksTransfer.name, () => {
     const dstSpace = { realPath: dstPath } as any
     await writeFile(srcPath, content)
 
-    await service.copy({ id: 7 } as any, srcSpace, dstSpace, false, false, false, new AbortController().signal, vi.fn())
+    await service.copy({ id: 7 } as any, srcSpace, dstSpace, {
+      deleteDestination: vi.fn(),
+      destinationMode: 'add',
+      isDirectory: false,
+      overwrite: false,
+      recursive: false,
+      signal: new AbortController().signal
+    })
 
     expect(srcSpace.task.props).toMatchObject({
       progress: 100,
@@ -116,6 +123,71 @@ describe(FilesTasksTransfer.name, () => {
     expect(path.basename(temporaryPath)).toBe(`${filesUtils.temporaryFilePrefix(userId, FILE_OPERATION.COPY, taskId)}destination.txt`)
     await expect(readFile(dstPath, 'utf8')).resolves.toBe('content')
     await expect(access(temporaryPath)).rejects.toMatchObject({ code: 'ENOENT' })
+  })
+
+  it('updates an existing file without deleting it through the public copy operation', async () => {
+    const srcSpace = {
+      realPath: srcPath,
+      task: { id: taskId, type: FILE_OPERATION.COPY, cacheKey, props: {} }
+    } as any
+    const dstSpace = { realPath: dstPath } as any
+    const deleteDestination = vi.fn()
+    await writeFile(srcPath, 'new content')
+    await writeFile(dstPath, 'existing content')
+    const destinationInode = (await fs.stat(dstPath)).ino
+
+    await service.copy({ id: userId } as any, srcSpace, dstSpace, {
+      deleteDestination,
+      destinationMode: 'update',
+      isDirectory: false,
+      overwrite: true,
+      recursive: false,
+      signal: new AbortController().signal
+    })
+
+    expect(deleteDestination).not.toHaveBeenCalled()
+    await expect(readFile(dstPath, 'utf8')).resolves.toBe('new content')
+    await expect(fs.stat(dstPath)).resolves.toMatchObject({ ino: destinationInode })
+  })
+
+  it('keeps an existing file when a staged update fails before publication', async () => {
+    const error = new Error('commit rejected')
+    await writeFile(srcPath, 'new content')
+    await writeFile(dstPath, 'existing content')
+
+    await expect(
+      copyAbortable({
+        beforeCommit: async () => {
+          throw error
+        },
+        destinationMode: 'update',
+        overwrite: true,
+        signal: new AbortController().signal,
+        stagingDir
+      })
+    ).rejects.toBe(error)
+
+    await expect(readFile(dstPath, 'utf8')).resolves.toBe('existing content')
+    await expect(readdir(stagingDir)).resolves.toEqual([])
+  })
+
+  it('does not delete an existing file when staged publication fails', async () => {
+    const error = new Error('publication failed')
+    await writeFile(srcPath, 'new content')
+    await writeFile(dstPath, 'existing content')
+    vi.spyOn(filesUtils, 'copyFileContentToExisting').mockRejectedValueOnce(error)
+
+    await expect(
+      copyAbortable({
+        destinationMode: 'update',
+        overwrite: true,
+        signal: new AbortController().signal,
+        stagingDir
+      })
+    ).rejects.toBe(error)
+
+    await expect(readFile(dstPath, 'utf8')).resolves.toBe('existing content')
+    await expect(readdir(stagingDir)).resolves.toEqual([])
   })
 
   it('cleans the temporary destination when copy is cancelled', async () => {

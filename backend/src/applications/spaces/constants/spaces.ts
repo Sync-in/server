@@ -41,7 +41,7 @@ export const SPACE_HTTP_PERMISSION: Record<string, SPACE_OPERATION | null> = {
   PROPPATCH: SPACE_OPERATION.MODIFY,
   DELETE: SPACE_OPERATION.DELETE,
   MOVE: SPACE_OPERATION.DELETE, // `DELETE` permission must be checked on the source, `ADD` permission must be checked on the destination
-  COPY: null, // `ADD` permission must be checked on destination
+  COPY: null, // Destination permissions depend on whether the operation adds, updates, or replaces the target.
   LOCK: SPACE_OPERATION.MODIFY,
   UNLOCK: SPACE_OPERATION.MODIFY
 } as const

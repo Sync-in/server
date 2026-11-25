@@ -15,7 +15,7 @@ import { DEFAULT_CHECKSUM_ALGORITHM, DEFAULT_HIGH_WATER_MARK, EXTRA_MIMES_TYPE, 
 import type { FileDBProps } from '../interfaces/file-db-props.interface.js'
 import type { FileProps } from '../interfaces/file-props.interface.js'
 import type { WriteFromStreamOptions, WriteUploadStreamOptions } from '../interfaces/write-stream.interface.js'
-import { FileError } from '../models/file-error.js'
+import { DestinationChangedError, FileError } from '../models/file-error.js'
 import { maxFileSizeExceededError } from './errors.js'
 
 export function sanitizePath(fPath: string): string {
@@ -147,7 +147,42 @@ export async function fileSize(rPath: string): Promise<number> {
 }
 
 export function createEmptyFile(rPath: string): Promise<void> {
-  return fs.writeFile(rPath, '')
+  return fs.writeFile(rPath, '', { flag: 'wx' })
+}
+
+async function openExistingFile(rPath: string) {
+  try {
+    return await fs.open(rPath, 'r+')
+  } catch (error) {
+    if (['ENOENT', 'ENOTDIR'].includes((error as NodeJS.ErrnoException)?.code || '')) throw new DestinationChangedError()
+    throw error
+  }
+}
+
+export async function truncateExistingFile(rPath: string): Promise<void> {
+  const handle = await openExistingFile(rPath)
+  try {
+    await handle.truncate(0)
+  } finally {
+    await handle.close()
+  }
+}
+
+export async function copyFileContentToExisting(srcPath: string, dstPath: string, preserveTimestamps = true, signal?: AbortSignal): Promise<void> {
+  signal?.throwIfAborted()
+  const srcStats = await fs.stat(srcPath)
+  const dstHandle = await openExistingFile(dstPath)
+  try {
+    signal?.throwIfAborted()
+    await dstHandle.truncate(0)
+    await dstHandle.writeFile(createReadStream(srcPath, { highWaterMark: DEFAULT_HIGH_WATER_MARK }), signal ? { signal } : undefined)
+    await dstHandle.chmod(srcStats.mode)
+    if (preserveTimestamps) {
+      await dstHandle.utimes(srcStats.atime, srcStats.mtime)
+    }
+  } finally {
+    await dstHandle.close()
+  }
 }
 
 export function makeDir(rPath: string, recursive?: boolean): Promise<string | undefined> {
@@ -338,6 +373,7 @@ export async function copyFiles(srcPath: string, dstPath: string, overwrite = fa
     try {
       await fs.cp(srcPath, dstPath, {
         dereference: false,
+        errorOnExist: !overwrite,
         force: overwrite,
         mode: fs.constants.COPYFILE_FICLONE,
         preserveTimestamps,
@@ -350,7 +386,7 @@ export async function copyFiles(srcPath: string, dstPath: string, overwrite = fa
       // TODO: Remove this fallback once https://github.com/nodejs/node/issues/65097 is fixed in every supported Node release.
       // Reproduced with fs.promises.cp on Node 24.20.0; fs-extra remains necessary for this case and for moveFiles' EXDEV fallback.
       if ((error as NodeJS.ErrnoException)?.code !== 'ERR_FS_CP_EINVAL') throw error
-      await fse.copy(srcPath, dstPath, { overwrite, preserveTimestamps, filter })
+      await fse.copy(srcPath, dstPath, { errorOnExist: !overwrite, overwrite, preserveTimestamps, filter })
     }
   }
 }

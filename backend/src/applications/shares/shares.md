@@ -13,14 +13,16 @@ Members can read an enabled share. Additional operations reuse the space permiss
 
 | Operation | Backend permission | Meaning                                                   |
 |-----------|--------------------|-----------------------------------------------------------|
-| Add       | `ADD`              | Create, upload, copy, or move content into a directory    |
+| Add       | `ADD`              | Create content or add it at a destination                 |
 | Modify    | `MODIFY`           | Edit content and manage locks                             |
 | Delete    | `DELETE`           | Delete content or move it out of its current location     |
 | Share     | `SHARE_OUTSIDE`    | Create a child share or a link from the exposed content   |
 
-A move requires `DELETE` on the source and `ADD` on the destination. Permissions granted to members, groups, guests, links, and child shares are
-intersected with the creator's effective permissions on the source. Personal content starts with the owner's full file permissions; content reached
-through a collaborative space or parent share remains capped by that context.
+A move requires `DELETE` on the source and `ADD` on the destination; replacing an existing destination also requires destination `DELETE`. A regular
+file copied over another regular file is an in-place `MODIFY`, while structural replacement requires destination `ADD` and `DELETE`. See the
+[file operation permission matrix](../files/files.md#permission-matrix) for the complete rules. Permissions granted to members, groups, guests,
+links, and child shares are intersected with the creator's effective permissions on the source. Personal content starts with the owner's full file
+permissions; content reached through a collaborative space or parent share remains capped by that context.
 
 The source provenance is required internally for authorization, quota, path, and deletion routing, but recipient-facing views must not expose whether
 the source came from personal files or a collaborative space. Owner and administration views may expose the source context for management purposes.

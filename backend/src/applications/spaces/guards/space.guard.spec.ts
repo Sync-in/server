@@ -1,10 +1,11 @@
 import { createMock, DeepMocked } from '@golevelup/ts-vitest'
-import { ExecutionContext, HttpException, HttpStatus } from '@nestjs/common'
+import { ExecutionContext, HttpException, HttpStatus, Logger } from '@nestjs/common'
 import { Test, TestingModule } from '@nestjs/testing'
 import { intersectPermissions } from '../../../common/shared.js'
 import { Cache } from '../../../infrastructure/cache/cache.service.js'
 import { DB_TOKEN_PROVIDER } from '../../../infrastructure/database/constants.js'
 import { FilesQueries } from '../../files/core/services/files-queries.service.js'
+import * as filesUtils from '../../files/core/utils/files.js'
 import { LinksQueries } from '../../links/services/links-queries.service.js'
 import { NotificationsManager } from '../../notifications/services/notifications-manager.service.js'
 import { SHARE_ALL_OPERATIONS } from '../../shares/constants/shares.js'
@@ -17,9 +18,11 @@ import { UsersQueries } from '../../users/services/users-queries.service.js'
 import { generateUserTest } from '../../users/utils/test.js'
 import { WebDAVContext } from '../../webdav/decorators/webdav-context.decorator.js'
 import { SPACE_ALIAS, SPACE_ALL_OPERATIONS, SPACE_OPERATION, SPACE_PERMS_SEP, SPACE_REPOSITORY } from '../constants/spaces.js'
+import { ExistingFileSpacePermission } from '../decorators/space-existing-file-permission.decorator.js'
 import { OverrideSpacePermission } from '../decorators/space-override-permission.decorator.js'
 import { SkipSpaceGuard } from '../decorators/space-skip-guard.decorator.js'
 import { SkipSpacePermissionsCheck } from '../decorators/space-skip-permissions.decorator.js'
+import { FastifySpaceRequest } from '../interfaces/space-request.interface.js'
 import { SpaceEnv } from '../models/space-env.model.js'
 import { SpacesManager } from '../services/spaces-manager.service.js'
 import { SpacesQueries } from '../services/spaces-queries.service.js'
@@ -523,6 +526,79 @@ describe(SpaceGuard.name, () => {
       params: { '*': 'files/personal/root' }
     })
     expect(await spacesGuard.canActivate(context)).toBe(true)
+  })
+
+  it('should use modify for an existing file when the route declares a dynamic permission', async () => {
+    userTest.role = USER_ROLE.USER
+    spacesManager.spaceEnv = vi.fn().mockReturnValue({
+      alias: 'personal',
+      enabled: true,
+      envPermissions: `${SPACE_OPERATION.MODIFY}`,
+      id: 0,
+      inTrashRepository: false,
+      quotaIsExceeded: false,
+      realPath: '/data/users/john/files/existing.txt',
+      url: 'files/personal/existing.txt'
+    })
+    const existsSpy = vi.spyOn(filesUtils, 'isPathExists').mockResolvedValue(true)
+    const isDirSpy = vi.spyOn(filesUtils, 'isPathIsDir').mockResolvedValue(false)
+    ExistingFileSpacePermission(SPACE_OPERATION.MODIFY)(context.getHandler())
+    context.switchToHttp().getRequest.mockReturnValue({
+      method: 'POST',
+      user: userTest,
+      params: { '*': 'files/personal/existing.txt' }
+    })
+
+    await expect(spacesGuard.canActivate(context)).resolves.toBe(true)
+
+    existsSpy.mockRestore()
+    isDirSpy.mockRestore()
+  })
+
+  it('should keep add for a missing file when the route declares a dynamic permission', async () => {
+    const logger = { warn: vi.fn() } as unknown as Logger
+    const req = {
+      method: 'POST',
+      space: {
+        alias: 'personal',
+        envPermissions: `${SPACE_OPERATION.ADD}`,
+        id: 0,
+        inTrashRepository: false,
+        quotaIsExceeded: false,
+        realPath: '/data/users/john/files/new.txt',
+        url: 'files/personal/new.txt'
+      }
+    } as FastifySpaceRequest
+    const existsSpy = vi.spyOn(filesUtils, 'isPathExists').mockResolvedValue(false)
+
+    await expect(SpaceGuard.checkPermissions(req, logger, undefined, SPACE_OPERATION.MODIFY)).resolves.toBeUndefined()
+
+    existsSpy.mockRestore()
+  })
+
+  it('should reject add-only access to an existing file when the route declares modify', async () => {
+    const logger = { warn: vi.fn() } as unknown as Logger
+    const req = {
+      method: 'POST',
+      space: {
+        alias: 'personal',
+        envPermissions: `${SPACE_OPERATION.ADD}`,
+        id: 0,
+        inTrashRepository: false,
+        quotaIsExceeded: false,
+        realPath: '/data/users/john/files/existing.txt',
+        url: 'files/personal/existing.txt'
+      }
+    } as FastifySpaceRequest
+    const existsSpy = vi.spyOn(filesUtils, 'isPathExists').mockResolvedValue(true)
+    const isDirSpy = vi.spyOn(filesUtils, 'isPathIsDir').mockResolvedValue(false)
+
+    await expect(SpaceGuard.checkPermissions(req, logger, undefined, SPACE_OPERATION.MODIFY)).rejects.toMatchObject({
+      status: HttpStatus.FORBIDDEN
+    })
+
+    existsSpy.mockRestore()
+    isDirSpy.mockRestore()
   })
 
   it('should pass if skipSpaceGuard context is enabled', async () => {

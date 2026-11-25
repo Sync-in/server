@@ -143,9 +143,10 @@ identity and can act on their content according to the effective permissions gra
 |-------------------------------------------------------|---------------------------------------------------------------------|---------------------------------------------------|
 | Access scope                                          | Spaces granted directly or through an allowed collaboration context | Only the space attached to the authenticated link |
 | Read and download                                     | Yes                                                                 | Yes                                               |
-| Create, upload, copy, or move content into a location | Requires `ADD`                                                      | Requires `ADD`                                    |
-| Edit, rename, overwrite, or lock content              | Requires `MODIFY`                                                   | Requires `MODIFY`                                 |
-| Delete content or move it out of a location           | Requires `DELETE`; a move also requires `ADD` on the destination    | Same                                              |
+| Create content or add it at a destination             | Requires `ADD`                                                      | Requires `ADD`                                    |
+| Edit or lock existing content                         | Requires `MODIFY`                                                   | Requires `MODIFY`                                 |
+| Delete content                                        | Requires `DELETE`                                                   | Requires `DELETE`                                 |
+| Move or rename content                                | Requires `DELETE` on the source and `ADD` on the destination        | Same                                              |
 | Comments                                              | Yes, on accessible content                                          | Yes, on accessible content                        |
 | Favorites                                             | Yes                                                                 | No                                                |
 | WebDAV                                                | Yes                                                                 | No                                                |
@@ -155,6 +156,9 @@ identity and can act on their content according to the effective permissions gra
 | Create shares, share links, or child shares           | No                                                                  | No                                                |
 | Manage a collaborative space or its shares            | No                                                                  | No                                                |
 | Desktop synchronization                               | No                                                                  | No                                                |
+
+Copy and overwrite permissions depend on whether the destination is added, updated in place, or structurally replaced. The complete rules are in
+the [file operation permission matrix](../files/files.md#permission-matrix).
 
 Only administrators and regular users can be collaborative-space managers. Guests can be space members but cannot be promoted to manager, and link
 pseudo-users are always link-scoped members. A manager of an originating collaborative space can administer the shares created from that space through

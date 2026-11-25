@@ -9,8 +9,15 @@ import { ensureTemporaryRootFromSpace } from '../../../spaces/utils/paths.js'
 import { DEFAULT_HIGH_WATER_MARK } from '../../core/constants/files.js'
 import { FILE_OPERATION } from '../../core/constants/operations.js'
 import { FileTaskEvent } from '../../core/events/file-events.js'
-import type { FileTaskCopyTaskOptions, FileTaskExtractionEntry, FileTaskTransferOptions } from '../interfaces/file-task.interface.js'
+import type { CopyMoveDestinationMode } from '../../core/interfaces/copy-move-file.interface.js'
+import type {
+  FileTaskCopyTaskOptions,
+  FileTaskCopyTransferOptions,
+  FileTaskExtractionEntry,
+  FileTaskTransferOptions
+} from '../interfaces/file-task.interface.js'
 import {
+  copyFileContentToExisting,
   createProgressTransform,
   fileSize,
   isCrossDevice,
@@ -25,26 +32,18 @@ import { SourceCleanupError } from '../../core/models/file-error.js'
 
 @Injectable()
 export class FilesTasksTransfer {
-  async copy(
-    user: UserModel,
-    srcSpace: SpaceEnv,
-    dstSpace: SpaceEnv,
-    overwrite: boolean,
-    recursive: boolean,
-    isDir: boolean,
-    signal: AbortSignal,
-    deleteDestination: () => Promise<void>
-  ): Promise<void> {
-    await this.initializeTaskProps(srcSpace, isDir)
+  async copy(user: UserModel, srcSpace: SpaceEnv, dstSpace: SpaceEnv, options: FileTaskCopyTransferOptions): Promise<void> {
+    await this.initializeTaskProps(srcSpace, options.isDirectory)
     await this.copyAbortable(srcSpace.realPath, dstSpace.realPath, {
-      beforeCommit: this.prepareTaskDestination(srcSpace, dstSpace, overwrite, deleteDestination),
+      beforeCommit: this.prepareTaskDestination(srcSpace, dstSpace, options.destinationMode, options.deleteDestination),
+      destinationMode: options.destinationMode,
       executionId: srcSpace.task!.id,
       onProgress: this.createByteProgressHandler(srcSpace),
       onTransferStart: () => this.startTransferTaskWatch(srcSpace, dstSpace.realPath),
       operation: FILE_OPERATION.COPY,
-      overwrite,
-      recursive,
-      signal,
+      overwrite: options.overwrite,
+      recursive: options.recursive,
+      signal: options.signal,
       stagingDir: await ensureTemporaryRootFromSpace(user, dstSpace),
       userId: user.id
     })
@@ -59,7 +58,7 @@ export class FilesTasksTransfer {
     signal: AbortSignal,
     deleteDestination: () => Promise<void>
   ): Promise<SourceCleanupError | undefined> {
-    const beforeCommit = this.prepareTaskDestination(srcSpace, dstSpace, overwrite, deleteDestination)
+    const beforeCommit = this.prepareTaskDestination(srcSpace, dstSpace, overwrite ? 'replace' : 'add', deleteDestination)
     return this.moveAbortable(srcSpace.realPath, dstSpace.realPath, {
       beforeCommit,
       beforeTransfer: () => this.initializeTaskProps(srcSpace, isDir),
@@ -143,10 +142,10 @@ export class FilesTasksTransfer {
   private prepareTaskDestination(
     srcSpace: SpaceEnv,
     dstSpace: SpaceEnv,
-    overwrite: boolean,
+    destinationMode: CopyMoveDestinationMode,
     deleteDestination: () => Promise<void>
   ): (() => Promise<void>) | undefined {
-    if (!overwrite || srcSpace.realPath.toLowerCase() === dstSpace.realPath.toLowerCase()) return
+    if (destinationMode !== 'replace' || srcSpace.realPath.toLowerCase() === dstSpace.realPath.toLowerCase()) return
     return async () => {
       if (await isPathExists(dstSpace.realPath)) {
         await deleteDestination()
@@ -166,6 +165,7 @@ export class FilesTasksTransfer {
       onTransferStart,
       operation,
       overwrite = false,
+      destinationMode = 'add',
       preserveTimestamps = true,
       recursive = true,
       signal,
@@ -174,7 +174,7 @@ export class FilesTasksTransfer {
     } = options
     const temporaryPath = temporaryFilePath(stagingDir, userId, dstPath, operation, executionId)
     await fs.mkdir(stagingDir, { recursive: true })
-    const copyDirectlyToDestination = await isCrossDevice(stagingDir, dstPath)
+    const copyDirectlyToDestination = destinationMode !== 'update' && (await isCrossDevice(stagingDir, dstPath))
 
     if (copyDirectlyToDestination) {
       let transferStarted = false
@@ -182,7 +182,7 @@ export class FilesTasksTransfer {
         signal.throwIfAborted()
         await beforeCommit?.()
         signal.throwIfAborted()
-        await this.prepareDestination(dstPath, overwrite)
+        await this.prepareDestination(dstPath, overwrite, destinationMode)
         onTransferStart?.()
         transferStarted = true
         await this.copyEntry(srcPath, dstPath, recursive, preserveTimestamps, signal, onProgress)
@@ -200,8 +200,8 @@ export class FilesTasksTransfer {
       await this.copyEntry(srcPath, temporaryPath, recursive, preserveTimestamps, signal, onProgress)
       signal.throwIfAborted()
       await beforeCommit?.()
-      await this.prepareDestination(dstPath, overwrite)
-      await this.publishTemporaryEntry(temporaryPath, dstPath, recursive, preserveTimestamps, signal)
+      await this.prepareDestination(dstPath, overwrite, destinationMode)
+      await this.publishTemporaryEntry(temporaryPath, dstPath, recursive, preserveTimestamps, destinationMode, signal)
     } catch (e) {
       await this.removeBestEffort(temporaryPath)
       throw e
@@ -257,8 +257,14 @@ export class FilesTasksTransfer {
     dstPath: string,
     recursive: boolean,
     preserveTimestamps: boolean,
+    destinationMode: CopyMoveDestinationMode,
     signal: AbortSignal
   ): Promise<void> {
+    if (destinationMode === 'update') {
+      await copyFileContentToExisting(temporaryPath, dstPath, preserveTimestamps, signal)
+      await this.removeBestEffort(temporaryPath)
+      return
+    }
     if (await this.tryRename(temporaryPath, dstPath)) return
     try {
       // Bytes were already accounted for while filling the staging entry.
@@ -323,8 +329,8 @@ export class FilesTasksTransfer {
     }
   }
 
-  private async prepareDestination(dstPath: string, overwrite: boolean): Promise<void> {
-    if (!(await isPathExists(dstPath))) return
+  private async prepareDestination(dstPath: string, overwrite: boolean, destinationMode: CopyMoveDestinationMode): Promise<void> {
+    if (destinationMode === 'update' || !(await isPathExists(dstPath))) return
     if (!overwrite) {
       throw this.destinationExistsError()
     }

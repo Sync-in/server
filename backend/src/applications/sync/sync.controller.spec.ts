@@ -6,6 +6,7 @@ import { AuthRateLimitGuard } from '../../authentication/guards/auth-rate-limit.
 import { HTTP_METHOD } from '../applications.constants.js'
 import { FilesUploadSessionManager } from '../files/operations/services/files-upload-session-manager.service.js'
 import { SPACE_OPERATION } from '../spaces/constants/spaces.js'
+import { ExistingFileSpacePermission } from '../spaces/decorators/space-existing-file-permission.decorator.js'
 import { OverrideSpacePermission } from '../spaces/decorators/space-override-permission.decorator.js'
 import type { FastifySpaceRequest } from '../spaces/interfaces/space-request.interface.js'
 import { SpacesManager } from '../spaces/services/spaces-manager.service.js'
@@ -62,6 +63,11 @@ describe(SyncController.name, () => {
     const reflector = new Reflector()
 
     expect(reflector.get(OverrideSpacePermission, SyncController.prototype.overwriteUploadSession)).toBe(SPACE_OPERATION.MODIFY)
+  })
+
+  it('requires modify permission when Sync make targets an existing file', () => {
+    const reflector = new Reflector()
+    expect(reflector.get(ExistingFileSpacePermission, SyncController.prototype.make)).toBe(SPACE_OPERATION.MODIFY)
   })
 
   it('creates a Sync overwrite session with its first chunk', async () => {

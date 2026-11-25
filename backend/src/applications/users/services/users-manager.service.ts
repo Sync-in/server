@@ -1,6 +1,5 @@
 import { HttpException, HttpStatus, Injectable, Logger } from '@nestjs/common'
 import bcrypt from 'bcryptjs'
-import { WriteStream } from 'fs'
 import { createWriteStream } from 'node:fs'
 import path from 'node:path'
 import { pipeline } from 'node:stream/promises'
@@ -364,10 +363,8 @@ export class UsersManager {
     if (!user) {
       throw new HttpException(`avatar not found`, HttpStatus.NOT_FOUND)
     }
-    const avatarFile: WriteStream = createWriteStream(avatarPath)
-    const avatarStream: NodeJS.ReadableStream = await generateAvatar(user.getInitials())
     try {
-      await pipeline(avatarStream, avatarFile)
+      await pipeline(await generateAvatar(user.getInitials()), createWriteStream(avatarPath))
       void saveAvatarMetadata(user.login, 'local')
     } catch (e) {
       this.logger.error({ tag: this.getAvatar.name, msg: toErrorMessage(e) })

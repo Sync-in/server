@@ -19,3 +19,10 @@ export class SourceCleanupError extends Error {
     this.name = SourceCleanupError.name
   }
 }
+
+export class DestinationChangedError extends Error {
+  constructor() {
+    super('The destination changed during the operation')
+    this.name = DestinationChangedError.name
+  }
+}

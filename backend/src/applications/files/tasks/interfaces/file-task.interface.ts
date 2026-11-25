@@ -1,5 +1,6 @@
 import type { FileTask } from '../models/file-task.js'
 import type { FILE_OPERATION } from '../../core/constants/operations.js'
+import type { CopyMoveDestinationMode } from '../../core/interfaces/copy-move-file.interface.js'
 
 export interface FileTasksPollResponse {
   active: FileTask[]
@@ -20,8 +21,18 @@ export interface FileTaskTransferOptions {
 }
 
 export interface FileTaskCopyTaskOptions extends FileTaskTransferOptions {
+  destinationMode?: CopyMoveDestinationMode
   preserveTimestamps?: boolean
   recursive?: boolean
+}
+
+export interface FileTaskCopyTransferOptions {
+  deleteDestination: () => Promise<void>
+  destinationMode: CopyMoveDestinationMode
+  isDirectory: boolean
+  overwrite: boolean
+  recursive: boolean
+  signal: AbortSignal
 }
 
 export interface FileTaskExtractionEntry {

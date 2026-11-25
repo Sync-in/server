@@ -9,6 +9,7 @@ import * as imageUtils from '../../../../common/image.js'
 import { configuration } from '../../../../configuration/config.environment.js'
 import { NotificationsManager } from '../../../notifications/services/notifications-manager.service.js'
 import { SpacesManager } from '../../../spaces/services/spaces-manager.service.js'
+import { SPACE_OPERATION } from '../../../spaces/constants/spaces.js'
 import * as spacesPathUtils from '../../../spaces/utils/paths.js'
 import * as spacesPermsUtils from '../../../spaces/utils/permissions.js'
 import { DEPTH } from '../../../webdav/constants/webdav.js'
@@ -16,7 +17,7 @@ import { ACTION } from '../../../../common/constants.js'
 import { SERVER_NAME } from '../../../../common/shared.js'
 import { downloadFileSchema } from '../../operations/dto/file-operations.dto.js'
 import { FileEvent, FileTaskEvent } from '../events/file-events.js'
-import { FileError, SourceCleanupError } from '../models/file-error.js'
+import { DestinationChangedError, FileError, SourceCleanupError } from '../models/file-error.js'
 import { LockConflict } from '../../locks/models/file-lock-error.js'
 import { SendFile } from '../utils/send-file.js'
 import * as unzipUtils from '../utils/unzip-file.js'
@@ -107,8 +108,10 @@ describe(FilesManager.name, () => {
     expect(filesUtils.writeUploadFromStreamAndChecksum).not.toHaveBeenCalled()
     expect(filesUtils.makeDir).not.toHaveBeenCalled()
     expect(filesUtils.createEmptyFile).not.toHaveBeenCalled()
-    expect(filesUtils.copyFileContent).not.toHaveBeenCalled()
+    expect(filesUtils.copyFileContentToExisting).not.toHaveBeenCalled()
+    expect(fs.copyFile).not.toHaveBeenCalled()
     expect(filesUtils.copyFiles).not.toHaveBeenCalled()
+    expect(filesUtils.truncateExistingFile).not.toHaveBeenCalled()
     expect(filesUtils.moveFiles).not.toHaveBeenCalled()
     expect(filesUtils.removeFiles).not.toHaveBeenCalled()
     expect(filesTasksTransfer.copy).not.toHaveBeenCalled()
@@ -133,23 +136,10 @@ describe(FilesManager.name, () => {
       create: vi.fn().mockResolvedValue(undefined)
     }
     filesTasksTransfer = {
-      copy: vi
-        .fn()
-        .mockImplementation(
-          async (
-            _user: any,
-            srcSpace: any,
-            _dstSpace: any,
-            overwrite: boolean,
-            _recursive: boolean,
-            _isDir: boolean,
-            _signal: AbortSignal,
-            deleteDestination: () => Promise<void>
-          ) => {
-            srcSpace.task.props = { ...srcSpace.task.props, progress: 40, size: 40, totalSize: 100 }
-            if (overwrite) await deleteDestination()
-          }
-        ),
+      copy: vi.fn().mockImplementation(async (_user: any, srcSpace: any, _dstSpace: any, options: any) => {
+        srcSpace.task.props = { ...srcSpace.task.props, progress: 40, size: 40, totalSize: 100 }
+        if (options.destinationMode === 'replace') await options.deleteDestination()
+      }),
       move: vi.fn().mockResolvedValue(undefined),
       delete: vi.fn().mockResolvedValue(undefined),
       createByteProgressHandler: vi.fn((space) =>
@@ -187,6 +177,7 @@ describe(FilesManager.name, () => {
 
     vi.spyOn(filesUtils, 'isPathExists').mockResolvedValue(true)
     vi.spyOn(filesUtils, 'isPathIsDir').mockResolvedValue(false)
+    vi.spyOn(fs, 'copyFile').mockResolvedValue(undefined)
     vi.spyOn(filesUtils, 'makeDir').mockResolvedValue('/tmp' as any)
     vi.spyOn(filesUtils, 'temporaryFilePath').mockImplementation((parentPath, userId, targetPath, operation, executionId = 'direct-id') =>
       temporaryPath(operation as FILE_OPERATION, executionId, targetPath, parentPath, userId)
@@ -201,7 +192,8 @@ describe(FilesManager.name, () => {
     vi.spyOn(filesUtils, 'removeFiles').mockResolvedValue(undefined)
     vi.spyOn(filesUtils, 'touchFile').mockResolvedValue(undefined)
     vi.spyOn(filesUtils, 'createEmptyFile').mockResolvedValue(undefined)
-    vi.spyOn(filesUtils, 'copyFileContent').mockResolvedValue(undefined)
+    vi.spyOn(filesUtils, 'copyFileContentToExisting').mockResolvedValue(undefined)
+    vi.spyOn(filesUtils, 'truncateExistingFile').mockResolvedValue(undefined)
     vi.spyOn(filesUtils, 'fileSize').mockResolvedValue(100)
     vi.spyOn(filesUtils, 'dirSize').mockResolvedValue([123, {}] as any)
     vi.spyOn(filesUtils, 'uniqueFilePathFromDir').mockResolvedValue('/tmp/unique-path.txt')
@@ -1081,6 +1073,33 @@ describe(FilesManager.name, () => {
   })
 
   describe('creation', () => {
+    it('mkFile should require modify when overwriting an existing file', async () => {
+      const space = makeSpace()
+      vi.mocked(filesUtils.isPathExists).mockResolvedValueOnce(true)
+      vi.mocked(filesUtils.isPathIsDir).mockResolvedValueOnce(false)
+      vi.mocked(spacesPermsUtils.haveSpaceEnvPermissions).mockImplementation((_space, permission) => permission === SPACE_OPERATION.MODIFY)
+      const emitSpy = vi.spyOn(FileEvent, 'emit')
+
+      await service.mkFile(user, space, true)
+
+      expect(filesUtils.truncateExistingFile).toHaveBeenCalledWith(space.realPath)
+      expect(spacesPermsUtils.haveSpaceEnvPermissions).toHaveBeenCalledWith(space, SPACE_OPERATION.MODIFY)
+      expect(emitSpy).toHaveBeenCalledWith('event', { user, space, action: ACTION.UPDATE, rPath: space.realPath })
+    })
+
+    it('mkFile should reject add-only users when overwriting an existing file', async () => {
+      const space = makeSpace()
+      vi.mocked(filesUtils.isPathExists).mockResolvedValueOnce(true)
+      vi.mocked(filesUtils.isPathIsDir).mockResolvedValueOnce(false)
+      vi.mocked(spacesPermsUtils.haveSpaceEnvPermissions).mockImplementation((_space, permission) => permission === SPACE_OPERATION.ADD)
+
+      await expect(service.mkFile(user, space, true)).rejects.toEqual(
+        new FileError(HttpStatus.FORBIDDEN, 'You are not allowed to overwrite the destination')
+      )
+
+      expect(filesUtils.truncateExistingFile).not.toHaveBeenCalled()
+    })
+
     it.each([
       ['doc.docx', 'sample.docx'],
       ['diagram.drawio', 'sample.drawio']
@@ -1091,11 +1110,37 @@ describe(FilesManager.name, () => {
 
       await service.mkFile(user, space, false, true, true)
 
-      expect(filesUtils.copyFileContent).toHaveBeenCalledWith(
+      expect(fs.copyFile).toHaveBeenCalledWith(
         expect.stringContaining(`assets/samples/${sampleName}`),
-        `/data/users/john/files/${fileName}`
+        `/data/users/john/files/${fileName}`,
+        fs.constants.COPYFILE_EXCL
       )
       expect(emitSpy).toHaveBeenCalledWith('event', { user, space, action: ACTION.ADD, rPath: space.realPath })
+    })
+
+    it('mkFile should report a concurrent destination change without creating or truncating another resource', async () => {
+      const space = makeSpace()
+      vi.mocked(filesUtils.isPathExists).mockResolvedValueOnce(false)
+      vi.mocked(filesUtils.createEmptyFile).mockRejectedValueOnce(Object.assign(new Error('Destination exists'), { code: 'EEXIST' }))
+
+      await expect(service.mkFile(user, space, true)).rejects.toEqual(
+        new FileError(HttpStatus.CONFLICT, 'The destination changed during the operation')
+      )
+
+      expect(filesUtils.truncateExistingFile).not.toHaveBeenCalled()
+    })
+
+    it('mkFile should not recreate an existing file that disappears before truncation', async () => {
+      const space = makeSpace()
+      vi.mocked(filesUtils.isPathExists).mockResolvedValueOnce(true)
+      vi.mocked(filesUtils.isPathIsDir).mockResolvedValueOnce(false)
+      vi.mocked(filesUtils.truncateExistingFile).mockRejectedValueOnce(new DestinationChangedError())
+
+      await expect(service.mkFile(user, space, true)).rejects.toEqual(
+        new FileError(HttpStatus.CONFLICT, 'The destination changed during the operation')
+      )
+
+      expect(filesUtils.createEmptyFile).not.toHaveBeenCalled()
     })
 
     it('mkDir should check conflicts and create directory', async () => {
@@ -1265,6 +1310,165 @@ describe(FilesManager.name, () => {
       expect(filesUtils.copyFiles).toHaveBeenCalledWith(src.realPath, dst.realPath, false, false)
       expect(filesTasksTransfer.copy).not.toHaveBeenCalled()
       expect(emitSpy).toHaveBeenCalledWith('event', { user, space: dst, action: ACTION.ADD, rPath: dst.realPath })
+    })
+
+    it('should report a WebDAV precondition failure if a destination appears during creation', async () => {
+      const src = makeSpace({ realPath: '/data/users/john/files/src.txt' })
+      const dst = makeSpace({ realPath: '/data/users/john/files/dst.txt' })
+      prepareFileTransfer(src.realPath, dst.realPath)
+      vi.mocked(filesUtils.copyFiles).mockRejectedValueOnce(Object.assign(new Error('Target already exists'), { code: 'ERR_FS_CP_EEXIST' }))
+
+      await expect(service.copyMove(user, src, dst, false, true, false, { depth: DEPTH.RESOURCE, lockTokens: [] })).rejects.toEqual(
+        new FileError(HttpStatus.PRECONDITION_FAILED, 'The destination already exists')
+      )
+
+      expect(filesUtils.copyFiles).toHaveBeenCalledWith(src.realPath, dst.realPath, false, false)
+    })
+
+    it('should check add permission before reporting that a destination exists', async () => {
+      const src = makeSpace({ realPath: '/data/users/john/files/src.txt' })
+      const dst = makeSpace({ realPath: '/data/users/john/files/dst.txt' })
+      prepareFileTransfer(src.realPath, dst.realPath, true)
+      vi.mocked(spacesPermsUtils.haveSpaceEnvPermissions).mockReturnValue(false)
+
+      await expect(service.copyMove(user, src, dst, false)).rejects.toEqual(
+        new FileError(HttpStatus.FORBIDDEN, 'You are not allowed to copy/move on the destination')
+      )
+
+      expect(filesUtils.copyFiles).not.toHaveBeenCalled()
+    })
+
+    it('should not create Sync parent directories before add permission is granted', async () => {
+      const src = makeSpace({ url: 'files/personal/src.txt', realPath: '/data/users/john/files/src.txt' })
+      const dst = makeSpace({ url: 'files/personal/missing/dst.txt', realPath: '/data/users/john/files/missing/dst.txt' })
+      setPathExists({ [src.realPath]: true, [path.dirname(dst.realPath)]: false, [dst.realPath]: false }, false)
+      vi.mocked(filesUtils.isPathIsDir).mockResolvedValueOnce(false)
+      vi.mocked(spacesPermsUtils.haveSpaceEnvPermissions).mockReturnValue(false)
+
+      await expect(service.copyMove(user, src, dst, false, true, true)).rejects.toEqual(
+        new FileError(HttpStatus.FORBIDDEN, 'You are not allowed to copy/move on the destination')
+      )
+
+      expect(filesUtils.makeDir).not.toHaveBeenCalled()
+    })
+
+    it('should create missing Sync parent directories after permissions and locks are checked', async () => {
+      const src = makeSpace({ url: 'files/personal/src.txt', realPath: '/data/users/john/files/src.txt' })
+      const dst = makeSpace({ url: 'files/personal/missing/dst.txt', realPath: '/data/users/john/files/missing/dst.txt' })
+      setPathExists({ [src.realPath]: true, [path.dirname(dst.realPath)]: false, [dst.realPath]: false }, false)
+      vi.mocked(filesUtils.isPathIsDir).mockResolvedValueOnce(false)
+      vi.mocked(spacesPermsUtils.haveSpaceEnvPermissions).mockImplementation((_space, permission) => permission === SPACE_OPERATION.ADD)
+
+      await service.copyMove(user, src, dst, false, true, true)
+
+      expect(filesUtils.makeDir).toHaveBeenCalledWith(path.dirname(dst.realPath), true)
+      expect(filesLockManager.checkConflicts.mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(filesUtils.makeDir).mock.invocationCallOrder[0])
+      expect(filesUtils.copyFiles).toHaveBeenCalledWith(src.realPath, dst.realPath, false, false)
+    })
+
+    it('should require only modify when copying over an existing file', async () => {
+      const src = makeSpace({
+        realPath: '/data/users/john/files/src.txt',
+        dbFile: { ownerId: 7, path: 'src.txt', inTrash: false }
+      })
+      const dst = makeSpace({
+        realPath: '/data/users/john/files/dst.txt',
+        dbFile: { ownerId: 7, path: 'dst.txt', inTrash: false }
+      })
+      prepareFileTransfer(src.realPath, dst.realPath, true)
+      vi.mocked(spacesPermsUtils.haveSpaceEnvPermissions).mockImplementation((_space, permission) => permission === SPACE_OPERATION.MODIFY)
+      const deleteSpy = vi.spyOn(service, 'delete')
+      const emitSpy = vi.spyOn(FileEvent, 'emit')
+
+      await service.copyMove(user, src, dst, false, true)
+
+      expect(spacesPermsUtils.haveSpaceEnvPermissions).toHaveBeenCalledWith(dst, SPACE_OPERATION.MODIFY)
+      expect(spacesPermsUtils.haveSpaceEnvPermissions).not.toHaveBeenCalledWith(dst, SPACE_OPERATION.ADD)
+      expect(spacesPermsUtils.haveSpaceEnvPermissions).not.toHaveBeenCalledWith(dst, SPACE_OPERATION.DELETE)
+      expect(deleteSpy).not.toHaveBeenCalled()
+      expect(filesUtils.copyFileContentToExisting).toHaveBeenCalledWith(src.realPath, dst.realPath)
+      expect(emitSpy).toHaveBeenCalledWith('event', { user, space: dst, action: ACTION.UPDATE, rPath: dst.realPath })
+    })
+
+    it('should return a conflict if an existing-file update loses its destination', async () => {
+      const src = makeSpace({ realPath: '/data/users/john/files/src.txt' })
+      const dst = makeSpace({ realPath: '/data/users/john/files/dst.txt' })
+      prepareFileTransfer(src.realPath, dst.realPath, true)
+      vi.mocked(filesUtils.copyFileContentToExisting).mockRejectedValueOnce(new DestinationChangedError())
+
+      await expect(service.copyMove(user, src, dst, false, true)).rejects.toEqual(
+        new FileError(HttpStatus.CONFLICT, 'The destination changed during the operation')
+      )
+
+      expect(filesUtils.copyFiles).not.toHaveBeenCalled()
+    })
+
+    it('should not misclassify a missing source as a changed destination', async () => {
+      const src = makeSpace({ realPath: '/data/users/john/files/src.txt' })
+      const dst = makeSpace({ realPath: '/data/users/john/files/dst.txt' })
+      const sourceError = Object.assign(new Error('Source disappeared'), { code: 'ENOENT' })
+      prepareFileTransfer(src.realPath, dst.realPath, true)
+      vi.mocked(filesUtils.copyFileContentToExisting).mockRejectedValueOnce(sourceError)
+
+      await expect(service.copyMove(user, src, dst, false, true)).rejects.toBe(sourceError)
+    })
+
+    it('should reject an add-only user copying over an existing file', async () => {
+      const src = makeSpace({ realPath: '/data/users/john/files/src.txt' })
+      const dst = makeSpace({ realPath: '/data/users/john/files/dst.txt' })
+      prepareFileTransfer(src.realPath, dst.realPath, true)
+      vi.mocked(spacesPermsUtils.haveSpaceEnvPermissions).mockImplementation((_space, permission) => permission === SPACE_OPERATION.ADD)
+
+      await expect(service.copyMove(user, src, dst, false, true)).rejects.toEqual(
+        new FileError(HttpStatus.FORBIDDEN, 'You are not allowed to copy/move on the destination')
+      )
+
+      expect(filesUtils.copyFiles).not.toHaveBeenCalled()
+    })
+
+    it('should require delete and add when a copy replaces a directory', async () => {
+      const src = makeSpace({ realPath: '/data/users/john/files/src.txt' })
+      const dst = makeSpace({ realPath: '/data/users/john/files/destination' })
+      setPathExists({ [src.realPath]: true, [path.dirname(dst.realPath)]: true, [dst.realPath]: true }, false)
+      vi.mocked(filesUtils.isPathIsDir).mockResolvedValueOnce(false).mockResolvedValueOnce(true)
+      vi.mocked(spacesPermsUtils.haveSpaceEnvPermissions).mockImplementation(
+        (_space, permission) => permission === SPACE_OPERATION.ADD || permission === SPACE_OPERATION.DELETE
+      )
+      const deleteSpy = vi.spyOn(service, 'delete').mockResolvedValue(undefined)
+
+      await service.copyMove(user, src, dst, false, true)
+
+      expect(spacesPermsUtils.haveSpaceEnvPermissions).toHaveBeenCalledWith(dst, SPACE_OPERATION.ADD)
+      expect(spacesPermsUtils.haveSpaceEnvPermissions).toHaveBeenCalledWith(dst, SPACE_OPERATION.DELETE)
+      expect(deleteSpy).toHaveBeenCalledWith(user, dst, undefined, undefined, { preserveExactLocks: true })
+      expect(filesUtils.copyFiles).toHaveBeenCalledWith(src.realPath, dst.realPath, true, false)
+    })
+
+    it('should reject add-only access when a copy performs a structural replacement', async () => {
+      const src = makeSpace({ realPath: '/data/users/john/files/src.txt' })
+      const dst = makeSpace({ realPath: '/data/users/john/files/destination' })
+      setPathExists({ [src.realPath]: true, [path.dirname(dst.realPath)]: true, [dst.realPath]: true }, false)
+      vi.mocked(filesUtils.isPathIsDir).mockResolvedValueOnce(false).mockResolvedValueOnce(true)
+      vi.mocked(spacesPermsUtils.haveSpaceEnvPermissions).mockImplementation((_space, permission) => permission === SPACE_OPERATION.ADD)
+
+      await expect(service.copyMove(user, src, dst, false, true)).rejects.toEqual(
+        new FileError(HttpStatus.FORBIDDEN, 'You are not allowed to copy/move on the destination')
+      )
+
+      expect(filesUtils.copyFiles).not.toHaveBeenCalled()
+    })
+
+    it('should require destination delete permission when a move overwrites an existing resource', async () => {
+      const src = makeSpace({ realPath: '/data/users/john/files/src.txt' })
+      const dst = makeSpace({ realPath: '/data/users/john/files/dst.txt' })
+      prepareFileTransfer(src.realPath, dst.realPath, true)
+      vi.mocked(spacesPermsUtils.haveSpaceEnvPermissions).mockImplementation((_space, permission) => permission === SPACE_OPERATION.ADD)
+
+      await expect(service.copyMove(user, src, dst, true, true)).rejects.toEqual(
+        new FileError(HttpStatus.FORBIDDEN, 'You are not allowed to copy/move on the destination')
+      )
+
+      expect(filesUtils.moveFiles).not.toHaveBeenCalled()
     })
 
     it('should move across spaces and update db', async () => {
@@ -1449,16 +1653,14 @@ describe(FilesManager.name, () => {
       expect(filesQueries.moveFiles).toHaveBeenNthCalledWith(2, src.dbFile, dst.dbFile, false)
     })
 
-    it('should preserve the trash source while copying over its occupied external-root destination', async () => {
-      const { datedTrashDb, datedTrashFile, dst, src } = prepareExternalRootOverwriteRestore()
+    it('should update an occupied external-root file without deleting it', async () => {
+      const { dst, src } = prepareExternalRootOverwriteRestore()
 
       await service.copyMove(user, src, dst, false, true)
 
-      expect(filesUtils.moveFiles).toHaveBeenCalledOnce()
-      expect(filesUtils.moveFiles).toHaveBeenCalledWith(dst.realPath, datedTrashFile, true)
-      expect(filesUtils.copyFiles).toHaveBeenCalledWith(src.realPath, dst.realPath, true, false)
-      expect(filesQueries.moveFiles).toHaveBeenCalledOnce()
-      expect(filesQueries.moveFiles).toHaveBeenCalledWith(dst.dbFile, datedTrashDb, false)
+      expect(filesUtils.moveFiles).not.toHaveBeenCalled()
+      expect(filesUtils.copyFileContentToExisting).toHaveBeenCalledWith(src.realPath, dst.realPath)
+      expect(filesQueries.moveFiles).not.toHaveBeenCalled()
     })
 
     it('should preserve the trash source until an overwrite move task commits', async () => {
@@ -1530,7 +1732,7 @@ describe(FilesManager.name, () => {
       expect(filesTasksTransfer.move).not.toHaveBeenCalled()
     })
 
-    it('should preserve the regular overwrite path outside a task context', async () => {
+    it('should update an existing file without deleting it outside a task context', async () => {
       const src = makeSpace({
         realPath: '/data/users/john/files/src.txt',
         dbFile: { ownerId: 7, path: 'src.txt', inTrash: false }
@@ -1545,13 +1747,12 @@ describe(FilesManager.name, () => {
 
       await service.copyMove(user, src, dst, false, true, false, dav)
 
-      expect(deleteSpy).toHaveBeenCalledWith(user, dst, { lockTokens: dav.lockTokens }, undefined, { preserveExactLocks: true })
-      expect(filesUtils.copyFiles).toHaveBeenCalledWith(src.realPath, dst.realPath, true, false)
+      expect(deleteSpy).not.toHaveBeenCalled()
+      expect(filesUtils.copyFileContentToExisting).toHaveBeenCalledWith(src.realPath, dst.realPath)
       expect(filesTasksTransfer.copy).not.toHaveBeenCalled()
-      expect(deleteSpy.mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(filesUtils.copyFiles).mock.invocationCallOrder[0])
     })
 
-    it('should stage an overwrite before deleting the existing destination', async () => {
+    it('should preserve the existing destination during a file overwrite task', async () => {
       const src = makeSpace({
         realPath: '/data/users/john/files/src.txt',
         dbFile: { ownerId: 7, path: 'src.txt', inTrash: false },
@@ -1568,9 +1769,44 @@ describe(FilesManager.name, () => {
 
       await service.copyMove(user, src, dst, false, true, false, dav, signal)
 
-      expect(filesTasksTransfer.copy).toHaveBeenCalledWith(user, src, dst, true, false, false, signal, expect.any(Function))
-      expect(deleteSpy).toHaveBeenCalledWith(user, dst, { lockTokens: dav.lockTokens }, undefined, { preserveExactLocks: true })
+      expect(filesTasksTransfer.copy).toHaveBeenCalledWith(user, src, dst, {
+        deleteDestination: expect.any(Function),
+        destinationMode: 'update',
+        isDirectory: false,
+        overwrite: true,
+        recursive: false,
+        signal
+      })
+      expect(deleteSpy).not.toHaveBeenCalled()
       expect(src.task.props).toMatchObject({ progress: 40, size: 40, totalSize: 100 })
+    })
+
+    it('should delete an existing directory before publishing a copy task', async () => {
+      const src = makeSpace({
+        realPath: '/data/users/john/files/src.txt',
+        dbFile: { ownerId: 7, path: 'src.txt', inTrash: false },
+        task: { id: 'task-copy', type: FILE_OPERATION.COPY, cacheKey: 'task-copy', props: {} }
+      })
+      const dst = makeSpace({
+        realPath: '/data/users/john/files/destination',
+        dbFile: { ownerId: 7, path: 'destination', inTrash: false }
+      })
+      setPathExists({ [src.realPath]: true, [path.dirname(dst.realPath)]: true, [dst.realPath]: true }, false)
+      vi.mocked(filesUtils.isPathIsDir).mockResolvedValueOnce(false).mockResolvedValueOnce(true)
+      const deleteSpy = vi.spyOn(service, 'delete').mockResolvedValueOnce(undefined)
+      const signal = new AbortController().signal
+
+      await service.copyMove(user, src, dst, false, true, false, undefined, signal)
+
+      expect(filesTasksTransfer.copy).toHaveBeenCalledWith(user, src, dst, {
+        deleteDestination: expect.any(Function),
+        destinationMode: 'replace',
+        isDirectory: false,
+        overwrite: true,
+        recursive: false,
+        signal
+      })
+      expect(deleteSpy).toHaveBeenCalledWith(user, dst, undefined, undefined, { preserveExactLocks: true })
     })
   })
 

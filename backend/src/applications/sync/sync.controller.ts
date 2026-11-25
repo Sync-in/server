@@ -31,6 +31,7 @@ import { HTTP_METHOD } from '../applications.constants.js'
 import { fileUploadSessionIdSchema } from '../files/operations/dto/file-upload-session.dto.js'
 import { FilesUploadSessionManager } from '../files/operations/services/files-upload-session-manager.service.js'
 import { SPACE_OPERATION } from '../spaces/constants/spaces.js'
+import { ExistingFileSpacePermission } from '../spaces/decorators/space-existing-file-permission.decorator.js'
 import { OverrideSpacePermission } from '../spaces/decorators/space-override-permission.decorator.js'
 import { SkipSpacePermissionsCheck } from '../spaces/decorators/space-skip-permissions.decorator.js'
 import { type FastifySpaceRequest } from '../spaces/interfaces/space-request.interface.js'
@@ -241,6 +242,7 @@ export class SyncController {
   }
 
   @Post(`${SYNC_ROUTE.OPERATION}/${SYNC_ROUTE.MAKE}/*`)
+  @ExistingFileSpacePermission(SPACE_OPERATION.MODIFY)
   @SyncEnvironment()
   make(@Req() req: FastifySpaceRequest, @Body({ schema: syncMakeSchema }) syncMakeDto: SyncMakeDto): Promise<{ ino: number }> {
     return this.syncManager.make(req, syncMakeDto)

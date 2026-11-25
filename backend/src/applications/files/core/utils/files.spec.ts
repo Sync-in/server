@@ -1,11 +1,14 @@
 import { HttpStatus } from '@nestjs/common'
-import fs, { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import fs, { access, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { Readable } from 'node:stream'
-import { FileError } from '../models/file-error.js'
+import { DestinationChangedError, FileError } from '../models/file-error.js'
 import { storageQuotaExceededError } from './errors.js'
 import {
+  copyFileContentToExisting,
+  copyFiles,
+  createEmptyFile,
   createSizeLimiter,
   getMimeType,
   isCrossDevice,
@@ -19,6 +22,7 @@ import {
   temporaryFileName,
   temporaryFilePath,
   temporaryFilePrefix,
+  truncateExistingFile,
   tryReflink,
   uniqueDatedFilePath,
   writeFromStream,
@@ -28,6 +32,96 @@ import {
 } from './files.js'
 import { FILE_ERROR } from '../constants/errors.js'
 import { UploadStreamLimiter } from './upload-file.js'
+
+describe(copyFiles.name, () => {
+  let tmpDir: string
+
+  beforeEach(async () => {
+    tmpDir = await mkdtemp(path.join(os.tmpdir(), 'copy-files-'))
+  })
+
+  afterEach(async () => {
+    await rm(tmpDir, { recursive: true, force: true })
+  })
+
+  it('does not overwrite a destination that appears during a create operation', async () => {
+    const srcPath = path.join(tmpDir, 'source.txt')
+    const dstPath = path.join(tmpDir, 'destination.txt')
+    await writeFile(srcPath, 'source content')
+    await writeFile(dstPath, 'destination content')
+
+    await expect(copyFiles(srcPath, dstPath, false, false)).rejects.toMatchObject({ code: expect.stringMatching(/EEXIST$/) })
+
+    await expect(readFile(dstPath, 'utf8')).resolves.toBe('destination content')
+  })
+})
+
+describe('exclusive file creation and existing-file updates', () => {
+  let tmpDir: string
+  let srcPath: string
+  let dstPath: string
+
+  beforeEach(async () => {
+    tmpDir = await mkdtemp(path.join(os.tmpdir(), 'file-write-intent-'))
+    srcPath = path.join(tmpDir, 'source.txt')
+    dstPath = path.join(tmpDir, 'destination.txt')
+  })
+
+  afterEach(async () => {
+    await rm(tmpDir, { recursive: true, force: true })
+  })
+
+  it('does not truncate a destination that appears before exclusive creation', async () => {
+    await writeFile(dstPath, 'existing content')
+
+    await expect(createEmptyFile(dstPath)).rejects.toMatchObject({ code: 'EEXIST' })
+
+    await expect(readFile(dstPath, 'utf8')).resolves.toBe('existing content')
+  })
+
+  it('truncates an existing file without replacing its inode', async () => {
+    await writeFile(dstPath, 'existing content')
+    const inode = (await stat(dstPath)).ino
+
+    await truncateExistingFile(dstPath)
+
+    await expect(readFile(dstPath, 'utf8')).resolves.toBe('')
+    await expect(stat(dstPath)).resolves.toMatchObject({ ino: inode })
+  })
+
+  it('does not create a missing file while attempting an existing-file update', async () => {
+    await writeFile(srcPath, 'new content')
+
+    await expect(copyFileContentToExisting(srcPath, dstPath)).rejects.toBeInstanceOf(DestinationChangedError)
+
+    await expect(access(dstPath)).rejects.toMatchObject({ code: 'ENOENT' })
+  })
+
+  it('does not truncate the destination when the transfer is already aborted', async () => {
+    const controller = new AbortController()
+    controller.abort()
+    await writeFile(srcPath, 'new content')
+    await writeFile(dstPath, 'existing content')
+
+    await expect(copyFileContentToExisting(srcPath, dstPath, true, controller.signal)).rejects.toMatchObject({ name: 'AbortError' })
+
+    await expect(readFile(dstPath, 'utf8')).resolves.toBe('existing content')
+  })
+
+  it('updates content while preserving the destination inode', async () => {
+    await writeFile(srcPath, 'new content')
+    await writeFile(dstPath, 'existing content')
+    const inode = (await stat(dstPath)).ino
+    const openSpy = vi.spyOn(fs, 'open')
+
+    await copyFileContentToExisting(srcPath, dstPath)
+
+    expect(openSpy).toHaveBeenCalledWith(dstPath, 'r+')
+    openSpy.mockRestore()
+    await expect(readFile(dstPath, 'utf8')).resolves.toBe('new content')
+    await expect(stat(dstPath)).resolves.toMatchObject({ ino: inode })
+  })
+})
 
 describe(createSizeLimiter.name, () => {
   it('rejects the call that makes the cumulative size exceed the limit', () => {
