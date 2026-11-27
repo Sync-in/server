@@ -1,4 +1,8 @@
 {
+  "Invalid login": "Emër përdoruesi i pavlefshëm",
+  "User space already exists": "Hapësira e përdoruesit ekziston tashmë",
+  "Unable to create user": "Përdoruesi nuk mund të krijohet",
+  "Unable to delete user": "Përdoruesi nuk mund të fshihet",
   "Sign-in to your account": "Hyni në llogarinë tuaj",
   "Wrong login or password": "Emri i përdoruesit ose fjalëkalimi është i gabuar",
   "Authentication service error": "Gabim i shërbimit të autentikimit",

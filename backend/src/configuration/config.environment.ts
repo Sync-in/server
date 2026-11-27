@@ -55,6 +55,7 @@ export function loadConfiguration(): GlobalConfig {
     throw new Error('dataPath is not defined in environment.yaml')
   }
   config.applications.files.usersPath = join(config.applications.files.dataPath, 'users')
+  config.applications.files.deletedUsersPath = join(config.applications.files.dataPath, 'deleted-users')
   config.applications.files.spacesPath = join(config.applications.files.dataPath, 'spaces')
   config.applications.files.linksPath = join(config.applications.files.dataPath, 'links')
   // DEPRECATIONS

@@ -1,4 +1,8 @@
 {
+  "Invalid login": "Hindi wastong username",
+  "User space already exists": "Mayroon nang espasyo ng user",
+  "Unable to create user": "Hindi magawa ang user",
+  "Unable to delete user": "Hindi ma-delete ang user",
   "Sign-in to your account": "Mag-sign in sa iyong account",
   "Wrong login or password": "Maling username o password",
   "Authentication service error": "Error sa serbisyo ng authentication",

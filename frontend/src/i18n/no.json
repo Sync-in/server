@@ -1,4 +1,8 @@
 {
+  "Invalid login": "Ugyldig brukernavn",
+  "User space already exists": "Brukerområdet finnes allerede",
+  "Unable to create user": "Kan ikke opprette brukeren",
+  "Unable to delete user": "Kan ikke slette brukeren",
   "Sign-in to your account": "Logg på kontoen din",
   "Wrong login or password": "Feil brukernavn eller passord",
   "Authentication service error": "Feil i autentiseringstjenesten",

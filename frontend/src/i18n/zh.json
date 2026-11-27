@@ -1,4 +1,8 @@
 {
+  "Invalid login": "登录名无效",
+  "User space already exists": "用户空间已存在",
+  "Unable to create user": "无法创建用户",
+  "Unable to delete user": "无法删除用户",
   "Sign-in to your account": "登录到您的账户",
   "Wrong login or password": "用户名或密码错误",
   "Authentication service error": "认证服务错误",

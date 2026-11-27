@@ -1,4 +1,8 @@
 {
+  "Invalid login": "Nederīgs lietotājvārds",
+  "User space already exists": "Lietotāja telpa jau pastāv",
+  "Unable to create user": "Nevar izveidot lietotāju",
+  "Unable to delete user": "Nevar dzēst lietotāju",
   "Sign-in to your account": "Piesakieties savā kontā",
   "Wrong login or password": "Nepareizs lietotājvārds vai parole",
   "Authentication service error": "Autentifikācijas pakalpojuma kļūda",

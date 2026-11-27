@@ -93,6 +93,7 @@ const sampleDocumentsSchema = z.preprocess(
 export const FilesConfigSchema = z.looseObject({
   dataPath: nonEmptyStringSchema,
   usersPath: nonEmptyStringSchema,
+  deletedUsersPath: nonEmptyStringSchema,
   spacesPath: nonEmptyStringSchema,
   linksPath: nonEmptyStringSchema,
   transfers: FilesTransfersConfigSchema.prefault({}),

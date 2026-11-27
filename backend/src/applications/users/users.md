@@ -206,6 +206,15 @@ users/<login>/
 └── avatar.json
 ```
 
+When an account is deleted while retaining its data, its home is moved outside the active login namespace:
+
+```text
+deleted-users/<login>/<deleted-user-id>/
+```
+
+A user can only be created when `users/<login>` does not already exist. Retained homes created by older versions must therefore be moved before that
+login can be issued again.
+
 ### Guest home
 
 Guests share the same login namespace and `users` root as regular users. A guest has no personal files or trash repository:

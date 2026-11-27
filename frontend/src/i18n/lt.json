@@ -1,4 +1,8 @@
 {
+  "Invalid login": "Netinkamas prisijungimo vardas",
+  "User space already exists": "Naudotojo erdvė jau egzistuoja",
+  "Unable to create user": "Nepavyko sukurti naudotojo",
+  "Unable to delete user": "Nepavyko ištrinti naudotojo",
   "Sign-in to your account": "Prisijunkite prie savo paskyros",
   "Wrong login or password": "Neteisingas prisijungimo vardas arba slaptažodis",
   "Authentication service error": "Autentifikavimo paslaugos klaida",

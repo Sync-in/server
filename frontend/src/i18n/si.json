@@ -1,4 +1,8 @@
 {
+  "Invalid login": "වලංගු නොවන පිවිසුම් නාමයකි",
+  "User space already exists": "පරිශීලක අවකාශය දැනටමත් පවතී",
+  "Unable to create user": "පරිශීලකයා සෑදිය නොහැක",
+  "Unable to delete user": "පරිශීලකයා මකා දැමිය නොහැක",
   "Sign-in to your account": "ඔබගේ ගිණුමට පිවිසෙන්න",
   "Wrong login or password": "පිවිසුම් නාමය හෝ මුරපදය වැරදියි",
   "Authentication service error": "සත්‍යාපන සේවා දෝෂයකි",

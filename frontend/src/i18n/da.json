@@ -1,4 +1,8 @@
 {
+  "Invalid login": "Ugyldigt brugernavn",
+  "User space already exists": "Brugerområdet findes allerede",
+  "Unable to create user": "Brugeren kunne ikke oprettes",
+  "Unable to delete user": "Brugeren kunne ikke slettes",
   "Sign-in to your account": "Log ind på din konto",
   "Wrong login or password": "Forkert brugernavn eller adgangskode",
   "Authentication service error": "Fejl i godkendelsestjenesten",

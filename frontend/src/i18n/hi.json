@@ -1,4 +1,8 @@
 {
+  "Invalid login": "अमान्य उपयोगकर्ता नाम",
+  "User space already exists": "उपयोगकर्ता स्पेस पहले से मौजूद है",
+  "Unable to create user": "उपयोगकर्ता नहीं बनाया जा सका",
+  "Unable to delete user": "उपयोगकर्ता को हटाया नहीं जा सका",
   "Sign-in to your account": "अपने खाते में साइन इन करें",
   "Wrong login or password": "गलत लॉगिन या पासवर्ड",
   "Authentication service error": "प्रमाणीकरण सेवा त्रुटि",

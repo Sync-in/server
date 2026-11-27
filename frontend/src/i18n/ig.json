@@ -1,4 +1,8 @@
 {
+  "Invalid login": "Aha nbanye ezighi ezi",
+  "User space already exists": "Oghere onye ọrụ adịlarị",
+  "Unable to create user": "Enweghị ike ịmepụta onye ọrụ",
+  "Unable to delete user": "Enweghị ike ihichapụ onye ọrụ",
   "Sign-in to your account": "Banye na akaụntụ gị",
   "Wrong login or password": "Nbanye ma ọ bụ okwuntughe ezighi ezi",
   "Authentication service error": "Njehie ọrụ nkwenye njirimara",

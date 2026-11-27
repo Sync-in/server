@@ -66,6 +66,7 @@ describe(UsersManager.name, () => {
   const initialFilesPaths = {
     dataPath: configuration.applications.files.dataPath,
     usersPath: configuration.applications.files.usersPath,
+    deletedUsersPath: configuration.applications.files.deletedUsersPath,
     spacesPath: configuration.applications.files.spacesPath,
     linksPath: configuration.applications.files.linksPath
   }
@@ -104,6 +105,7 @@ describe(UsersManager.name, () => {
     testDataPath = await fs.mkdtemp(path.join(os.tmpdir(), 'sync-in-users-manager-spec-'))
     configuration.applications.files.dataPath = testDataPath
     configuration.applications.files.usersPath = path.join(testDataPath, 'users')
+    configuration.applications.files.deletedUsersPath = path.join(testDataPath, 'deleted-users')
     configuration.applications.files.spacesPath = path.join(testDataPath, 'spaces')
     configuration.applications.files.linksPath = path.join(testDataPath, 'links')
 
@@ -155,6 +157,7 @@ describe(UsersManager.name, () => {
     await expect(adminUsersManager.deleteUserSpace(userTest.login)).resolves.not.toThrow()
     configuration.applications.files.dataPath = initialFilesPaths.dataPath
     configuration.applications.files.usersPath = initialFilesPaths.usersPath
+    configuration.applications.files.deletedUsersPath = initialFilesPaths.deletedUsersPath
     configuration.applications.files.spacesPath = initialFilesPaths.spacesPath
     configuration.applications.files.linksPath = initialFilesPaths.linksPath
     await fs.rm(testDataPath, { recursive: true, force: true })
@@ -288,7 +291,10 @@ describe(UsersManager.name, () => {
     usersQueriesService.checkUserExists = vi.fn().mockReturnValue(undefined)
     usersQueriesService.createUserOrGuest = vi.fn().mockReturnValue(888)
     usersQueriesService.clearWhiteListCaches = vi.fn()
-    const created = await adminUsersManager.createUserOrGuest(userTest as CreateUserDto, USER_ROLE.USER)
+    const created = await adminUsersManager.createUserOrGuest(
+      { ...userTest, login: 'created-user', email: 'created-user@example.com' } as CreateUserDto,
+      USER_ROLE.USER
+    )
     expect(created).toBeInstanceOf(UserModel)
     expect(await isPathExists(created.filesPath)).toBe(true)
 
@@ -302,7 +308,12 @@ describe(UsersManager.name, () => {
     usersQueriesService.createUserOrGuest = vi.fn().mockImplementation(() => {
       throw new Error('testing')
     })
-    await expect(adminUsersManager.createUserOrGuest(userTest as CreateUserDto, USER_ROLE.USER)).rejects.toThrow()
+    await expect(
+      adminUsersManager.createUserOrGuest(
+        { ...userTest, login: 'db-error-user', email: 'db-error-user@example.com' } as CreateUserDto,
+        USER_ROLE.USER
+      )
+    ).rejects.toThrow()
 
     adminUsersQueries.deleteUser = vi.fn().mockReturnValue(true)
     await expect(adminUsersManager.deleteUserOrGuest(userTest.id, userTest.login, deleteUserDto)).resolves.not.toThrow()
@@ -313,6 +324,21 @@ describe(UsersManager.name, () => {
       throw new Error('testing')
     })
     await expect(adminUsersManager.deleteUserOrGuest(userTest.id, userTest.login, deleteUserDto)).rejects.toThrow()
+  })
+
+  it('archives retained user files outside the active login namespace', async () => {
+    const retainedUser = new UserModel({ id: 901, login: 'retained-user', role: USER_ROLE.USER })
+    const retainedFile = path.join(retainedUser.filesPath, 'kept.txt')
+    await retainedUser.makePaths()
+    await fs.writeFile(retainedFile, 'kept data')
+    adminUsersQueries.deleteUser = vi.fn().mockResolvedValue(true)
+    vi.spyOn(usersQueriesService, 'clearWebDAVAuthCache').mockResolvedValueOnce(undefined)
+
+    await adminUsersManager.deleteUserOrGuest(retainedUser.id, retainedUser.login, { deleteSpace: false })
+
+    const archivedUserSpace = UserModel.getDeletedHomePath(retainedUser.login, retainedUser.id)
+    expect(await isPathExists(retainedUser.homePath)).toBe(false)
+    expect(await fs.readFile(path.join(archivedUserSpace, 'files', 'kept.txt'), 'utf8')).toBe('kept data')
   })
 
   it('logUser branches: forbidden/locked/bad/good', async () => {

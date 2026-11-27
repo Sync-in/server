@@ -1,7 +1,13 @@
 import { FilesConfigSchema } from './files.config.js'
 
 describe('FilesConfigSchema', () => {
-  const paths = { dataPath: '/data', usersPath: '/data/users', spacesPath: '/data/spaces', linksPath: '/data/links' }
+  const paths = {
+    dataPath: '/data',
+    usersPath: '/data/users',
+    deletedUsersPath: '/data/deleted-users',
+    spacesPath: '/data/spaces',
+    linksPath: '/data/links'
+  }
 
   it('accepts a large upload ceiling without changing its value', () => {
     const maxUploadSize = 2 ** 53

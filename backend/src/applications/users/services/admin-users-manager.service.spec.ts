@@ -142,6 +142,9 @@ describe(AdminUsersManager.name, () => {
 
   beforeEach(() => {
     vi.clearAllMocks()
+    fs.isPathExists.mockReset()
+    fs.moveFiles.mockReset()
+    fs.removeFiles.mockReset()
   })
 
   it('should be defined', () => {
@@ -202,6 +205,16 @@ describe(AdminUsersManager.name, () => {
       adminQueriesMock.usersQueries.checkUserExists.mockResolvedValueOnce(false)
       adminQueriesMock.usersQueries.createUserOrGuest.mockRejectedValueOnce(new Error('db fail'))
       await expectHttp(service.createUserOrGuest({ login: 'bob', email: 'b@x', password: 'p', managers: [] } as any, USER_ROLE.USER, false))
+    })
+
+    it('rejects creation when the user space already exists', async () => {
+      const dto: CreateUserDto = { login: 'alice', email: 'a@x', password: 'pwd', firstName: '', managers: [] }
+      adminQueriesMock.usersQueries.checkUserExists.mockResolvedValueOnce(false)
+      fs.isPathExists.mockResolvedValueOnce(true)
+
+      await expect(service.createUserOrGuest(dto, USER_ROLE.USER)).rejects.toMatchObject({ status: 409 })
+
+      expect(adminQueriesMock.usersQueries.createUserOrGuest).not.toHaveBeenCalled()
     })
 
     it('rejects a login that would escape the user directory', async () => {
@@ -369,18 +382,77 @@ describe(AdminUsersManager.name, () => {
   })
 
   describe('deleteUserOrGuest / deleteGuest', () => {
-    it('delete user + optional space and errors', async () => {
+    it('deletes a user and its space', async () => {
       adminQueriesMock.deleteUser.mockResolvedValueOnce(true)
       fs.isPathExists.mockResolvedValueOnce(true)
       fs.removeFiles.mockResolvedValueOnce(undefined)
+
       await expect(service.deleteUserOrGuest(10, 'john', { deleteSpace: true })).resolves.toBeUndefined()
+
       expect(adminQueriesMock.deleteUser).toHaveBeenCalledWith(10, 'john')
       expect(adminQueriesMock.usersQueries.clearWebDAVAuthCache).toHaveBeenCalledWith(10)
       expect(fs.isPathExists).toHaveBeenCalled()
       expect(fs.removeFiles).toHaveBeenCalled()
+      expect(fs.moveFiles).not.toHaveBeenCalled()
+    })
 
+    it('archives a retained user space before deleting the user', async () => {
+      const userSpace = UserModel.getHomePath('john')
+      const archivedUserSpace = UserModel.getDeletedHomePath('john', 10)
+      adminQueriesMock.deleteUser.mockResolvedValueOnce(true)
+      fs.isPathExists.mockResolvedValueOnce(true)
+      fs.moveFiles.mockResolvedValueOnce(undefined)
+
+      await service.deleteUserOrGuest(10, 'john', { deleteSpace: false })
+
+      expect(fs.moveFiles).toHaveBeenCalledWith(userSpace, archivedUserSpace)
+      expect(fs.moveFiles.mock.invocationCallOrder[0]).toBeLessThan(adminQueriesMock.deleteUser.mock.invocationCallOrder[0]!)
+      expect(fs.removeFiles).not.toHaveBeenCalled()
+    })
+
+    it('deletes the user when its retained space does not exist', async () => {
+      adminQueriesMock.deleteUser.mockResolvedValueOnce(true)
+      fs.isPathExists.mockResolvedValueOnce(false)
+
+      await service.deleteUserOrGuest(10, 'john', { deleteSpace: false })
+
+      expect(adminQueriesMock.deleteUser).toHaveBeenCalledWith(10, 'john')
+      expect(fs.moveFiles).not.toHaveBeenCalled()
+    })
+
+    it('does not delete the user when archiving fails', async () => {
+      fs.isPathExists.mockResolvedValueOnce(true)
+      fs.moveFiles.mockRejectedValueOnce(new Error('move failed'))
+
+      await expectHttp(service.deleteUserOrGuest(10, 'john', { deleteSpace: false }))
+
+      expect(adminQueriesMock.deleteUser).not.toHaveBeenCalled()
+    })
+
+    it('restores the user space when database deletion fails', async () => {
+      const userSpace = UserModel.getHomePath('john')
+      const archivedUserSpace = UserModel.getDeletedHomePath('john', 10)
+      fs.isPathExists.mockResolvedValueOnce(true).mockResolvedValueOnce(false)
+      fs.moveFiles.mockResolvedValue(undefined)
       adminQueriesMock.deleteUser.mockRejectedValueOnce(new Error('db crash'))
+
       await expectHttp(service.deleteUserOrGuest(10, 'john', { deleteSpace: false } as any))
+
+      expect(fs.moveFiles).toHaveBeenNthCalledWith(1, userSpace, archivedUserSpace)
+      expect(fs.moveFiles).toHaveBeenNthCalledWith(2, archivedUserSpace, userSpace)
+    })
+
+    it('restores the user space when the user is no longer found during deletion', async () => {
+      const userSpace = UserModel.getHomePath('john')
+      const archivedUserSpace = UserModel.getDeletedHomePath('john', 10)
+      fs.isPathExists.mockResolvedValueOnce(true).mockResolvedValueOnce(false)
+      fs.moveFiles.mockResolvedValue(undefined)
+      adminQueriesMock.deleteUser.mockResolvedValueOnce(false)
+
+      await service.deleteUserOrGuest(10, 'john', { deleteSpace: false })
+
+      expect(fs.moveFiles).toHaveBeenNthCalledWith(1, userSpace, archivedUserSpace)
+      expect(fs.moveFiles).toHaveBeenNthCalledWith(2, archivedUserSpace, userSpace)
     })
   })
 

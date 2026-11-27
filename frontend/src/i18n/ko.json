@@ -1,4 +1,8 @@
 {
+  "Invalid login": "유효하지 않은 로그인 이름",
+  "User space already exists": "사용자 스페이스가 이미 존재합니다",
+  "Unable to create user": "사용자를 생성할 수 없습니다",
+  "Unable to delete user": "사용자를 삭제할 수 없습니다",
   "Sign-in to your account": "계정에 로그인",
   "Wrong login or password": "로그인 이름 또는 비밀번호가 올바르지 않습니다",
   "Authentication service error": "인증 서비스 오류",

@@ -1,4 +1,8 @@
 {
+  "Invalid login": "Geçersiz kullanıcı adı",
+  "User space already exists": "Kullanıcı alanı zaten mevcut",
+  "Unable to create user": "Kullanıcı oluşturulamıyor",
+  "Unable to delete user": "Kullanıcı silinemiyor",
   "Sign-in to your account": "Hesabınıza giriş yapın",
   "Wrong login or password": "Kullanıcı adı veya parola yanlış",
   "Authentication service error": "Kimlik doğrulama hizmeti hatası",

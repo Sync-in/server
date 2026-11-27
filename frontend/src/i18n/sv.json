@@ -1,4 +1,8 @@
 {
+  "Invalid login": "Ogiltigt användarnamn",
+  "User space already exists": "Användarutrymmet finns redan",
+  "Unable to create user": "Det går inte att skapa användaren",
+  "Unable to delete user": "Det går inte att ta bort användaren",
   "Sign-in to your account": "Logga in på ditt konto",
   "Wrong login or password": "Felaktigt användarnamn eller lösenord",
   "Authentication service error": "Fel i autentiseringstjänsten",

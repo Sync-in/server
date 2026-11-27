@@ -1,4 +1,8 @@
 {
+  "Invalid login": "Virheellinen käyttäjänimi",
+  "User space already exists": "Käyttäjätila on jo olemassa",
+  "Unable to create user": "Käyttäjää ei voi luoda",
+  "Unable to delete user": "Käyttäjää ei voi poistaa",
   "Sign-in to your account": "Kirjaudu tilillesi",
   "Wrong login or password": "Virheellinen käyttäjänimi tai salasana",
   "Authentication service error": "Todennuspalvelun virhe",

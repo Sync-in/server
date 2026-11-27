@@ -1,4 +1,8 @@
 {
+  "Invalid login": "Nevalida ensaluta nomo",
+  "User space already exists": "Uzantspaco jam ekzistas",
+  "Unable to create user": "Ne eblas krei uzanton",
+  "Unable to delete user": "Ne eblas forigi uzanton",
   "Sign-in to your account": "Ensalutu en vian konton",
   "Wrong login or password": "Malĝusta ensaluta nomo aŭ pasvorto",
   "Authentication service error": "Eraro pri aŭtentikiga servo",

@@ -1,4 +1,8 @@
 {
+  "Invalid login": "არასწორი მომხმარებლის სახელი",
+  "User space already exists": "მომხმარებლის სივრცე უკვე არსებობს",
+  "Unable to create user": "მომხმარებლის შექმნა ვერ მოხერხდა",
+  "Unable to delete user": "მომხმარებლის წაშლა ვერ მოხერხდა",
   "Sign-in to your account": "შედით თქვენს ანგარიშში",
   "Wrong login or password": "არასწორი მომხმარებლის სახელი ან პაროლი",
   "Authentication service error": "ავთენტიფიკაციის სერვისის შეცდომა",

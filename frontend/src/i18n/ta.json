@@ -1,4 +1,8 @@
 {
+  "Invalid login": "தவறான பயனர் பெயர்",
+  "User space already exists": "பயனர் இடம் ஏற்கனவே உள்ளது",
+  "Unable to create user": "பயனரை உருவாக்க முடியவில்லை",
+  "Unable to delete user": "பயனரை நீக்க முடியவில்லை",
   "Sign-in to your account": "உங்கள் கணக்கில் உள்நுழையவும்",
   "Wrong login or password": "தவறான பயனர் பெயர் அல்லது கடவுச்சொல்",
   "Authentication service error": "அங்கீகாரச் சேவைப் பிழை",

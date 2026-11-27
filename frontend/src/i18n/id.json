@@ -1,4 +1,8 @@
 {
+  "Invalid login": "Nama pengguna tidak valid",
+  "User space already exists": "Ruang pengguna sudah ada",
+  "Unable to create user": "Tidak dapat membuat pengguna",
+  "Unable to delete user": "Tidak dapat menghapus pengguna",
   "Sign-in to your account": "Masuk ke akun Anda",
   "Wrong login or password": "Nama pengguna atau kata sandi salah",
   "Authentication service error": "Kesalahan layanan autentikasi",

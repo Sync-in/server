@@ -18,7 +18,13 @@ import { WebSocketConfigSchema } from '../infrastructure/websocket/web-socket.co
 import { DEFAULT_LOG_FILE_PATH } from './config.constants.js'
 import { GlobalConfigSchema } from './config.validation.js'
 
-const filePaths = { dataPath: '/data', usersPath: '/data/users', spacesPath: '/data/spaces', linksPath: '/data/links' }
+const filePaths = {
+  dataPath: '/data',
+  usersPath: '/data/users',
+  deletedUsersPath: '/data/deleted-users',
+  spacesPath: '/data/spaces',
+  linksPath: '/data/links'
+}
 const ldapRequired = { servers: ['ldap://directory.example.test'], baseDN: 'dc=example,dc=test' }
 const oidcRequired = { issuerUrl: 'https://identity.example.test', clientId: 'client', clientSecret: 'secret', redirectUri: '/callback' }
 

@@ -1,4 +1,8 @@
 {
+  "Invalid login": "Жарамсыз логин",
+  "User space already exists": "Пайдаланушы кеңістігі бұрыннан бар",
+  "Unable to create user": "Пайдаланушыны жасау мүмкін емес",
+  "Unable to delete user": "Пайдаланушыны жою мүмкін емес",
   "Sign-in to your account": "Тіркелгіңізге кіріңіз",
   "Wrong login or password": "Логин немесе құпиясөз қате",
   "Authentication service error": "Аутентификация қызметінің қатесі",

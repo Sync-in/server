@@ -5,6 +5,7 @@ import { LoginResponseDto } from '../../../authentication/dto/login-response.dto
 import { toErrorMessage } from '../../../common/errors.js'
 import { anonymizePassword, hashPassword } from '../../../common/functions.js'
 import { isPathExists, moveFiles, removeFiles } from '../../files/core/utils/files.js'
+import { USER_ERROR } from '../constants/errors.js'
 import { GROUP_TYPE } from '../constants/group.js'
 import { USER_NOTIFICATION, USER_ROLE } from '../constants/user.js'
 import type { CreateOrUpdateGroupDto } from '../dto/create-or-update-group.dto.js'
@@ -59,6 +60,9 @@ export class AdminUsersManager {
   ): Promise<UserModel | AdminUser | GuestUser> {
     this.validateUserLogin(createUserDto.login)
     await this.loginOrEmailAlreadyUsed(createUserDto.login, createUserDto.email)
+    if (await isPathExists(UserModel.getHomePath(createUserDto.login))) {
+      throw new HttpException(USER_ERROR.SPACE_ALREADY_EXISTS, HttpStatus.CONFLICT)
+    }
     try {
       createUserDto.password = await hashPassword(createUserDto.password)
       const userId: number = await this.adminQueries.usersQueries.createUserOrGuest(createUserDto, userRole)
@@ -84,7 +88,7 @@ export class AdminUsersManager {
       }
     } catch (e) {
       this.logger.error({ tag: this.createUserOrGuest.name, msg: `unable to create user *${createUserDto.login}* : ${toErrorMessage(e)}` })
-      throw new HttpException('Unable to create user', HttpStatus.INTERNAL_SERVER_ERROR)
+      throw new HttpException(USER_ERROR.UNABLE_TO_CREATE, HttpStatus.INTERNAL_SERVER_ERROR)
     }
   }
 
@@ -108,11 +112,11 @@ export class AdminUsersManager {
           }
           this.validateUserLogin(v as string)
           if (await this.adminQueries.usersQueries.checkUserExists(v as string)) {
-            throw new HttpException('Login already used', HttpStatus.FORBIDDEN)
+            throw new HttpException(USER_ERROR.LOGIN_ALREADY_USED, HttpStatus.FORBIDDEN)
           }
           if (userRole === USER_ROLE.USER || userRole === USER_ROLE.GUEST) {
             if (!(await this.renameUserSpace(user.login, v as string))) {
-              throw new HttpException('Unable to rename user space', HttpStatus.INTERNAL_SERVER_ERROR)
+              throw new HttpException(USER_ERROR.UNABLE_TO_RENAME_SPACE, HttpStatus.INTERNAL_SERVER_ERROR)
             }
           }
           updateUser.login = v as string
@@ -122,7 +126,7 @@ export class AdminUsersManager {
             break
           }
           if (await this.adminQueries.usersQueries.checkUserExists(null, v as string)) {
-            throw new HttpException('Email already used', HttpStatus.FORBIDDEN)
+            throw new HttpException(USER_ERROR.EMAIL_ALREADY_USED, HttpStatus.FORBIDDEN)
           }
           updateUser.email = v as string
           break
@@ -188,7 +192,19 @@ export class AdminUsersManager {
 
   async deleteUserOrGuest(userId: number, userLogin: string, deleteUserDto: DeleteUserDto): Promise<void> {
     try {
-      const deleted = await this.adminQueries.deleteUser(userId, userLogin)
+      const archivedUserSpace = deleteUserDto.deleteSpace ? null : await this.archiveUserSpace(userId, userLogin)
+      let deleted: boolean
+      try {
+        deleted = await this.adminQueries.deleteUser(userId, userLogin)
+      } catch (e) {
+        if (archivedUserSpace) {
+          await this.restoreUserSpace(userLogin, archivedUserSpace)
+        }
+        throw e
+      }
+      if (!deleted && archivedUserSpace) {
+        await this.restoreUserSpace(userLogin, archivedUserSpace)
+      }
       await this.adminQueries.usersQueries.clearWebDAVAuthCache(userId)
       if (deleted) {
         this.logger.log({ tag: this.deleteUserOrGuest.name, msg: `*${userLogin}* (${userId}) was deleted` })
@@ -200,7 +216,7 @@ export class AdminUsersManager {
       }
     } catch (e) {
       this.logger.error({ tag: this.deleteUserOrGuest.name, msg: `unable to delete *${userLogin}* (${userId}) : ${toErrorMessage(e)}` })
-      throw new HttpException('Unable to delete user', HttpStatus.INTERNAL_SERVER_ERROR)
+      throw new HttpException(USER_ERROR.UNABLE_TO_DELETE, HttpStatus.INTERNAL_SERVER_ERROR)
     }
   }
 
@@ -374,7 +390,7 @@ export class AdminUsersManager {
       }
     } catch (e) {
       this.logger.warn({ tag: this.deleteUserSpace.name, msg: `user space *${userLogin}* (${userSpace}) was not deleted : ${toErrorMessage(e)}` })
-      throw new HttpException('Unable to delete user space', HttpStatus.INTERNAL_SERVER_ERROR)
+      throw new HttpException(USER_ERROR.UNABLE_TO_DELETE_SPACE, HttpStatus.INTERNAL_SERVER_ERROR)
     }
   }
 
@@ -414,6 +430,29 @@ export class AdminUsersManager {
     }
   }
 
+  private async archiveUserSpace(userId: number, userLogin: string): Promise<string | null> {
+    const userSpace = UserModel.getHomePath(userLogin)
+    if (!(await isPathExists(userSpace))) {
+      this.logger.warn({ tag: this.archiveUserSpace.name, msg: `user space *${userLogin}* does not exist : ${userSpace}` })
+      return null
+    }
+    const archivedUserSpace = UserModel.getDeletedHomePath(userLogin, userId)
+    await moveFiles(userSpace, archivedUserSpace)
+    this.logger.log({
+      tag: this.archiveUserSpace.name,
+      msg: `user space *${userLogin}* was archived from *${userSpace}* to *${archivedUserSpace}*`
+    })
+    return archivedUserSpace
+  }
+
+  private async restoreUserSpace(userLogin: string, archivedUserSpace: string): Promise<void> {
+    const userSpace = UserModel.getHomePath(userLogin)
+    if (await isPathExists(userSpace)) {
+      throw new Error(`Unable to restore user space because destination already exists : ${userSpace}`)
+    }
+    await moveFiles(archivedUserSpace, userSpace)
+  }
+
   private async checkGroupNameExists(groupName: string): Promise<void> {
     if (await this.adminQueries.usersQueries.checkGroupNameExists(groupName)) {
       throw new HttpException('Name already used', HttpStatus.BAD_REQUEST)
@@ -422,14 +461,14 @@ export class AdminUsersManager {
 
   private validateUserLogin(login: string): void {
     if (!isValidUserLogin(login)) {
-      throw new HttpException('Invalid login', HttpStatus.BAD_REQUEST)
+      throw new HttpException(USER_ERROR.INVALID_LOGIN, HttpStatus.BAD_REQUEST)
     }
   }
 
   private async loginOrEmailAlreadyUsed(login: string, email: string) {
     const exists = await this.adminQueries.usersQueries.checkUserExists(login, email)
     if (exists) {
-      throw new HttpException(`${exists.login === login ? 'Login' : 'Email'} already used`, HttpStatus.BAD_REQUEST)
+      throw new HttpException(exists.login === login ? USER_ERROR.LOGIN_ALREADY_USED : USER_ERROR.EMAIL_ALREADY_USED, HttpStatus.BAD_REQUEST)
     }
   }
 }

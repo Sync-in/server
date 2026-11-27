@@ -1,4 +1,8 @@
 {
+  "Invalid login": "Nevažeće korisničko ime",
+  "User space already exists": "Korisnički prostor već postoji",
+  "Unable to create user": "Nije moguće kreirati korisnika",
+  "Unable to delete user": "Nije moguće izbrisati korisnika",
   "Sign-in to your account": "Prijavite se na svoj nalog",
   "Wrong login or password": "Pogrešno korisničko ime ili lozinka",
   "Authentication service error": "Greška usluge autentifikacije",

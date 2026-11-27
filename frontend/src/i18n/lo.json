@@ -1,4 +1,8 @@
 {
+  "Invalid login": "ຊື່ເຂົ້າລະບົບບໍ່ຖືກຕ້ອງ",
+  "User space already exists": "ພື້ນທີ່ຜູ້ໃຊ້ມີຢູ່ແລ້ວ",
+  "Unable to create user": "ບໍ່ສາມາດສ້າງຜູ້ໃຊ້ໄດ້",
+  "Unable to delete user": "ບໍ່ສາມາດລຶບຜູ້ໃຊ້ໄດ້",
   "Sign-in to your account": "ເຂົ້າສູ່ບັນຊີຂອງທ່ານ",
   "Wrong login or password": "ຊື່ເຂົ້າລະບົບ ຫຼື ລະຫັດຜ່ານບໍ່ຖືກຕ້ອງ",
   "Authentication service error": "ບໍລິການພິສູດຕົວຕົນຂັດຂ້ອງ",

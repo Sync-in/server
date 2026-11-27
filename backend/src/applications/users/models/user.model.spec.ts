@@ -1,7 +1,16 @@
+import path from 'node:path'
+import { configuration } from '../../../configuration/config.environment.js'
 import { USER_ROLE } from '../constants/user.js'
 import { UserModel } from './user.model.js'
 
 describe(UserModel.name, () => {
+  it('builds a deleted user home outside the active users directory', () => {
+    expect(UserModel.getDeletedHomePath('alice', 42)).toBe(path.resolve(configuration.applications.files.deletedUsersPath, 'alice', '42'))
+    expect(UserModel.getDeletedHomePath('é', 42)).toBe(path.resolve(configuration.applications.files.deletedUsersPath, 'é', '42'))
+    expect(() => UserModel.getDeletedHomePath('../alice', 42)).toThrow()
+    expect(() => UserModel.getDeletedHomePath('alice', 0)).toThrow()
+  })
+
   it('normalizes file preferences and preserves explicit values', () => {
     const defaultUser = new UserModel({ id: 1, login: 'alice', role: USER_ROLE.USER })
     const customizedUser = new UserModel({

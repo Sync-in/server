@@ -1,4 +1,8 @@
 {
+  "Invalid login": "Ongeldige gebruikersnaam",
+  "User space already exists": "Gebruikersruimte bestaat al",
+  "Unable to create user": "Kan gebruiker niet aanmaken",
+  "Unable to delete user": "Kan gebruiker niet verwijderen",
   "Sign-in to your account": "Meld u aan bij uw account",
   "Wrong login or password": "Verkeerde login of wachtwoord",
   "Authentication service error": "Fout bij de authenticatie",

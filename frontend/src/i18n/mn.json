@@ -1,4 +1,8 @@
 {
+  "Invalid login": "Нэвтрэх нэр буруу байна",
+  "User space already exists": "Хэрэглэгчийн орон зай аль хэдийн байна",
+  "Unable to create user": "Хэрэглэгчийг үүсгэж чадсангүй",
+  "Unable to delete user": "Хэрэглэгчийг устгаж чадсангүй",
   "Sign-in to your account": "Бүртгэлдээ нэвтрэх",
   "Wrong login or password": "Нэвтрэх нэр эсвэл нууц үг буруу байна",
   "Authentication service error": "Баталгаажуулалтын үйлчилгээний алдаа",

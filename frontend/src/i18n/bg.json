@@ -1,4 +1,8 @@
 {
+  "Invalid login": "Невалидно потребителско име",
+  "User space already exists": "Потребителското пространство вече съществува",
+  "Unable to create user": "Потребителят не може да бъде създаден",
+  "Unable to delete user": "Потребителят не може да бъде изтрит",
   "Sign-in to your account": "Влезте в профила си",
   "Wrong login or password": "Грешно потребителско име или парола",
   "Authentication service error": "Грешка в услугата за удостоверяване",

@@ -1,4 +1,8 @@
 {
+  "Invalid login": "Neplatné prihlasovacie meno",
+  "User space already exists": "Používateľský priestor už existuje",
+  "Unable to create user": "Používateľa sa nepodarilo vytvoriť",
+  "Unable to delete user": "Používateľa sa nepodarilo odstrániť",
   "Sign-in to your account": "Prihláste sa do svojho účtu",
   "Wrong login or password": "Nesprávne prihlasovacie meno alebo heslo",
   "Authentication service error": "Chyba autentifikačnej služby",

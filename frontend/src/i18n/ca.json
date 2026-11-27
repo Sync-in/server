@@ -1,4 +1,8 @@
 {
+  "Invalid login": "Nom d'usuari no vàlid",
+  "User space already exists": "L'espai de l'usuari ja existeix",
+  "Unable to create user": "No es pot crear l'usuari",
+  "Unable to delete user": "No es pot eliminar l'usuari",
   "Sign-in to your account": "Inicia sessió al teu compte",
   "Wrong login or password": "Usuari o contrasenya incorrectes",
   "Authentication service error": "Error del servei d'autenticació",

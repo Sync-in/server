@@ -199,6 +199,19 @@ export class UserModel implements Omit<User, 'password' | 'permissions'> {
     return homePath
   }
 
+  static getDeletedHomePath(userLogin: string, userId: number): string {
+    if (!isSafePathSegment(userLogin)) {
+      throw new Error('Deleted user login must be a single path segment')
+    }
+    validateUserId(userId)
+    const basePath = configuration.applications.files.deletedUsersPath
+    const homePath = path.resolve(basePath, userLogin, String(userId))
+    if (!isPathInside(basePath, homePath)) {
+      throw new Error('Deleted user path resolves outside deleted user data directory')
+    }
+    return homePath
+  }
+
   static getFilesPath(userLogin: string): string {
     return path.join(UserModel.getHomePath(userLogin), SPACE_REPOSITORY.FILES)
   }

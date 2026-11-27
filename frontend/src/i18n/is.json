@@ -1,4 +1,8 @@
 {
+  "Invalid login": "Ógilt notandanafn",
+  "User space already exists": "Notandasvæðið er þegar til",
+  "Unable to create user": "Ekki er hægt að stofna notanda",
+  "Unable to delete user": "Ekki er hægt að eyða notanda",
   "Sign-in to your account": "Skráðu þig inn á reikninginn þinn",
   "Wrong login or password": "Rangt notandanafn eða lykilorð",
   "Authentication service error": "Villa í auðkenningarþjónustu",

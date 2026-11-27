@@ -1,4 +1,8 @@
 {
+  "Invalid login": "Nume de utilizator nevalid",
+  "User space already exists": "Spațiul utilizatorului există deja",
+  "Unable to create user": "Utilizatorul nu poate fi creat",
+  "Unable to delete user": "Utilizatorul nu poate fi șters",
   "Sign-in to your account": "Autentificați-vă în cont",
   "Wrong login or password": "Nume de utilizator sau parolă incorectă",
   "Authentication service error": "Eroare a serviciului de autentificare",

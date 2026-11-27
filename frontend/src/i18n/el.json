@@ -1,4 +1,8 @@
 {
+  "Invalid login": "Μη έγκυρο όνομα σύνδεσης",
+  "User space already exists": "Ο χώρος χρήστη υπάρχει ήδη",
+  "Unable to create user": "Δεν είναι δυνατή η δημιουργία χρήστη",
+  "Unable to delete user": "Δεν είναι δυνατή η διαγραφή χρήστη",
   "Sign-in to your account": "Σύνδεση στον λογαριασμό σας",
   "Wrong login or password": "Λανθασμένο όνομα σύνδεσης ή κωδικός πρόσβασης",
   "Authentication service error": "Σφάλμα υπηρεσίας ελέγχου ταυτότητας",

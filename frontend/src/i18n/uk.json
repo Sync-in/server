@@ -1,4 +1,8 @@
 {
+  "Invalid login": "Недійсний логін",
+  "User space already exists": "Простір користувача вже існує",
+  "Unable to create user": "Не вдалося створити користувача",
+  "Unable to delete user": "Не вдалося видалити користувача",
   "Sign-in to your account": "Увійдіть до свого облікового запису",
   "Wrong login or password": "Неправильний логін або пароль",
   "Authentication service error": "Помилка служби автентифікації",

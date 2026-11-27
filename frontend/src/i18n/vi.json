@@ -1,4 +1,8 @@
 {
+  "Invalid login": "Tên đăng nhập không hợp lệ",
+  "User space already exists": "Không gian người dùng đã tồn tại",
+  "Unable to create user": "Không thể tạo người dùng",
+  "Unable to delete user": "Không thể xóa người dùng",
   "Sign-in to your account": "Đăng nhập vào tài khoản của bạn",
   "Wrong login or password": "Tên đăng nhập hoặc mật khẩu không đúng",
   "Authentication service error": "Lỗi dịch vụ xác thực",

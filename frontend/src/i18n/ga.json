@@ -1,4 +1,8 @@
 {
+  "Invalid login": "Ainm úsáideora neamhbhailí",
+  "User space already exists": "Tá spás an úsáideora ann cheana",
+  "Unable to create user": "Ní féidir an t-úsáideoir a chruthú",
+  "Unable to delete user": "Ní féidir an t-úsáideoir a scriosadh",
   "Sign-in to your account": "Sínigh isteach i do chuntas",
   "Wrong login or password": "Ainm úsáideora nó focal faire mícheart",
   "Authentication service error": "Earráid sa tseirbhís fíordheimhnithe",

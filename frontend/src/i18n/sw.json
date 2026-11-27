@@ -1,4 +1,8 @@
 {
+  "Invalid login": "Jina la mtumiaji si sahihi",
+  "User space already exists": "Nafasi ya mtumiaji tayari ipo",
+  "Unable to create user": "Haiwezi kuunda mtumiaji",
+  "Unable to delete user": "Haiwezi kufuta mtumiaji",
   "Sign-in to your account": "Ingia katika akaunti yako",
   "Wrong login or password": "Jina la kuingia au nenosiri si sahihi",
   "Authentication service error": "Hitilafu ya huduma ya uthibitishaji",

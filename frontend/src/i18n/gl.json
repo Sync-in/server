@@ -1,4 +1,8 @@
 {
+  "Invalid login": "Nome de usuario non válido",
+  "User space already exists": "O espazo do usuario xa existe",
+  "Unable to create user": "Non se pode crear o usuario",
+  "Unable to delete user": "Non se pode eliminar o usuario",
   "Sign-in to your account": "Inicia sesión na túa conta",
   "Wrong login or password": "Usuario ou contrasinal incorrectos",
   "Authentication service error": "Erro do servizo de autenticación",

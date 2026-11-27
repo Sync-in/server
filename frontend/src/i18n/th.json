@@ -1,4 +1,8 @@
 {
+  "Invalid login": "ชื่อผู้ใช้ไม่ถูกต้อง",
+  "User space already exists": "พื้นที่ของผู้ใช้มีอยู่แล้ว",
+  "Unable to create user": "ไม่สามารถสร้างผู้ใช้ได้",
+  "Unable to delete user": "ไม่สามารถลบผู้ใช้ได้",
   "Sign-in to your account": "เข้าสู่ระบบบัญชีของคุณ",
   "Wrong login or password": "ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง",
   "Authentication service error": "บริการยืนยันตัวตนเกิดข้อผิดพลาด",

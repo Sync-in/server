@@ -1,4 +1,8 @@
 {
+  "Invalid login": "無効なログイン名",
+  "User space already exists": "ユーザースペースは既に存在します",
+  "Unable to create user": "ユーザーを作成できません",
+  "Unable to delete user": "ユーザーを削除できません",
   "Sign-in to your account": "アカウントにサインイン",
   "Wrong login or password": "ログイン名またはパスワードが正しくありません",
   "Authentication service error": "認証サービスエラー",

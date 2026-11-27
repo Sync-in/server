@@ -1,4 +1,8 @@
 {
+  "Invalid login": "Vigane kasutajanimi",
+  "User space already exists": "Kasutaja ruum on juba olemas",
+  "Unable to create user": "Kasutajat ei saa luua",
+  "Unable to delete user": "Kasutajat ei saa kustutada",
   "Sign-in to your account": "Logige oma kontole sisse",
   "Wrong login or password": "Vale kasutajanimi või parool",
   "Authentication service error": "Autentimisteenuse viga",

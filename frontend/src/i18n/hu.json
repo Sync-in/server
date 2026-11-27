@@ -1,4 +1,8 @@
 {
+  "Invalid login": "Érvénytelen felhasználónév",
+  "User space already exists": "A felhasználói tér már létezik",
+  "Unable to create user": "Nem sikerült létrehozni a felhasználót",
+  "Unable to delete user": "Nem sikerült törölni a felhasználót",
   "Sign-in to your account": "Jelentkezzen be a fiókjába",
   "Wrong login or password": "Helytelen felhasználónév vagy jelszó",
   "Authentication service error": "Hitelesítési szolgáltatási hiba",

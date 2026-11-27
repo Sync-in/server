@@ -1,4 +1,8 @@
 {
+  "Invalid login": "Identifiant invalide",
+  "User space already exists": "L'espace utilisateur existe déjà",
+  "Unable to create user": "Impossible de créer l'utilisateur",
+  "Unable to delete user": "Impossible de supprimer l'utilisateur",
   "Sign-in to your account": "Connectez-vous à votre compte",
   "Wrong login or password": "Identifiant ou mot de passe incorrect",
   "Authentication service error": "Erreur du service d’authentification",

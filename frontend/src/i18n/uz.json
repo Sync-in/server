@@ -1,4 +1,8 @@
 {
+  "Invalid login": "Login notoʻgʻri",
+  "User space already exists": "Foydalanuvchi makoni allaqachon mavjud",
+  "Unable to create user": "Foydalanuvchini yaratib boʻlmadi",
+  "Unable to delete user": "Foydalanuvchini oʻchirib boʻlmadi",
   "Sign-in to your account": "Hisobingizga kiring",
   "Wrong login or password": "Login yoki parol notoʻgʻri",
   "Authentication service error": "Autentifikatsiya xizmati xatosi",
