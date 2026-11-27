@@ -33,7 +33,17 @@
             },
             "assets": [
               "src/favicon.ico",
-              "src/assets"
+              {
+                "glob": "**/*",
+                "input": "src/assets",
+                "output": "assets",
+                "ignore": ["mimes/**"]
+              },
+              {
+                "glob": "**/*",
+                "input": ".angular/mimes",
+                "output": "assets/mimes"
+              }
             ],
             "styles": [
               "src/styles/index.scss"

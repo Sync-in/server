@@ -10,9 +10,9 @@
   "scripts": {
     "prewatch": "NODE_ENV=development npm run prebuild",
     "prebuild": "node scripts/prebuild.mjs",
+    "prebuild:dev": "NODE_ENV=development npm run prebuild",
     "postbuild": "node scripts/postbuild.mjs",
     "ng": "ng",
-    "start": "ng serve",
     "build": "ng build",
     "build:dev": "ng build --configuration development",
     "lint": "ng lint",
