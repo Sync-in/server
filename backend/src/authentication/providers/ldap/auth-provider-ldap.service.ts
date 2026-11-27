@@ -444,13 +444,20 @@ export class AuthProviderLDAP implements AuthProvider {
 
   private createIdentity(entry: LdapUserEntry, password: string): CreateUserDto {
     // Build the local identity payload from LDAP entry.
+    const login = this.dbLogin(entry[this.ldapConfig.attributes.login])
+    const email = entry[this.ldapConfig.attributes.email] as string
+    if (login !== login.trim() || email !== email.trim()) {
+      this.logger.warn({ tag: this.createIdentity.name, msg: `LDAP login or email contains surrounding whitespace` })
+      throw new HttpException('Invalid LDAP identity attributes', HttpStatus.FORBIDDEN)
+    }
+
     const isAdmin =
       typeof this.ldapConfig.options.adminGroup === 'string' &&
       this.ldapConfig.options.adminGroup &&
       entry[LDAP_COMMON_ATTR.MEMBER_OF]?.includes(this.ldapConfig.options.adminGroup)
     const identity: CreateUserDto = {
-      login: this.dbLogin(entry[this.ldapConfig.attributes.login]),
-      email: entry[this.ldapConfig.attributes.email] as string,
+      login,
+      email,
       password: password,
       role: isAdmin ? USER_ROLE.ADMINISTRATOR : USER_ROLE.USER,
       ...this.getFirstNameAndLastName(entry)

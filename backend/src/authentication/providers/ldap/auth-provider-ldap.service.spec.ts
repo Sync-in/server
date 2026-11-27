@@ -313,6 +313,22 @@ describe(AuthProviderLDAP.name, () => {
     expect(loggerErrorSpy).toHaveBeenCalled()
   })
 
+  it.each([
+    { attribute: 'login', entry: { uid: 'john ', mail: 'john@example.org' } },
+    { attribute: 'email', entry: { uid: 'john', mail: 'john@example.org ' } }
+  ])('should reject surrounding whitespace in the LDAP $attribute', async ({ entry }) => {
+    usersManager.findUser.mockResolvedValue(null)
+    mockBindResolve()
+    mockSearchEntries([entry])
+
+    await expect(authProviderLDAP.validateUser('john', 'pwd')).rejects.toMatchObject({
+      status: HttpStatus.FORBIDDEN,
+      message: 'Invalid LDAP identity attributes'
+    })
+    expect(adminUsersManager.createUserOrGuest).not.toHaveBeenCalled()
+    expect(adminUsersManager.updateUserOrGuest).not.toHaveBeenCalled()
+  })
+
   it('should throw UNAUTHORIZED when autoCreateUser is disabled', async () => {
     setLdapConfig({ options: { autoCreateUser: false } })
     usersManager.findUser.mockResolvedValue(null)
@@ -714,6 +730,20 @@ describe(AuthProviderLDAP.name, () => {
     mockSearchEntries([{ uid: 'jane', cn: 'Jane Doe', mail: 'jane@example.org' }])
 
     await expect(authProviderLDAP.validateUser('john', 'pwd')).rejects.toThrow(/account matching error/i)
+  })
+
+  it('should reject a Unicode look-alike LDAP login selected through a legacy database collation', async () => {
+    const existingUser: any = buildUser({ id: 8, login: 'john' })
+    usersManager.findUser.mockResolvedValue(existingUser)
+    mockBindResolve()
+    mockSearchEntries([{ uid: 'j\u00f6hn', cn: 'Look-alike User', mail: 'john@example.org' }])
+
+    await expect(authProviderLDAP.validateUser('j\u00f6hn', 'pwd')).rejects.toMatchObject({
+      status: HttpStatus.FORBIDDEN,
+      message: 'Account matching error'
+    })
+    expect(adminUsersManager.createUserOrGuest).not.toHaveBeenCalled()
+    expect(adminUsersManager.updateUserOrGuest).not.toHaveBeenCalled()
   })
 
   it('should build LDAP logins and filters for AD and standard LDAP', () => {

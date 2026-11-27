@@ -1,13 +1,13 @@
 import { customType } from 'drizzle-orm/mysql-core'
-import { DB_CHARSET, DB_PATH_COLLATION } from './constants.js'
+import { DB_CHARSET } from './constants.js'
 
-export const pathVarchar = customType<{
+export const collatedVarchar = customType<{
   data: string
   driverData: string
-  config: { length: number; collation?: string }
+  config: { length: number; collation: string }
   configRequired: true
 }>({
-  dataType({ length, collation = DB_PATH_COLLATION }) {
+  dataType({ length, collation }) {
     return `varchar(${length}) CHARACTER SET ${DB_CHARSET} COLLATE ${collation}`
   }
 })

@@ -1,5 +1,7 @@
 import { sql } from 'drizzle-orm'
-import { bigint, boolean, date, datetime, index, int, mysqlTable, uniqueIndex, varchar } from 'drizzle-orm/mysql-core'
+import { bigint, boolean, date, datetime, index, int, mysqlTable, uniqueIndex } from 'drizzle-orm/mysql-core'
+import { collatedVarchar } from '../../../infrastructure/database/columns.js'
+import { DB_BINARY_COLLATION, DB_TEXT_COLLATION } from '../../../infrastructure/database/constants.js'
 import { users } from '../../users/schemas/users.schema.js'
 
 /*
@@ -10,12 +12,12 @@ export const links = mysqlTable(
   'links',
   {
     id: bigint('id', { mode: 'number', unsigned: true }).autoincrement().primaryKey(),
-    uuid: varchar('uuid', { length: 32 }).notNull(),
+    uuid: collatedVarchar('uuid', { length: 32, collation: DB_BINARY_COLLATION }).notNull(),
     userId: bigint('userId', { mode: 'number', unsigned: true })
       .references(() => users.id, { onDelete: 'cascade' })
       .notNull(),
-    name: varchar('name', { length: 255 }).notNull(),
-    email: varchar('email', { length: 255 }),
+    name: collatedVarchar('name', { length: 255, collation: DB_TEXT_COLLATION }).notNull(),
+    email: collatedVarchar('email', { length: 255, collation: DB_TEXT_COLLATION }),
     requireAuth: boolean('requireAuth').default(false).notNull(),
     nbAccess: int('nbAccess', { unsigned: true }).default(0).notNull(),
     limitAccess: int('limitAccess', { unsigned: true }).default(0).notNull(),

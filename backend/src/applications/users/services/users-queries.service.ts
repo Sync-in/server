@@ -8,7 +8,7 @@ import { anonymizePassword, comparePassword, uniquePermissions } from '../../../
 import { CacheDecorator } from '../../../infrastructure/cache/cache.decorator.js'
 import { Cache } from '../../../infrastructure/cache/cache.service.js'
 import { configuration } from '../../../configuration/config.environment.js'
-import { DB_TOKEN_PROVIDER } from '../../../infrastructure/database/constants.js'
+import { DB_SEARCH_COLLATION, DB_TOKEN_PROVIDER } from '../../../infrastructure/database/constants.js'
 import { type DBSchema } from '../../../infrastructure/database/interfaces/database.interface.js'
 import {
   concatDistinctObjectsInArray,
@@ -894,7 +894,12 @@ export class UsersQueries {
     limit = 3
   ): Promise<Pick<Group, 'id' | 'name' | 'description' | 'type' | 'permissions'>[]> {
     /* Search for groups */
-    const where: SQL[] = [or(like(groups.name, `%${searchMembersDto.search}%`), like(groups.description, `%${searchMembersDto.search}%`))!]
+    const where: SQL[] = [
+      or(
+        like(sql`${groups.name} COLLATE ${sql.raw(DB_SEARCH_COLLATION)}`, `%${searchMembersDto.search}%`),
+        like(sql`${groups.description} COLLATE ${sql.raw(DB_SEARCH_COLLATION)}`, `%${searchMembersDto.search}%`)
+      )!
+    ]
     if (userId) {
       const userRole = searchMembersDto.isGroupManager ? USER_GROUP_ROLE.MANAGER : undefined
       let idsWhitelist: number[] = await this.groupsWhitelist(userId, undefined, userRole)
@@ -927,7 +932,12 @@ export class UsersQueries {
     /* Search for users */
     const where: SQL[] = [
       ne(users.role, USER_ROLE.LINK),
-      or(like(sql`CONCAT_WS('-', ${users.login}, ${users.email}, ${users.firstName}, ${users.lastName})`, `%${searchMembersDto.search}%`))!
+      or(
+        like(
+          sql`CONCAT_WS('-', ${users.login}, ${users.email}, ${users.firstName}, ${users.lastName}) COLLATE ${sql.raw(DB_SEARCH_COLLATION)}`,
+          `%${searchMembersDto.search}%`
+        )
+      )!
     ]
     if (userId) {
       let idsWhitelist: number[] = await this.usersWhitelist(userId)

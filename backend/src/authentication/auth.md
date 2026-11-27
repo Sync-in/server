@@ -156,6 +156,12 @@ The desktop and CLI client registration flow uses `AUTH_SCOPE.CLIENT`:
 Client tokens are long-lived registration credentials, not user passwords. Their default lifetime is `120d`; a token is renewed when it has less than
 `60d` remaining. Authenticated clients can ask Sync-in to issue either browser cookies or bearer tokens for the registered owner.
 
+## User identifier matching
+
+Local `login` and `email` identity comparisons are case-insensitive and accent-sensitive. Member searches are intentionally accent-insensitive.
+Trailing spaces are not distinct in database comparisons. Local API input is trimmed before persistence, while OIDC and LDAP identity attributes
+containing surrounding whitespace are rejected. OIDC `externalId` values are stored unchanged and compared exactly.
+
 ## Provider-specific notes
 
 MySQL delegates password checks directly to the local user manager.

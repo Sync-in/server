@@ -1,10 +1,35 @@
 import { Logger } from '@nestjs/common'
+import { MySqlDialect } from 'drizzle-orm/mysql-core'
 import { CACHE_AUTH_WEBDAV_PREFIX } from '../../../authentication/constants/cache.js'
 import type { Cache } from '../../../infrastructure/cache/cache.service.js'
+import { DB_SEARCH_COLLATION } from '../../../infrastructure/database/constants.js'
 import type { DBSchema } from '../../../infrastructure/database/interfaces/database.interface.js'
+import { searchMembersSchema } from '../dto/search-members.dto.js'
 import { UsersQueries } from './users-queries.service.js'
 
 Logger.overrideLogger(['fatal'])
+
+describe(`${UsersQueries.name}.searchUsersOrGroups`, () => {
+  it('uses the accent-insensitive collation only for member search predicates', async () => {
+    const limit = vi.fn().mockResolvedValue([])
+    const where = vi.fn().mockReturnValue({ limit })
+    const db = {
+      select: vi.fn().mockReturnValue({
+        from: vi.fn().mockReturnValue({ where })
+      })
+    } as unknown as DBSchema
+
+    await new UsersQueries(db, {} as Cache).searchUsersOrGroups(searchMembersSchema.parse({ search: 'jose' }))
+
+    const dialect = new MySqlDialect()
+    const usersPredicate = dialect.sqlToQuery(where.mock.calls[0][0])
+    const groupsPredicate = dialect.sqlToQuery(where.mock.calls[1][0])
+    expect(usersPredicate.sql.match(new RegExp(`COLLATE ${DB_SEARCH_COLLATION}`, 'g'))).toHaveLength(1)
+    expect(groupsPredicate.sql.match(new RegExp(`COLLATE ${DB_SEARCH_COLLATION}`, 'g'))).toHaveLength(2)
+    expect(usersPredicate.params).toContain('%jose%')
+    expect(groupsPredicate.params).toEqual(expect.arrayContaining(['%jose%']))
+  })
+})
 
 describe(`${UsersQueries.name}.from`, () => {
   it('trims the identifier before searching by login or email', async () => {

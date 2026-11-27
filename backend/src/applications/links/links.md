@@ -32,7 +32,7 @@ The `links` table stores the following settings:
 
 | Field         | Meaning                                                                                                       |
 |---------------|---------------------------------------------------------------------------------------------------------------|
-| `uuid`        | Unique 32-character base64url identifier used in the public URL.                                              |
+| `uuid`        | Unique 32-character base64url identifier used in the public URL and compared exactly, including case.          |
 | `userId`      | Dedicated `LINK` pseudo-user associated with the link.                                                        |
 | `name`        | Recipient or display name.                                                                                    |
 | `email`       | Optional recipient address used for notification.                                                             |

@@ -225,8 +225,8 @@ export class LinksQueries {
     return false
   }
 
-  isReservedUUID(userId: number, uuid: string): Promise<boolean> {
-    // check if uuid is reserved
-    return this.cache.has(this.cache.genSlugKey(CACHE_LINK_UUID_PREFIX, userId, uuid))
+  async isReservedUUID(userId: number, uuid: string): Promise<boolean> {
+    // Cache keys are case-folded, so also compare the reserved opaque value exactly.
+    return (await this.cache.get(this.cache.genSlugKey(CACHE_LINK_UUID_PREFIX, userId, uuid))) === uuid
   }
 }

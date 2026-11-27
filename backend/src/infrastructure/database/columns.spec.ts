@@ -2,19 +2,22 @@ import { sql } from 'drizzle-orm'
 import { getTableConfig, MySqlDialect, mysqlTable } from 'drizzle-orm/mysql-core'
 import { filesRecents } from '../../applications/files/recents/schemas/files-recents.schema.js'
 import { files } from '../../applications/files/core/schemas/files.schema.js'
+import { links } from '../../applications/links/schemas/links.schema.js'
 import { shares } from '../../applications/shares/schemas/shares.schema.js'
 import { spacesRoots } from '../../applications/spaces/schemas/spaces-roots.schema.js'
 import { spaces } from '../../applications/spaces/schemas/spaces.schema.js'
+import { groups } from '../../applications/users/schemas/groups.schema.js'
+import { users } from '../../applications/users/schemas/users.schema.js'
 import { cache } from '../cache/schemas/mysql-cache.schema.js'
-import { pathVarchar } from './columns.js'
-import { DB_BINARY_COLLATION, DB_CHARSET, DB_PATH_COLLATION } from './constants.js'
+import { collatedVarchar } from './columns.js'
+import { DB_BINARY_COLLATION, DB_CHARSET, DB_PATH_COLLATION, DB_TEXT_COLLATION } from './constants.js'
 
-describe('pathVarchar', () => {
-  const columns = mysqlTable('path_columns', {
-    path: pathVarchar('path', { length: 4096 }).notNull(),
-    name: pathVarchar('name', { length: 255 }).notNull(),
-    externalPath: pathVarchar('externalPath', { length: 4096 }),
-    binaryPath: pathVarchar('binaryPath', { length: 8192, collation: DB_BINARY_COLLATION }).notNull()
+describe('collatedVarchar', () => {
+  const columns = mysqlTable('collated_columns', {
+    path: collatedVarchar('path', { length: 4096, collation: DB_PATH_COLLATION }).notNull(),
+    name: collatedVarchar('name', { length: 255, collation: DB_PATH_COLLATION }).notNull(),
+    externalPath: collatedVarchar('externalPath', { length: 4096, collation: DB_PATH_COLLATION }),
+    binaryPath: collatedVarchar('binaryPath', { length: 8192, collation: DB_BINARY_COLLATION }).notNull()
   })
 
   it('should include the character set and collation in the SQL type used by migrations', () => {
@@ -53,12 +56,29 @@ describe('metadata schema collations', () => {
     { name: 'shares.alias', column: shares.alias, length: 255 },
     { name: 'shares.name', column: shares.name, length: 255 },
     { name: 'shares.externalPath', column: shares.externalPath, length: 4096 }
-  ])('declares the shared collation on $name', ({ column, length }) => {
+  ])('declares the path collation on $name', ({ column, length }) => {
     expect(column.getSQLType()).toBe(`varchar(${length}) CHARACTER SET ${DB_CHARSET} COLLATE ${DB_PATH_COLLATION}`)
   })
 
-  it('declares the binary collation on cache.key', () => {
-    expect(cache.key.getSQLType()).toBe(`varchar(8192) CHARACTER SET ${DB_CHARSET} COLLATE ${DB_BINARY_COLLATION}`)
+  it.each([
+    { name: 'users.email', column: users.email, length: 255 },
+    { name: 'users.login', column: users.login, length: 255 },
+    { name: 'users.firstName', column: users.firstName, length: 255 },
+    { name: 'users.lastName', column: users.lastName, length: 255 },
+    { name: 'groups.name', column: groups.name, length: 255 },
+    { name: 'groups.description', column: groups.description, length: 255 },
+    { name: 'links.name', column: links.name, length: 255 },
+    { name: 'links.email', column: links.email, length: 255 }
+  ])('declares the text collation on $name', ({ column, length }) => {
+    expect(column.getSQLType()).toBe(`varchar(${length}) CHARACTER SET ${DB_CHARSET} COLLATE ${DB_TEXT_COLLATION}`)
+  })
+
+  it.each([
+    { name: 'cache.key', column: cache.key, length: 8192 },
+    { name: 'users.externalId', column: users.externalId, length: 255 },
+    { name: 'links.uuid', column: links.uuid, length: 32 }
+  ])('declares the binary collation on $name', ({ column, length }) => {
+    expect(column.getSQLType()).toBe(`varchar(${length}) CHARACTER SET ${DB_CHARSET} COLLATE ${DB_BINARY_COLLATION}`)
   })
 
   it('keeps long cache keys non-null without a primary key and preserves JSON values', () => {

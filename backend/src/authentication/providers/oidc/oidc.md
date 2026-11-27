@@ -77,9 +77,9 @@ Unless specified otherwise, claims in this table are read from the UserInfo resp
 |------------------------------|------------|-----------------------------------------------------------------------------------|
 | ID token `sub`               | Yes        | Stored unchanged as the local `externalId`.                                       |
 | UserInfo `sub`               | Yes        | Checked against the ID token subject unless `skipSubjectCheck` is enabled.        |
-| `email`                      | Yes        | Trimmed, used for legacy account linking, and synchronized to the local profile.  |
+| `email`                      | Yes        | Surrounding whitespace is rejected; used for legacy linking and profile sync.    |
 | `email_verified`             | By default | Must be the boolean `true` when `requireVerifiedEmail` is enabled.                |
-| `preferred_username`         | No         | Supplies the trimmed and lowercased base for a new local login.                   |
+| `preferred_username`         | No         | Surrounding whitespace is rejected; supplies the lowercased base for a login.    |
 | `given_name` / `family_name` | No         | Synchronize the local first and last names.                                       |
 | `name`                       | No         | Split into first and last names only when both structured name claims are absent. |
 | `groups` / `roles`           | No         | Top-level arrays inspected for an exact `adminRoleOrGroup` match.                 |
@@ -104,7 +104,9 @@ At login, accounts are resolved in this order:
 4. Create a new local account when no match exists and `autoCreateUser` is enabled.
 
 The email fallback is the compatibility path for accounts that authenticated through OIDC before external identities were stored. It never matches a
-local login. An email match is rejected when that local account is already linked to a different external identity.
+local login. Before binding, Sync-in compares emails using a Unicode caseless identity: canonical equivalents such as NFC/NFD and Unicode case-fold
+equivalents such as `σ`/`ς` match, while accents and compatibility-only variants such as full-width letters remain distinct. An email match is rejected
+when that local account is already linked to a different external identity. See [User identifier matching](../../auth.md#user-identifier-matching).
 
 Once linked, a user continues to be found by `externalId` if their IdP email changes. The new email can then be synchronized to the local profile.
 Conversely, a legacy account whose email changed before its first external-ID binding cannot be located through the old email automatically.

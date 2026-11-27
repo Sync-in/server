@@ -126,7 +126,8 @@ rejected, as is any result reported as truncated by the directory.
 | Configured `attributes.storageQuota` | No               | Synchronizes the local storage quota in bytes.                                                  |
 
 Array-valued attributes are normalized before mapping. For `memberOf`, Sync-in keeps both the original string and the extracted `CN` value. For other
-attributes, only the first value is used.
+attributes, only the first value is used. Login and email values containing surrounding whitespace are rejected. See
+[User identifier matching](../../auth.md#user-identifier-matching).
 
 ## Identity binding and local accounts
 

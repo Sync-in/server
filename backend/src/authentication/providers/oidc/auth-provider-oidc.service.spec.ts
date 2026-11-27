@@ -432,6 +432,26 @@ describe(AuthProviderOIDC.name, () => {
     ).rejects.toMatchObject({ status: HttpStatus.BAD_REQUEST, message: 'OIDC email must be verified' })
   })
 
+  it.each([
+    {
+      attribute: 'email',
+      userInfo: { sub: 'x', email: 'alice@example.org ', email_verified: true, preferred_username: 'alice' },
+      message: 'OIDC email contains surrounding whitespace'
+    },
+    {
+      attribute: 'login',
+      userInfo: { sub: 'x', email: 'alice@example.org', email_verified: true, preferred_username: ' alice' },
+      message: 'OIDC login contains surrounding whitespace'
+    }
+  ])('rejects surrounding whitespace in the OIDC $attribute before account lookup', async ({ userInfo, message }) => {
+    await expect((service as any).processUserInfo(userInfo, userInfo.sub, '127.0.0.1')).rejects.toMatchObject({
+      status: HttpStatus.BAD_REQUEST,
+      message
+    })
+    expect(usersManager.findUserByExternalIdOrEmail).not.toHaveBeenCalled()
+    expect(usersManager.usersQueries.bindExternalId).not.toHaveBeenCalled()
+  })
+
   it('allows OIDC profiles with unverified emails when verification is disabled', async () => {
     ;(service as any).oidcConfig.security.requireVerifiedEmail = false
     const existingUser = {
@@ -453,6 +473,57 @@ describe(AuthProviderOIDC.name, () => {
 
     expect(result).toBe(existingUser)
     expect(usersManager.usersQueries.bindExternalId).toHaveBeenCalledWith(existingUser.id, 'x')
+  })
+
+  it('binds an unlinked account when the email differs only by case', async () => {
+    const existingUser = {
+      id: 20,
+      login: 'alice',
+      email: 'Alice@Example.org',
+      externalId: null,
+      role: USER_ROLE.USER,
+      isActive: true,
+      firstName: '',
+      lastName: '',
+      setFullName: vi.fn()
+    } as any
+    usersManager.findUserByExternalIdOrEmail.mockResolvedValue(existingUser)
+
+    const result = await (service as any).processUserInfo(
+      { sub: 'subject-1', email: 'alice@example.org', email_verified: true, preferred_username: 'alice' },
+      'subject-1',
+      '127.0.0.1'
+    )
+
+    expect(usersManager.usersQueries.bindExternalId).toHaveBeenCalledWith(existingUser.id, 'subject-1')
+    expect(result.externalId).toBe('subject-1')
+  })
+
+  it.each([
+    ['canonical Unicode forms', 'jos\u00e9@example.org', 'jose\u0301@example.org'],
+    ['Greek sigma forms', '\u03bf\u03c3@example.org', '\u03bf\u03c2@example.org']
+  ])('binds an unlinked account when the email uses equivalent %s', async (_, localEmail, oidcEmail) => {
+    const existingUser = {
+      id: 20,
+      login: 'alice',
+      email: localEmail,
+      externalId: null,
+      role: USER_ROLE.USER,
+      isActive: true,
+      firstName: '',
+      lastName: '',
+      setFullName: vi.fn()
+    } as any
+    usersManager.findUserByExternalIdOrEmail.mockResolvedValue(existingUser)
+
+    const result = await (service as any).processUserInfo(
+      { sub: 'subject-1', email: oidcEmail, email_verified: true, preferred_username: 'alice' },
+      'subject-1',
+      '127.0.0.1'
+    )
+
+    expect(usersManager.usersQueries.bindExternalId).toHaveBeenCalledWith(existingUser.id, 'subject-1')
+    expect(result.externalId).toBe('subject-1')
   })
 
   it('rejects a disabled local user before binding its external identity', async () => {
@@ -568,6 +639,42 @@ describe(AuthProviderOIDC.name, () => {
         '127.0.0.1'
       )
     ).rejects.toMatchObject({ status: HttpStatus.UNAUTHORIZED, message: 'OIDC identity mismatch' })
+  })
+
+  it('does not bind an unlinked account whose email matches only through the database collation', async () => {
+    const existingUser = {
+      id: 22,
+      login: 'bob',
+      email: 'bob@corp.example',
+      externalId: null,
+      role: USER_ROLE.USER,
+      isActive: true
+    } as any
+    const createdUser = {
+      id: 23,
+      login: 'attacker',
+      email: 'bob@c\u00f6rp.example',
+      externalId: 'subject-1',
+      role: USER_ROLE.USER,
+      isActive: true,
+      setFullName: vi.fn()
+    } as any
+    usersManager.findUserByExternalIdOrEmail.mockResolvedValue(existingUser)
+    adminUsersManager.createUserOrGuest.mockResolvedValue({ id: createdUser.id, login: createdUser.login })
+    usersManager.fromUserId.mockResolvedValue(createdUser)
+
+    const result = await (service as any).processUserInfo(
+      { sub: 'subject-1', email: createdUser.email, email_verified: true, preferred_username: createdUser.login },
+      'subject-1',
+      '127.0.0.1'
+    )
+
+    expect(usersManager.usersQueries.bindExternalId).not.toHaveBeenCalled()
+    expect(adminUsersManager.createUserOrGuest).toHaveBeenCalledWith(
+      expect.objectContaining({ email: createdUser.email, externalId: 'subject-1', login: createdUser.login }),
+      USER_ROLE.USER
+    )
+    expect(result).toBe(createdUser)
   })
 
   it('does not sync the user avatar by default', async () => {

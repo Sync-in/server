@@ -1,5 +1,7 @@
 import { sql } from 'drizzle-orm'
 import { AnyMySqlColumn, bigint, datetime, index, mysqlTable, tinyint, uniqueIndex, varchar } from 'drizzle-orm/mysql-core'
+import { collatedVarchar } from '../../../infrastructure/database/columns.js'
+import { DB_TEXT_COLLATION } from '../../../infrastructure/database/constants.js'
 
 /*
   type:
@@ -16,8 +18,8 @@ export const groups = mysqlTable(
   'groups',
   {
     id: bigint('id', { mode: 'number', unsigned: true }).autoincrement().primaryKey(),
-    name: varchar('name', { length: 255 }).notNull(),
-    description: varchar('description', { length: 255 }),
+    name: collatedVarchar('name', { length: 255, collation: DB_TEXT_COLLATION }).notNull(),
+    description: collatedVarchar('description', { length: 255, collation: DB_TEXT_COLLATION }),
     type: tinyint('type', { unsigned: true }).default(0).notNull(),
     visibility: tinyint('visibility', { unsigned: true }).default(0).notNull(),
     parentId: bigint('parentId', { mode: 'number', unsigned: true }).references((): AnyMySqlColumn => groups.id, { onDelete: 'set null' }),

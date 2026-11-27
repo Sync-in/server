@@ -33,6 +33,7 @@ import {
 } from '../../../applications/users/utils/avatar.js'
 import { toErrorMessage } from '../../../common/errors.js'
 import { generateShortUUID, splitFullName } from '../../../common/functions.js'
+import { unicodeCaselessIdentity } from '../../../common/shared.js'
 import { configuration } from '../../../configuration/config.environment.js'
 import { AUTH_ROUTE } from '../../constants/routes.js'
 import type { AUTH_SCOPE } from '../../constants/scope.js'
@@ -326,6 +327,12 @@ export class AuthProviderOIDC implements AuthProvider {
       throw new HttpException('OIDC identity mismatch', HttpStatus.UNAUTHORIZED)
     }
 
+    // Allow caseless and canonically equivalent forms while preserving accents and compatibility distinctions.
+    if (user && !user.externalId && unicodeCaselessIdentity(user.email) !== unicodeCaselessIdentity(email)) {
+      this.logger.warn({ tag: this.processUserInfo.name, msg: `OIDC email does not match the local account email` })
+      user = null
+    }
+
     // Enforce the local account status before binding an unlinked external identity.
     if (user && !user.isActive) {
       this.logger.warn({ tag: this.processUserInfo.name, msg: `OIDC login rejected for disabled user *${user.login}*` })
@@ -555,9 +562,12 @@ export class AuthProviderOIDC implements AuthProvider {
   }
 
   private extractLoginAndEmail(userInfo: UserInfoResponse) {
-    const email = userInfo.email ? userInfo.email.trim() : undefined
+    const email = userInfo.email
     if (!email) {
       throw new HttpException('No email address found in the OIDC profile', HttpStatus.BAD_REQUEST)
+    }
+    if (email !== email.trim()) {
+      throw new HttpException('OIDC email contains surrounding whitespace', HttpStatus.BAD_REQUEST)
     }
     if (this.oidcConfig.security.requireVerifiedEmail && (userInfo as { email_verified?: boolean }).email_verified !== true) {
       throw new HttpException('OIDC email must be verified', HttpStatus.BAD_REQUEST)
@@ -567,7 +577,10 @@ export class AuthProviderOIDC implements AuthProvider {
     if (!login) {
       throw new HttpException('Unable to determine the OIDC profile login', HttpStatus.BAD_REQUEST)
     }
+    if (login !== login.trim()) {
+      throw new HttpException('OIDC login contains surrounding whitespace', HttpStatus.BAD_REQUEST)
+    }
 
-    return { login: login.trim().toLowerCase(), email }
+    return { login: login.toLowerCase(), email }
   }
 }

@@ -6,9 +6,12 @@ const moduleDir = path.dirname(fileURLToPath(import.meta.url))
 
 export const DB_CHARSET = 'utf8mb4'
 export const DB_CONNECTION_PROBE_TIMEOUT = 6000
-// Changing this collation after deployment also requires a new database migration.
+// Changing these column collations after deployment also requires a new database migration.
 export const DB_PATH_COLLATION = 'utf8mb4_uca1400_nopad_as_ci'
+export const DB_TEXT_COLLATION = 'utf8mb4_uca1400_as_ci'
 export const DB_BINARY_COLLATION = 'utf8mb4_nopad_bin'
+// Search is intentionally accent-insensitive without weakening stored identity comparisons.
+export const DB_SEARCH_COLLATION = 'utf8mb4_uca1400_ai_ci'
 export const DB_TOKEN_PROVIDER = 'DB'
 export const DB_SESSION_INIT_QUERIES = [
   // Use UTC for SQL date/time functions and TIMESTAMP values.

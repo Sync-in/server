@@ -1,6 +1,7 @@
 import { SQL, sql } from 'drizzle-orm'
 import { bigint, boolean, datetime, index, mysqlTable, tinyint, uniqueIndex, varchar } from 'drizzle-orm/mysql-core'
-import { jsonColumn } from '../../../infrastructure/database/columns.js'
+import { collatedVarchar, jsonColumn } from '../../../infrastructure/database/columns.js'
+import { DB_BINARY_COLLATION, DB_TEXT_COLLATION } from '../../../infrastructure/database/constants.js'
 import type { UserPreferences } from '../interfaces/user-preferences.interface.js'
 import { UserSecrets } from '../interfaces/user-secrets.interface.js'
 
@@ -27,11 +28,11 @@ export const users = mysqlTable(
   'users',
   {
     id: bigint('id', { mode: 'number', unsigned: true }).autoincrement().primaryKey(),
-    email: varchar('email', { length: 255 }).notNull(),
-    login: varchar('login', { length: 255 }).notNull(),
-    externalId: varchar('externalId', { length: 255 }),
-    firstName: varchar('firstName', { length: 255 }),
-    lastName: varchar('lastName', { length: 255 }),
+    email: collatedVarchar('email', { length: 255, collation: DB_TEXT_COLLATION }).notNull(),
+    login: collatedVarchar('login', { length: 255, collation: DB_TEXT_COLLATION }).notNull(),
+    externalId: collatedVarchar('externalId', { length: 255, collation: DB_BINARY_COLLATION }),
+    firstName: collatedVarchar('firstName', { length: 255, collation: DB_TEXT_COLLATION }),
+    lastName: collatedVarchar('lastName', { length: 255, collation: DB_TEXT_COLLATION }),
     password: varchar('password', { length: 255 }).notNull(),
     passwordAttempts: tinyint('passwordAttempts', { unsigned: true }).default(0).notNull(),
     role: tinyint('role', { unsigned: true }).default(1).notNull(),
