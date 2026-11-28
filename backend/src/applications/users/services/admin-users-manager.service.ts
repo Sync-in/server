@@ -167,7 +167,7 @@ export class AdminUsersManager {
       }
       // update quota in cache
       if ('storageQuota' in updateUser) {
-        void this.filesQuotaManager.updateStorageQuota(user.id, FILE_REPOSITORY.USER, updateUser.storageQuota as number | null)
+        await this.filesQuotaManager.updateStorageQuota(user.id, FILE_REPOSITORY.USER, updateUser.storageQuota as number | null)
       }
     }
 

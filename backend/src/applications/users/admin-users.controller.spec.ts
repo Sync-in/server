@@ -30,7 +30,7 @@ describe(AdminUsersController.name, () => {
         { provide: NotificationsManager, useValue: {} },
         {
           provide: FilesQuotaManager,
-          useValue: { updateStorageQuota: () => vi.fn() }
+          useValue: { updateStorageQuota: vi.fn().mockResolvedValue(undefined) }
         },
         JwtService,
         AuthManager,

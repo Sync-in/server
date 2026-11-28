@@ -271,7 +271,7 @@ export class SharesManager {
     }
     // update quota in cache
     if ('storageQuota' in shareDiffProps) {
-      void this.filesQuotaManager.updateStorageQuota(shareId, FILE_REPOSITORY.SHARE, shareDiffProps.storageQuota as number | null)
+      await this.filesQuotaManager.updateStorageQuota(shareId, FILE_REPOSITORY.SHARE, shareDiffProps.storageQuota as number | null)
     }
     // intersect share permissions for members
     for (const m of createOrUpdateShareDto.members) {

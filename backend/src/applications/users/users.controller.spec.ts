@@ -32,7 +32,7 @@ describe(UsersController.name, () => {
         },
         {
           provide: FilesQuotaManager,
-          useValue: { updateStorageQuota: () => vi.fn() }
+          useValue: { updateStorageQuota: vi.fn().mockResolvedValue(undefined) }
         },
         UsersManager,
         UsersQueries,

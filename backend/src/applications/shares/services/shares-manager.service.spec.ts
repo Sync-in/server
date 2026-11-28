@@ -107,7 +107,7 @@ describe(SharesManager.name, () => {
         { provide: DB_TOKEN_PROVIDER, useValue: {} },
         {
           provide: FilesQuotaManager,
-          useValue: { updateStorageQuota: () => vi.fn() }
+          useValue: { updateStorageQuota: vi.fn().mockResolvedValue(undefined) }
         },
         { provide: NotificationsManager, useValue: notificationsManagerMock },
         { provide: SpacesQueries, useValue: spacesQueriesMock },

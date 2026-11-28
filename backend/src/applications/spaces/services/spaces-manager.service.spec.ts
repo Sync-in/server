@@ -51,7 +51,7 @@ describe(SpacesManager.name, () => {
         },
         {
           provide: FilesQuotaManager,
-          useValue: { setQuotaExceeded }
+          useValue: { setQuotaExceeded, updateStorageQuota: vi.fn().mockResolvedValue(undefined) }
         },
         SpacesManager,
         SpacesQueries,

@@ -85,13 +85,13 @@ export class FilesQuotaManager {
     const cacheKey = genQuotaCacheKey(id, type)
     const entryQuota: StorageQuota = await this.spacesQueries.cache.get(cacheKey)
     if (entryQuota && entryQuota.storageUsage !== undefined) {
-      this.spacesQueries.cache
+      await this.spacesQueries.cache
         .set(cacheKey, { storageUsage: entryQuota.storageUsage, storageQuota: quota }, CACHE_QUOTA_TTL)
         .catch((e: Error) => this.logger.error({ tag: this.updateStorageQuota.name, msg: `type *${type}* (${id}) - ${toErrorMessage(e)}` }))
     } else {
       // store event update for later propagation
       const updateCacheKey = genQuotaCacheKey(id, type, true)
-      this.spacesQueries.cache
+      await this.spacesQueries.cache
         .set(updateCacheKey, true, CACHE_QUOTA_TTL)
         .catch((e: Error) => this.logger.error({ tag: this.updateStorageQuota.name, msg: `type *${type}* (${id}) event - ${toErrorMessage(e)}` }))
     }

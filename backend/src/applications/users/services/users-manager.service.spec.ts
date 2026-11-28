@@ -117,7 +117,7 @@ describe(UsersManager.name, () => {
         UsersQueries,
         {
           provide: FilesQuotaManager,
-          useValue: { updateStorageQuota: () => vi.fn() }
+          useValue: { updateStorageQuota: vi.fn().mockResolvedValue(undefined) }
         },
         { provide: AuthManager, useValue: {} },
         { provide: NotificationsManager, useValue: { sendEmailNotification: vi.fn().mockResolvedValue(undefined) } },

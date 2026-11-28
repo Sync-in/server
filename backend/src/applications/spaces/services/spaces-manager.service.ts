@@ -308,7 +308,7 @@ export class SpacesManager {
     }
     // update quota in cache
     if ('storageQuota' in spaceDiffProps) {
-      void this.filesQuotaManager.updateStorageQuota(spaceId, FILE_REPOSITORY.SPACE, spaceDiffProps.storageQuota as number | null)
+      await this.filesQuotaManager.updateStorageQuota(spaceId, FILE_REPOSITORY.SPACE, spaceDiffProps.storageQuota as number | null)
     }
     // checks & updates members
     const linkMembers: SpaceMemberDto[] = await this.sharesManager.createOrUpdateLinksAsMembers(

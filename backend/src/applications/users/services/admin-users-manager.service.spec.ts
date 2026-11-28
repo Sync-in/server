@@ -130,7 +130,7 @@ describe(AdminUsersManager.name, () => {
         { provide: AuthManager, useValue: authManagerMock },
         {
           provide: FilesQuotaManager,
-          useValue: { updateStorageQuota: () => vi.fn() }
+          useValue: { updateStorageQuota: vi.fn().mockResolvedValue(undefined) }
         },
         { provide: AdminUsersQueries, useValue: adminQueriesMock }
       ]
