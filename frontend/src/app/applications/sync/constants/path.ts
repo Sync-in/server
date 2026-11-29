@@ -1,5 +1,6 @@
 export enum SYNC_PATH_ACTION {
   LIST = 'list',
+  SIZE = 'size',
   SYNC = 'sync',
   ADD = 'add',
   FLUSH = 'flush',

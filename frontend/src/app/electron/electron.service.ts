@@ -131,6 +131,15 @@ export class Electron {
   }
 
   private setSync(sync: SyncStatus) {
+    if (!sync.state && (sync.localSize !== undefined || sync.remoteSize !== undefined)) {
+      this.store.clientSyncPaths.update((syncPaths) => {
+        const syncPath = syncPaths.find((path) => path.id === sync.syncPathId)
+        if (!syncPath) return syncPaths
+        if (sync.localSize !== undefined) syncPath.localSize = sync.localSize
+        if (sync.remoteSize !== undefined) syncPath.remoteSize = sync.remoteSize
+        return [...syncPaths]
+      })
+    }
     if (sync.reportOnly) {
       this.store.clientSyncIsReporting.set(sync.state)
       return

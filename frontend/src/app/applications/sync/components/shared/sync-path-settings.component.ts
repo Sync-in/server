@@ -6,6 +6,7 @@ import {
   LucideClock,
   LucideDynamicIcon,
   LucideGauge,
+  LucideHardDrive,
   LucideRefreshCw,
   LucideSquarePen,
   LucideTrashOff
@@ -18,13 +19,14 @@ import {
 } from '@sync-in-server/backend/src/applications/sync/constants/sync'
 import { L10N_LOCALE, L10nLocale, L10nTranslateDirective, L10nTranslatePipe } from 'angular-l10n'
 import { TooltipDirective } from 'ngx-bootstrap/tooltip'
+import { ToBytesPipe } from '../../../../common/pipes/to-bytes.pipe'
 import { SyncPathModel } from '../../models/sync-path.model'
 import { SYNC_ICON } from '../../sync.constants'
 import { SyncPathDirectionIconComponent } from '../utils/sync-path-direction-icon.component'
 
 @Component({
   selector: 'app-sync-path-settings',
-  imports: [L10nTranslateDirective, LucideDynamicIcon, FormsModule, TooltipDirective, L10nTranslatePipe, SyncPathDirectionIconComponent],
+  imports: [L10nTranslateDirective, LucideDynamicIcon, FormsModule, TooltipDirective, L10nTranslatePipe, SyncPathDirectionIconComponent, ToBytesPipe],
   templateUrl: './sync-path-settings.component.html',
   styleUrl: './sync-path-settings.component.scss'
 })
@@ -39,6 +41,7 @@ export class SyncPathSettingsComponent {
     SERVER: SYNC_ICON.SERVER,
     LucideCircleExclamationPoint,
     LucideGauge,
+    LucideHardDrive,
     LucideClock,
     LucideRefreshCw,
     LucideSquarePen,

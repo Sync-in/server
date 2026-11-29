@@ -24,6 +24,7 @@ export class SyncWizardPath implements FileTree {
   icon?: LucideIcon
   iconClass: 'primary' | 'purple'
   mimeUrl?: string
+  size?: number | null
 
   constructor(props: FileTree | Partial<SyncWizardPath>) {
     this.isWriteable = hasWritePermission(props.permissions)

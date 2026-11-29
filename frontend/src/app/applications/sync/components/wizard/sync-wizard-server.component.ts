@@ -39,6 +39,7 @@ export class SyncWizardServerComponent {
   private readonly filesService = inject(FilesService)
   private readonly syncService = inject(SyncService)
   private readonly layout = inject(LayoutService)
+  private sizeRequestId = 0
   private readonly rootPaths: SyncWizardPath[] = [
     this.userService.userHavePermission(USER_PERMISSION.PERSONAL_SPACE)
       ? new SyncWizardPath({
@@ -166,6 +167,15 @@ export class SyncWizardServerComponent {
   }
 
   onNext() {
+    const path = this.selectedPath()
+    if (!path) return
+    const requestId = ++this.sizeRequestId
+    path.size = null
+    this.setServerPath(path)
+    this.filesService.getSize(path).subscribe({
+      next: (size: number) => this.updateRemoteSize(requestId, path, size),
+      error: () => this.updateRemoteSize(requestId, path, undefined)
+    })
     this.router.navigate([SYNC_PATH.BASE, SYNC_PATH.WIZARD, SYNC_PATH.WIZARD_SETTINGS]).catch(console.error)
   }
 
@@ -197,8 +207,16 @@ export class SyncWizardServerComponent {
   }
 
   private selectPath(path: SyncWizardPath | null = null) {
+    this.sizeRequestId++
     this.selectedPath.set(path)
     this.setServerPath(path)
+  }
+
+  private updateRemoteSize(requestId: number, path: SyncWizardPath, size: number | undefined) {
+    if (requestId === this.sizeRequestId && this.selectedPath() === path && this.syncService.wizard().remotePath === path) {
+      path.size = size
+      this.setServerPath(path)
+    }
   }
 
   private setInfoMsg(msg: string, timeout = false) {

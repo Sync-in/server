@@ -18,7 +18,7 @@
     align-items: center;
     justify-content: center;
     gap: 0.45rem;
-    padding: 0.6rem 0.8rem;
+    padding: 0.45rem 0.75rem;
     font-size: calc(var(--font-size-base) * 1.02);
     font-weight: 600;
     line-height: 1.2;
@@ -37,6 +37,7 @@
     align-items: center;
     text-align: center;
     gap: 0.3rem;
+    padding: 0.65rem 0.75rem;
     min-height: 100%;
   }
 
@@ -44,7 +45,7 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    gap: 0.5rem;
+    gap: 0.3rem;
     width: fit-content;
     max-width: 100%;
     min-width: 0;
@@ -86,6 +87,10 @@
     text-align: center;
   }
 
+  .wizard-settings-card-size {
+    font-size: var(--font-size-2xs);
+  }
+
   .wizard-settings-direction {
     display: flex;
     align-items: center;
@@ -101,11 +106,11 @@
     }
 
     .wizard-settings-card-header {
-      padding-inline: 0.7rem;
+      padding: 0.45rem 0.7rem;
     }
 
     .wizard-settings-card-body {
-      padding: 0.6rem 0.7rem;
+      padding: 0.55rem 0.7rem;
     }
 
     .wizard-settings-direction {

@@ -26,6 +26,8 @@ export interface SyncPathFromClient extends SyncPathSettings {
   firstSync: boolean
   mainError: string
   lastErrors: string[]
+  localSize?: number | null
+  remoteSize?: number | null
 }
 
 export type ExistingSyncPathDto = SyncPathDto & { id: number }

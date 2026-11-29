@@ -6,6 +6,7 @@ export interface SyncWizardLocalPath {
   path: string
   mimeUrl: string
   origin: string | null
+  size?: number | null
 }
 
 export interface SyncWizardState {

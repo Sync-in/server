@@ -13,6 +13,16 @@
           <div class="wizard-settings-card-name text-truncate">{{ syncService.wizard().localPath.name }}</div>
         </div>
         <div class="wizard-settings-card-path text-truncate">{{ syncService.wizard().localPath.path }}</div>
+        <div class="wizard-settings-card-size text-muted">
+          <span l10nTranslate>Size</span>:
+          @if (syncService.wizard().localPath.size === null) {
+            <span>…</span>
+          } @else if (syncService.wizard().localPath.size !== undefined) {
+            <span>{{ syncService.wizard().localPath.size | toBytes:0:true }}</span>
+          } @else {
+            <span>—</span>
+          }
+        </div>
       </div>
     </div>
     <div class="wizard-settings-direction d-none d-md-flex">
@@ -37,6 +47,16 @@
           <div class="wizard-settings-card-name text-truncate">{{ syncService.wizard().remotePath.name }}</div>
         </div>
         <div class="wizard-settings-card-path text-truncate">{{ translatedRemotePath }}</div>
+        <div class="wizard-settings-card-size text-muted">
+          <span l10nTranslate>Size</span>:
+          @if (syncService.wizard().remotePath.size === null) {
+            <span>…</span>
+          } @else if (syncService.wizard().remotePath.size !== undefined) {
+            <span>{{ syncService.wizard().remotePath.size | toBytes:0:true }}</span>
+          } @else {
+            <span>—</span>
+          }
+        </div>
       </div>
     </div>
   </div>

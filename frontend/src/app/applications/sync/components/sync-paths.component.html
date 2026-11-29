@@ -211,6 +211,13 @@
                       </span>
                     </div>
                   }
+                  @case ('size') {
+                    @if (s.localSize === null || s.localSize === undefined) {
+                      <span>—</span>
+                    } @else {
+                      <span>{{ s.localSize | toBytes:0:true }}</span>
+                    }
+                  }
                   @case ('mode') {
                     <app-sync-path-direction-icon [mode]="s.settings.mode"></app-sync-path-direction-icon>
                   }

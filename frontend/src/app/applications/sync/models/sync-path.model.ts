@@ -24,6 +24,8 @@ export class SyncPathModel implements Partial<SyncPath> {
   firstSync: boolean
   mainError: string = null
   lastErrors: any[] = []
+  localSize?: number | null
+  remoteSize?: number | null
 
   // Computed
   newly = 0
@@ -45,6 +47,8 @@ export class SyncPathModel implements Partial<SyncPath> {
       this.firstSync = popFromObject('firstSync', props)
       this.mainError = popFromObject('mainError', props)
       this.lastErrors = popFromObject('lastErrors', props)
+      this.localSize = popFromObject('localSize', props) ?? null
+      this.remoteSize = popFromObject('remoteSize', props) ?? null
       this.settings = props as SyncPathSettings
     } else {
       Object.assign(this, props)

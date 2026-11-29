@@ -4,6 +4,7 @@ import { LucideCircleArrowLeft, LucideCircleCheck, LucideDynamicIcon } from '@lu
 import { SYNC_PATH_CONFLICT_MODE, SYNC_PATH_MODE } from '@sync-in-server/backend/src/applications/sync/constants/sync'
 import { L10nTranslateDirective } from 'angular-l10n'
 import { TooltipDirective } from 'ngx-bootstrap/tooltip'
+import { ToBytesPipe } from '../../../../common/pipes/to-bytes.pipe'
 import { LayoutService } from '../../../../layout/layout.service'
 import { SyncPathModel } from '../../models/sync-path.model'
 import { SyncService } from '../../services/sync.service'
@@ -13,7 +14,7 @@ import { SyncPathDirectionIconComponent } from '../utils/sync-path-direction-ico
 
 @Component({
   selector: 'app-sync-wizard-settings',
-  imports: [L10nTranslateDirective, LucideDynamicIcon, TooltipDirective, SyncPathDirectionIconComponent, SyncPathSettingsComponent],
+  imports: [L10nTranslateDirective, LucideDynamicIcon, TooltipDirective, SyncPathDirectionIconComponent, SyncPathSettingsComponent, ToBytesPipe],
   templateUrl: './sync-wizard-settings.component.html',
   styleUrl: './sync-wizard-settings.component.scss'
 })

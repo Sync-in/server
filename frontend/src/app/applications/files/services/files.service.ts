@@ -359,7 +359,7 @@ export class FilesService {
     }
   }
 
-  getSize(file: FileModel): Observable<number> {
+  getSize(file: Pick<FileModel, 'path'>): Observable<number> {
     return this.http.get<{ size: number }>(`${API_FILES_OPERATION}/${FILE_OPERATION.GET_SIZE}/${file.path}`).pipe(map((r) => r.size))
   }
 

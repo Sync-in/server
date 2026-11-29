@@ -27,6 +27,7 @@ export class SyncWizardClientComponent {
   private readonly renderer = inject(Renderer2)
   private readonly store = inject(StoreService)
   private readonly layout = inject(LayoutService)
+  private sizeRequestId = 0
 
   constructor() {
     this.layout.setBreadcrumbIcon(SYNC_ICON.WIZARD)
@@ -71,13 +72,7 @@ export class SyncWizardClientComponent {
     ev.stopPropagation()
     const element: FileSystemEntry = ev.dataTransfer.items[0].webkitGetAsEntry()
     if (element && element.isDirectory) {
-      this.syncService.setWizardLocalPath({
-        name: element.name,
-        path: this.syncService.getFilePath(ev.dataTransfer.files[0]),
-        mimeUrl: getAssetsMimeUrl(mimeDirectory),
-        origin: null
-      })
-      this.checkSelection()
+      this.selectLocalPath(element.name, this.syncService.getFilePath(ev.dataTransfer.files[0]))
       return true
     } else {
       return false
@@ -87,18 +82,13 @@ export class SyncWizardClientComponent {
   onSelect() {
     this.syncService.showOpenDialog({ properties: [ELECTRON_DIALOG.DIRECTORY, ELECTRON_DIALOG.CREATE_DIRECTORY], defaultPath: '' }).then((ev) => {
       if (!ev.canceled) {
-        this.syncService.setWizardLocalPath({
-          name: ev.filePaths[0].split('\\').pop().split('/').pop(),
-          path: ev.filePaths[0],
-          mimeUrl: getAssetsMimeUrl(mimeDirectory),
-          origin: null
-        })
-        this.checkSelection()
+        this.selectLocalPath(ev.filePaths[0].split('\\').pop().split('/').pop(), ev.filePaths[0])
       }
     })
   }
 
   onReset() {
+    this.sizeRequestId++
     this.syncService.setWizardLocalPath(null)
     this.pathIsValid.set(false)
     this.infoMsg.set(null)
@@ -109,11 +99,29 @@ export class SyncWizardClientComponent {
   }
 
   onCancel() {
+    this.sizeRequestId++
     this.router.navigate([SYNC_PATH.BASE, SYNC_PATH.PATHS]).catch(console.error)
     this.syncService.resetWizard()
   }
 
-  private checkSelection() {
+  private selectLocalPath(name: string, path: string) {
+    const requestId = ++this.sizeRequestId
+    this.syncService.setWizardLocalPath({ name, path, mimeUrl: getAssetsMimeUrl(mimeDirectory), origin: null, size: null })
+    if (this.checkSelection()) {
+      this.syncService
+        .getLocalPathSize(path)
+        .then((size: number) => this.updateLocalSize(requestId, path, size))
+        .catch(() => this.updateLocalSize(requestId, path, undefined))
+    }
+  }
+
+  private updateLocalSize(requestId: number, path: string, size: number | undefined) {
+    if (requestId === this.sizeRequestId && this.syncService.wizard().localPath?.path === path) {
+      this.syncService.updateWizardLocalPath({ size })
+    }
+  }
+
+  private checkSelection(): boolean {
     const root = this.store
       .clientSyncPaths()
       .find((sp: SyncPathModel) => isSameOrDescendantPath(sp.settings.localPath, this.syncService.wizard().localPath.path))
@@ -124,9 +132,11 @@ export class SyncWizardClientComponent {
         origin: root.settings.localPath
       })
       this.infoMsg.set('The parent directory is already synced')
+      return false
     } else {
       this.infoMsg.set(null)
       this.pathIsValid.set(true)
+      return true
     }
   }
 }

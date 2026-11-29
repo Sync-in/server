@@ -48,6 +48,10 @@ export class SyncService {
     return this.electron.ipcRenderer.showFilePath(file)
   }
 
+  getLocalPathSize(localPath: string): Promise<number> {
+    return this.electron.invoke(EVENT.SYNC.PATH_OPERATION, SYNC_PATH_ACTION.SIZE, localPath)
+  }
+
   getClients(): Observable<SyncClientModel[]> {
     return this.http
       .get<SyncClientPaths[]>(API_SYNC_CLIENTS)

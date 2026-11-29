@@ -46,6 +46,7 @@ import { SyncPathSettingsDialogComponent } from './dialogs/sync-path-settings.di
 import { SyncPathDirectionIconComponent } from './utils/sync-path-direction-icon.component'
 import { SyncPathSchedulerComponent } from './utils/sync-path-scheduler.component'
 import { LiveTimeAgoPipe } from '../../../common/pipes/time-ago-live.pipe'
+import { ToBytesPipe } from '../../../common/pipes/to-bytes.pipe'
 
 @Component({
   selector: 'app-sync-paths',
@@ -65,6 +66,7 @@ import { LiveTimeAgoPipe } from '../../../common/pipes/time-ago-live.pipe'
     VirtualScrollComponent,
     CapitalizePipe,
     LiveTimeAgoPipe,
+    ToBytesPipe,
     TapDirective
   ],
   templateUrl: 'sync-paths.component.html'
@@ -103,7 +105,7 @@ export class SyncPathsComponent implements OnInit {
     LucideFlaskConical
   }
   // Sort
-  protected tableHeaders: Record<'name' | 'mode' | 'conflictMode' | 'diffMode' | 'scheduler' | 'filters' | 'lastSync', TableHeaderConfig> = {
+  protected tableHeaders: Record<'name' | 'size' | 'mode' | 'conflictMode' | 'diffMode' | 'scheduler' | 'filters' | 'lastSync', TableHeaderConfig> = {
     name: {
       label: 'Name',
       width: 25,
@@ -150,6 +152,13 @@ export class SyncPathsComponent implements OnInit {
       class: 'd-none d-lg-table-cell',
       show: true,
       sortable: true
+    },
+    size: {
+      label: 'Size',
+      width: 8,
+      textCenter: true,
+      class: 'd-none d-md-table-cell',
+      show: true
     },
     lastSync: {
       label: 'Synced',

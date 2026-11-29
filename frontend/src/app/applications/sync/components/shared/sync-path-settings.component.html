@@ -19,6 +19,22 @@
             <span class="text-truncate">{{ syncPath().showedPath }}</span>
           </div>
         </div>
+        @let remoteSize = syncPath().remoteSize;
+        @if (remoteSize !== undefined) {
+          <div class="sync-settings-row">
+            <div class="sync-settings-label">
+              <svg [lucideIcon]="icons.LucideHardDrive"></svg>
+              <span class="ms-2" l10nTranslate>Size</span>
+            </div>
+            <div class="sync-settings-value">
+              @if (remoteSize === null) {
+                <span>—</span>
+              } @else {
+                <span>{{ remoteSize | toBytes:0:true }}</span>
+              }
+            </div>
+          </div>
+        }
       </div>
     </div>
   }
