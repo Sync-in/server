@@ -898,7 +898,7 @@ export class FilesManager {
       if (extension === '.zip') {
         await extractZip(space.realPath, tmpPath, maxExtractedSize, signal, onEntry)
       } else {
-        await extractTar(space.realPath, tmpPath, COMPRESSION_EXTENSION.get(extension) === TAR_GZ_EXTENSION, maxExtractedSize, signal, onEntry)
+        await extractTar(space.realPath, tmpPath, maxExtractedSize, signal, onEntry)
       }
       signal?.throwIfAborted()
       if (await isPathExists(dstPath)) {

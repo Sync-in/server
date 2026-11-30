@@ -122,9 +122,8 @@ describe(createTar.name, () => {
     const archiveEntries: Pick<ReadEntry, 'path' | 'type'>[] = []
     await list({
       file: archivePath,
-      onReadEntry: (entry) => {
+      onEntry: (entry) => {
         archiveEntries.push({ path: entry.path, type: entry.type })
-        entry.resume()
       }
     })
     return archiveEntries

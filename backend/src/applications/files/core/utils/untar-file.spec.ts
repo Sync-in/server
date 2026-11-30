@@ -1,8 +1,9 @@
 import fs from 'node:fs'
-import { access, mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
+import { access, mkdir, mkdtemp, rm, stat, symlink, truncate, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { create } from 'tar'
+import { createTar } from './tar-file.js'
 import { checkTarEntry, extractTar, isTarDirectory } from './untar-file.js'
 
 describe(extractTar.name, () => {
@@ -37,7 +38,7 @@ describe(extractTar.name, () => {
     await symlink('./v2', path.join(sourceDir, 'docs', 'latest'))
     await createArchive()
 
-    await expect(extractTar(archivePath, outputDir, false)).rejects.toThrow('Tar entry "docs/latest" is a symbolic link')
+    await expect(extractTar(archivePath, outputDir)).rejects.toThrow('Tar entry "docs/latest" is a symbolic link')
     await expect(access(path.join(outputDir, 'docs', 'latest'))).rejects.toMatchObject({ code: 'ENOENT' })
   })
 
@@ -46,7 +47,7 @@ describe(extractTar.name, () => {
     await writeFile(path.join(sourceDir, 'docs', 'file.txt'), 'abc')
     await createArchive()
 
-    await extractTar(archivePath, outputDir, false, undefined, undefined, onEntry)
+    await extractTar(archivePath, outputDir, undefined, undefined, onEntry)
 
     expect(onEntry).toHaveBeenCalledWith({ path: 'docs/file.txt', isDirectory: false, size: 0 })
     expect(onEntry).toHaveBeenCalledWith({ path: 'docs/file.txt', isDirectory: false, size: 3 })
@@ -58,8 +59,20 @@ describe(extractTar.name, () => {
     await createArchive(true)
     const destroySpy = vi.spyOn(fs.ReadStream.prototype, 'destroy')
 
-    await expect(extractTar(archivePath, outputDir, true, 1)).rejects.toThrow('Storage quota exceeded')
+    await expect(extractTar(archivePath, outputDir, 1)).rejects.toThrow('Storage quota exceeded')
     expect(destroySpy).toHaveBeenCalled()
+  })
+
+  it('extracts highly compressible TAR.GZ archives created by the application', async () => {
+    archivePath = path.join(tmpDir, 'archive.tar.gz')
+    const sourceFile = path.join(sourceDir, 'zeros.bin')
+    await writeFile(sourceFile, '')
+    await truncate(sourceFile, 16 * 1024 * 1024)
+    await createTar(archivePath, [{ path: sourceFile, name: 'zeros.bin' }], true)
+
+    await extractTar(archivePath, outputDir, 16 * 1024 * 1024)
+
+    await expect(stat(path.join(outputDir, 'zeros.bin'))).resolves.toMatchObject({ size: 16 * 1024 * 1024 })
   })
 
   function createArchive(gzip = false): Promise<void> {

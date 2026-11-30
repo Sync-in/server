@@ -2,7 +2,7 @@ import { createWriteStream } from 'node:fs'
 import { lstat } from 'node:fs/promises'
 import path from 'node:path'
 import { pipeline } from 'node:stream/promises'
-import { create, type Pack, type WriteEntry } from 'tar'
+import { create } from 'tar'
 import { DEFAULT_HIGH_WATER_MARK } from '../constants/files.js'
 import { storageQuotaExceededError } from './errors.js'
 import { createProgressTransform, fileName, isInternalTemporaryEntry, isPathInside } from './files.js'
@@ -82,18 +82,7 @@ export async function createTar(
     }
     return relativePath || '.'
   })
-  let activeEntry: WriteEntry | undefined
-  let validationError: Error | undefined
-
-  const rejectEntry = (error: Error): false => {
-    if (!validationError) {
-      validationError = error
-      queueMicrotask(() => archive.destroy(error))
-    }
-    return false
-  }
-
-  const archive: Pack = create(
+  const archive = create(
     {
       cwd,
       filter: (entryPath, entry) => {
@@ -103,10 +92,10 @@ export async function createTar(
         const isSymbolicLink = 'type' in entry ? entry.type === 'SymbolicLink' : entry.isSymbolicLink()
         const hasMultipleFileLinks = !('type' in entry) && entry.isFile() && entry.nlink > 1
         if (isSymbolicLink) {
-          return rejectEntry(new Error(`TAR symbolic links are not supported: ${realPath}`))
+          throw new Error(`TAR symbolic links are not supported: ${realPath}`)
         }
         if (entryType === 'Link' || hasMultipleFileLinks) {
-          return rejectEntry(new Error(`TAR hard links are not supported: ${realPath}`))
+          throw new Error(`TAR hard links are not supported: ${realPath}`)
         }
         return true
       },
@@ -116,36 +105,25 @@ export async function createTar(
       maxReadSize: DEFAULT_HIGH_WATER_MARK,
       strict: true,
       onWriteEntry: (entry) => {
-        activeEntry = entry
+        if (!entry.absolute) {
+          throw new Error(`Missing absolute TAR entry path: ${entry.path}`)
+        }
         entry.path = archiveEntryPath(path.resolve(entry.absolute), roots)
-        entry.once('end', () => {
-          if (activeEntry === entry) activeEntry = undefined
-        })
       }
     },
     sourcePaths
   )
 
-  const onAbort = () => {
-    const reason = abortReason(signal)
-    activeEntry?.destroy(reason)
-    archive.destroy(reason)
-  }
-
-  signal?.addEventListener('abort', onAbort, { once: true })
   try {
     const output = createWriteStream(outputPath, { highWaterMark: DEFAULT_HIGH_WATER_MARK })
     if (onProgress || maxArchiveSize !== undefined) {
-      await pipeline(archive, createProgressTransform(onProgress, maxArchiveSize, storageQuotaExceededError), output)
+      await pipeline(archive, createProgressTransform(onProgress, maxArchiveSize, storageQuotaExceededError), output, { signal })
     } else {
-      await pipeline(archive, output)
+      await pipeline(archive, output, { signal })
     }
     signal?.throwIfAborted()
   } catch (error) {
     if (signal?.aborted) throw abortReason(signal)
-    throw validationError || error
-  } finally {
-    signal?.removeEventListener('abort', onAbort)
-    activeEntry?.destroy()
+    throw error
   }
 }

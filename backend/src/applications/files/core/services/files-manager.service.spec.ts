@@ -2480,7 +2480,6 @@ describe(FilesManager.name, () => {
       expect(untarSpy).toHaveBeenCalledWith(
         '/data/users/john/files/archive.tar.gz',
         `${targetTmpRoot}/server-user-7-decompress-direct-id-archive`,
-        true,
         undefined,
         undefined,
         undefined
