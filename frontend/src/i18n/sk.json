@@ -803,6 +803,7 @@
   "No filter configured": "Nie je nastavený žiadny filter",
   "checksums are not identical": "kontrolné súčty sa nezhodujú",
   "size has changed since parsing": "veľkosť sa od analýzy zmenila",
+  "canceled": "Zrušené",
   "No synchronized folder": "Žiadny synchronizovaný priečinok",
   "edit_in_office_editor": "Upraviť v editore {{ editor }}",
   "View in PDF.js": "Zobraziť v PDF.js",

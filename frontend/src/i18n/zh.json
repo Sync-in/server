@@ -803,6 +803,7 @@
   "No filter configured": "未配置过滤器",
   "checksums are not identical": "校验和不一致",
   "size has changed since parsing": "自解析后大小已更改",
+  "canceled": "已取消",
   "No synchronized folder": "没有同步文件夹",
   "edit_in_office_editor": "在{{ editor }}中编辑",
   "View in PDF.js": "在PDF.js中查看",

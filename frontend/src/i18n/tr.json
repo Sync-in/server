@@ -803,6 +803,7 @@
   "No filter configured": "Yapılandırılmış filtre yok",
   "checksums are not identical": "Sağlama toplamları aynı değil",
   "size has changed since parsing": "Boyut ayrıştırmadan beri değişti",
+  "canceled": "İptal edildi",
   "No synchronized folder": "Senkronize edilmiş klasör yok",
   "edit_in_office_editor": "{{ editor }}'te Düzenle",
   "View in PDF.js": "PDF.js'de Görüntüle",

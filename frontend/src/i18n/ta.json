@@ -803,6 +803,7 @@
   "No filter configured": "வடிகட்டி எதுவும் உள்ளமைக்கப்படவில்லை",
   "checksums are not identical": "சரிபார்ப்புத் தொகைகள் ஒரே மாதிரியாக இல்லை",
   "size has changed since parsing": "பகுப்பாய்வுக்குப் பிறகு அளவு மாறியுள்ளது",
+  "canceled": "ரத்துசெய்யப்பட்டது",
   "No synchronized folder": "ஒத்திசைக்கப்பட்ட கோப்புறை இல்லை",
   "edit_in_office_editor": "{{ editor }} இல் திருத்து",
   "View in PDF.js": "PDF.js இல் பார்",

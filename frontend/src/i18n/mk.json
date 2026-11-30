@@ -803,6 +803,7 @@
   "No filter configured": "Не е конфигуриран филтер",
   "checksums are not identical": "контролните суми не се идентични",
   "size has changed since parsing": "големината е променета по анализирањето",
+  "canceled": "Откажано",
   "No synchronized folder": "Нема синхронизирана папка",
   "edit_in_office_editor": "Уреди во {{ editor }}",
   "View in PDF.js": "Погледнете во PDF.js",

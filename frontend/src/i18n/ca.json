@@ -803,6 +803,7 @@
   "No filter configured": "Cap filtre configurat",
   "checksums are not identical": "Les sumes de comprovació no són idèntiques",
   "size has changed since parsing": "La mida ha canviat des que s'ha analitzat",
+  "canceled": "Cancel·lada",
   "No synchronized folder": "Cap carpeta sincronitzada",
   "edit_in_office_editor": "Editar amb {{ editor }}",
   "View in PDF.js": "Veure en PDF.js",

@@ -803,6 +803,7 @@
   "No filter configured": "Сүзгі бапталмаған",
   "checksums are not identical": "Бақылау сомалары сәйкес емес",
   "size has changed since parsing": "Талдаудан кейін өлшем өзгерді",
+  "canceled": "Бас тартылды",
   "No synchronized folder": "Синхрондалған қалта жоқ",
   "edit_in_office_editor": "{{ editor }} ішінде өңдеу",
   "View in PDF.js": "PDF.js ішінде көру",

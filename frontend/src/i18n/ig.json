@@ -803,6 +803,7 @@
   "No filter configured": "Enweghị nzacha ahaziri",
   "checksums are not identical": "checksum ndị ahụ abụghị otu",
   "size has changed since parsing": "nha agbanweela kemgbe nyocha",
+  "canceled": "Akagbuola",
   "No synchronized folder": "Enweghị folda emekọrịtara ọnụ",
   "edit_in_office_editor": "Dezie na {{ editor }}",
   "View in PDF.js": "Lelee na PDF.js",

@@ -803,6 +803,7 @@
   "No filter configured": "Geen filter ingesteld",
   "checksums are not identical": "controlesommen komen niet overeen",
   "size has changed since parsing": "grootte is gewijzigd sinds verwerking",
+  "canceled": "Geannuleerd",
   "No synchronized folder": "Geen gesynchroniseerde map",
   "edit_in_office_editor": "Bewerken in {{ editor }}",
   "View in PDF.js": "Weergeven in PDF.js",

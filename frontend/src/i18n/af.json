@@ -803,6 +803,7 @@
   "No filter configured": "Geen filter opgestel nie",
   "checksums are not identical": "kontrolesomme is nie identies nie",
   "size has changed since parsing": "grootte het sedert verwerking verander",
+  "canceled": "Gekanselleer",
   "No synchronized folder": "Geen gesinkroniseerde vouer nie",
   "edit_in_office_editor": "Wysig in {{ editor }}",
   "View in PDF.js": "Bekyk in PDF.js",

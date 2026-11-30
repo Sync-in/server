@@ -803,6 +803,7 @@
   "No filter configured": "フィルターが設定されていません",
   "checksums are not identical": "チェックサムが一致しません",
   "size has changed since parsing": "解析後にサイズが変更されました",
+  "canceled": "キャンセル済み",
   "No synchronized folder": "同期されたフォルダーはありません",
   "edit_in_office_editor": "{{ editor }}で編集",
   "View in PDF.js": "PDF.jsで表示",

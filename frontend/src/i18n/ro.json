@@ -803,6 +803,7 @@
   "No filter configured": "Nu este configurat niciun filtru",
   "checksums are not identical": "sumele de control nu coincid",
   "size has changed since parsing": "dimensiunea s-a modificat după analiză",
+  "canceled": "Anulat",
   "No synchronized folder": "Niciun folder sincronizat",
   "edit_in_office_editor": "Editați în {{ editor }}",
   "View in PDF.js": "Vizualizați în PDF.js",

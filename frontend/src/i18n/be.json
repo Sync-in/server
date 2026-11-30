@@ -803,6 +803,7 @@
   "No filter configured": "Фільтр не наладжаны",
   "checksums are not identical": "кантрольныя сумы не ідэнтычныя",
   "size has changed since parsing": "памер змяніўся пасля разбору",
+  "canceled": "Адменена",
   "No synchronized folder": "Няма сінхранізаванай тэчкі",
   "edit_in_office_editor": "Рэдагаваць у {{ editor }}",
   "View in PDF.js": "Прагляд у PDF.js",

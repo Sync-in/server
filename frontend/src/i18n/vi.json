@@ -803,6 +803,7 @@
   "No filter configured": "Không có bộ lọc nào được định cấu hình",
   "checksums are not identical": "giá trị tổng kiểm tra không khớp",
   "size has changed since parsing": "kích thước đã thay đổi kể từ khi phân tích cú pháp",
+  "canceled": "Đã hủy",
   "No synchronized folder": "Không có thư mục được đồng bộ hóa",
   "edit_in_office_editor": "Chỉnh sửa trong {{ editor }}",
   "View in PDF.js": "Xem bằng PDF.js",

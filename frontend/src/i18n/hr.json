@@ -803,6 +803,7 @@
   "No filter configured": "Nije konfiguriran nijedan filtar",
   "checksums are not identical": "Kontrolni zbrojevi nisu jednaki",
   "size has changed since parsing": "Veličina se promijenila nakon obrade",
+  "canceled": "Otkazano",
   "No synchronized folder": "Nema sinkronizirane mape",
   "edit_in_office_editor": "Uredi u programu {{ editor }}",
   "View in PDF.js": "Prikaži u PDF.js-u",

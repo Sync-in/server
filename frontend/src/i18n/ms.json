@@ -803,6 +803,7 @@
   "No filter configured": "Tiada penapis dikonfigurasikan",
   "checksums are not identical": "hasil tambah semak tidak sama",
   "size has changed since parsing": "saiz telah berubah sejak penghuraian",
+  "canceled": "Dibatalkan",
   "No synchronized folder": "Tiada folder yang disegerakkan",
   "edit_in_office_editor": "Edit dalam {{ editor }}",
   "View in PDF.js": "Lihat di PDF.js",

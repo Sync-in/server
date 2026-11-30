@@ -803,6 +803,7 @@
   "No filter configured": "ไม่ได้กำหนดค่าตัวกรอง",
   "checksums are not identical": "ค่าเช็กซัมไม่ตรงกัน",
   "size has changed since parsing": "ขนาดเปลี่ยนแปลงไปหลังจากการแยกวิเคราะห์",
+  "canceled": "ยกเลิกแล้ว",
   "No synchronized folder": "ไม่มีโฟลเดอร์ที่ซิงค์",
   "edit_in_office_editor": "แก้ไขใน {{ editor }}",
   "View in PDF.js": "ดูใน PDF.js",

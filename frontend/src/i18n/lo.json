@@ -803,6 +803,7 @@
   "No filter configured": "ບໍ່ໄດ້ຕັ້ງຄ່າຕົວກອງ",
   "checksums are not identical": "ຄ່າກວດສອບບໍ່ກົງກັນ",
   "size has changed since parsing": "ຂະໜາດປ່ຽນແປງໄປຫຼັງຈາກການວິເຄາະ",
+  "canceled": "ຍົກເລີກແລ້ວ",
   "No synchronized folder": "ບໍ່ມີໂຟນເດີທີ່ຊິງຂໍ້ມູນ",
   "edit_in_office_editor": "ແກ້ໄຂໃນ {{ editor }}",
   "View in PDF.js": "ເບິ່ງໃນ PDF.js",

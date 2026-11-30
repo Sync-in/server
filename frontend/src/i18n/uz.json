@@ -803,6 +803,7 @@
   "No filter configured": "Filtr sozlanmagan",
   "checksums are not identical": "nazorat summalari bir xil emas",
   "size has changed since parsing": "tahlildan keyin hajm oʻzgargan",
+  "canceled": "Bekor qilindi",
   "No synchronized folder": "Sinxronlangan jild yoʻq",
   "edit_in_office_editor": "{{ editor }} da tahrirlash",
   "View in PDF.js": "PDF.js da koʻrish",

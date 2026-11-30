@@ -803,6 +803,7 @@
   "No filter configured": "Níl aon scagaire cumraithe",
   "checksums are not identical": "ní hionann na suimeanna seiceála",
   "size has changed since parsing": "tá an méid athraithe ó parsáladh é",
+  "canceled": "Cealaithe",
   "No synchronized folder": "Níl fillteán sioncrónaithe ann",
   "edit_in_office_editor": "Cuir in eagar leis an eagarthóir {{ editor }}",
   "View in PDF.js": "Féach in PDF.js",

@@ -803,6 +803,7 @@
   "No filter configured": "පෙරහනක් වින්‍යාස කර නැත",
   "checksums are not identical": "පිරික්සුම් එකිනෙකට සමාන නොවේ",
   "size has changed since parsing": "විශ්ලේෂණයෙන් පසු ප්‍රමාණය වෙනස් වී ඇත",
+  "canceled": "අවලංගුයි",
   "No synchronized folder": "සමමුහුර්ත කළ ෆෝල්ඩරයක් නොමැත",
   "edit_in_office_editor": "{{ editor }} තුළ සංස්කරණය කරන්න",
   "View in PDF.js": "PDF.js තුළ බලන්න",

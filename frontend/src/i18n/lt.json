@@ -803,6 +803,7 @@
   "No filter configured": "Filtras nesukonfigūruotas",
   "checksums are not identical": "Kontrolinės sumos nesutampa",
   "size has changed since parsing": "Dydis pasikeitė po analizavimo",
+  "canceled": "Atšaukta",
   "No synchronized folder": "Nėra sinchronizuojamo aplanko",
   "edit_in_office_editor": "Redaguoti naudojant „{{ editor }}“",
   "View in PDF.js": "Peržiūrėti naudojant „PDF.js“",

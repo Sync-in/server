@@ -803,6 +803,7 @@
   "No filter configured": "ფილტრი კონფიგურირებული არ არის",
   "checksums are not identical": "საკონტროლო ჯამები არ ემთხვევა",
   "size has changed since parsing": "პარსინგის შემდეგ ზომა შეიცვალა",
+  "canceled": "გაუქმებული",
   "No synchronized folder": "სინქრონიზებული საქაღალდე არ არის",
   "edit_in_office_editor": "რედაქტირება {{ editor }}-ში",
   "View in PDF.js": "PDF.js-ში ნახვა",

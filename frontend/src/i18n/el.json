@@ -803,6 +803,7 @@
   "No filter configured": "Δεν έχει διαμορφωθεί φίλτρο",
   "checksums are not identical": "τα αθροίσματα ελέγχου δεν είναι ίδια",
   "size has changed since parsing": "το μέγεθος έχει αλλάξει μετά την ανάλυση",
+  "canceled": "Ακυρώθηκε",
   "No synchronized folder": "Δεν υπάρχει συγχρονισμένος φάκελος",
   "edit_in_office_editor": "Επεξεργασία στον ακόλουθο επεξεργαστή: {{ editor }}",
   "View in PDF.js": "Προβολή σε PDF.js",

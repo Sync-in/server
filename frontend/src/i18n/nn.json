@@ -803,6 +803,7 @@
   "No filter configured": "Det er ikkje konfigurert noko filter",
   "checksums are not identical": "kontrollsummane er ikkje like",
   "size has changed since parsing": "storleiken er endra sidan analysen",
+  "canceled": "Avbroten",
   "No synchronized folder": "Inga synkronisert mappe",
   "edit_in_office_editor": "Rediger i {{ editor }}",
   "View in PDF.js": "Vis i PDF.js",

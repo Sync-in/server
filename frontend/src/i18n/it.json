@@ -803,6 +803,7 @@
   "No filter configured": "Nessun filtro configurato",
   "checksums are not identical": "I checksum non sono identici",
   "size has changed since parsing": "La dimensione è cambiata dall'analisi",
+  "canceled": "Annullata",
   "No synchronized folder": "Nessuna cartella sincronizzata",
   "edit_in_office_editor": "Modifica in {{ editor }}",
   "View in PDF.js": "Visualizza in PDF.js",
