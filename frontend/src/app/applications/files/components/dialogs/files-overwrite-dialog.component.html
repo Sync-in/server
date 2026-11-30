@@ -4,7 +4,7 @@
     @if (renamedTo) {
       <span l10nTranslate>Replace Existing File</span>
     } @else {
-      <span l10nTranslate>Overwrite Existing File(s)</span>
+      <span l10nTranslate>File conflict</span>
     }
   </h4>
   <button (click)="layout.closeDialog()" aria-label="Close" class="btn-close btn-close-white" type="button"></button>
@@ -13,25 +13,77 @@
   @if (renamedTo) {
     <div [innerHTML]="'rename_file_to_existing' | translate:locale.language:{ old: files[0].name, new: renamedTo }"></div>
   } @else {
-    <div class="text-bold mb-3" l10nTranslate>Do you want to replace the existing file(s)?</div>
-    @for (f of files; track $index) {
-      <div class="d-flex align-items-center mb-1">
-        <img [src]="f.mimeUrl" alt="" height="24" width="24" (error)="f.fallBackMimeUrl()">
-        <div class="d-flex flex-column ms-2">
-          <span>{{ f.name }}</span>
+    <div class="fw-bold mb-2" l10nTranslate>Choose how to resolve the conflict.</div>
+    <div class="card dialog-check-card p-2 mb-3">
+      @for (f of files; track $index) {
+        <div class="d-flex align-items-center mb-1">
+          <img [src]="f.mimeUrl" alt="" height="24" width="24" (error)="f.fallBackMimeUrl()">
+          <div class="d-flex flex-column ms-2">
+            <span>{{ f.name }}</span>
+          </div>
         </div>
-      </div>
+      }
+    </div>
+    @if (files.length > 1) {
+      <div class="text-muted fs-sm mb-2" l10nTranslate>The selected action will be applied to all conflicting files.</div>
     }
+    <fieldset>
+      <legend class="visually-hidden" l10nTranslate>Choose how to resolve the conflict.</legend>
+      <label
+        [class.dialog-check-card--active]="selectedAction() === 'keepBoth'"
+        class="card dialog-check-card dialog-check-card--interactive flex-row align-items-center gap-2 px-3 py-2 mb-2">
+        <input
+          (change)="selectedAction.set('keepBoth')"
+          [checked]="selectedAction() === 'keepBoth'"
+          [disabled]="submitted()"
+          class="form-check-input mt-0"
+          name="files-conflict-action"
+          type="radio">
+        <span l10nTranslate>Keep both</span>
+      </label>
+      <label
+        [class.dialog-check-card--active]="selectedAction() === 'skip'"
+        class="card dialog-check-card dialog-check-card--interactive flex-row align-items-center gap-2 px-3 py-2 mb-2">
+        <input
+          (change)="selectedAction.set('skip')"
+          [checked]="selectedAction() === 'skip'"
+          [disabled]="submitted()"
+          class="form-check-input mt-0"
+          name="files-conflict-action"
+          type="radio">
+        <span l10nTranslate>Skip existing files</span>
+      </label>
+      <label
+        [class.dialog-check-card--active]="selectedAction() === 'overwrite'"
+        class="card dialog-check-card dialog-check-card--interactive flex-row align-items-center gap-2 px-3 py-2">
+        <input
+          (change)="selectedAction.set('overwrite')"
+          [checked]="selectedAction() === 'overwrite'"
+          [disabled]="submitted()"
+          class="form-check-input mt-0"
+          name="files-conflict-action"
+          type="radio">
+        <span l10nTranslate>Overwrite Existing File(s)</span>
+      </label>
+    </fieldset>
   }
 </div>
 <div class="modal-footer">
   <button (click)="onAction('cancel')" [disabled]="submitted()" class="btn btn-secondary" data-dismiss="modal" type="button" l10nTranslate>
     Cancel
   </button>
-  @if (!renamedTo) {
-    <button (click)="onAction('skip')" [disabled]="submitted()" class="btn btn-primary" type="button" l10nTranslate>
-      Skip existing files
+  @if (renamedTo) {
+    <button (click)="onAction('overwrite')" [disabled]="submitted()" class="btn btn-danger" type="button" l10nTranslate>Confirm</button>
+  } @else {
+    <button
+      (click)="onAction(selectedAction())"
+      [class.btn-danger]="selectedAction() === 'overwrite'"
+      [class.btn-primary]="selectedAction() !== 'overwrite'"
+      [disabled]="submitted()"
+      class="btn"
+      type="button"
+      l10nTranslate>
+      Apply
     </button>
   }
-  <button (click)="onAction('overwrite')" [disabled]="submitted()" class="btn btn-danger" type="button" l10nTranslate>Confirm</button>
 </div>

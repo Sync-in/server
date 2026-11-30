@@ -641,26 +641,12 @@ export class SpacesBrowserComponent implements OnInit, AfterViewInit, OnDestroy 
     })
   }
 
-  async onUploadFiles(ev: { files: File[] }, isDirectory = false) {
-    const selectedFiles = [...ev.files]
-    let exist: FileModel[] = []
-    if (isDirectory) {
-      const dirName = selectedFiles[0].webkitRelativePath.split('/')[0].normalize()
-      const dirExists = this.files().find((f) => f.name.normalize().toLowerCase() === dirName.normalize().toLowerCase())
-      if (dirExists) {
-        exist = [dirExists]
-      }
-    } else {
-      exist = this.files().filter((x: FileModel) => selectedFiles.some((f) => f.name.normalize().toLowerCase() === x.name.normalize().toLowerCase()))
-    }
-    this.filesUpload.addFilesWithConflictResolution(selectedFiles, exist).catch(console.error)
+  onUploadFiles(ev: { files: File[] }) {
+    this.filesUpload.addFilesWithConflictResolution([...ev.files], this.files()).catch(console.error)
   }
 
   onDropFiles(ev: { dataTransfer: { files: File[] } }) {
-    const exist: FileModel[] = this.files().filter((x: FileModel) =>
-      [...ev.dataTransfer.files].some((f) => f.name.normalize().toLowerCase() === x.name.normalize().toLowerCase())
-    )
-    this.filesUpload.onDropFiles(ev, exist)
+    this.filesUpload.onDropFiles(ev, this.files())
   }
 
   decompressFile() {

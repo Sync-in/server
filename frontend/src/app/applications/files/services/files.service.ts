@@ -47,7 +47,7 @@ import type { FileFavorite, FileFavoriteIdentity } from '@sync-in-server/backend
 import type { FileRecent } from '@sync-in-server/backend/src/applications/files/recents/schemas/file-recent.interface'
 import { API_SPACES_TREE } from '@sync-in-server/backend/src/applications/spaces/constants/routes'
 import { SPACE_OPERATION, SPACE_REPOSITORY } from '@sync-in-server/backend/src/applications/spaces/constants/spaces'
-import { encodeUrl, forbiddenChars, isValidFileName } from '@sync-in-server/backend/src/common/shared'
+import { encodeUrl, forbiddenChars, isValidFileName, unicodeCaselessIdentity } from '@sync-in-server/backend/src/common/shared'
 import { BsModalRef } from 'ngx-bootstrap/modal'
 import {
   BehaviorSubject,
@@ -65,7 +65,7 @@ import {
   tap,
   timer
 } from 'rxjs'
-import { downloadWithAnchor } from '../../../common/utils/functions'
+import { downloadWithAnchor, uniqueNameFromCollection } from '../../../common/utils/functions'
 import { TAB_MENU } from '../../../layout/layout.interfaces'
 import { LayoutService } from '../../../layout/layout.service'
 import { StoreService } from '../../../store/store.service'
@@ -176,8 +176,10 @@ export class FilesService {
   async copyMove(files: FileModel[], dstDirectory: string, type: FILE_OPERATION.COPY | FILE_OPERATION.MOVE): Promise<void> {
     let overwrite = false
     let filesToProcess = files
+    const renamedDestinationNames = new Map<FileModel, string>()
     const dstFiles = await this.getTreeNode(dstDirectory, true)
-    const exist: FileModel[] = files.filter((f: FileModel) => dstFiles.some((x) => x.name.toLowerCase() === f.name.toLowerCase()))
+    const destinationNames = new Set(dstFiles.map((file) => unicodeCaselessIdentity(file.name)))
+    const exist: FileModel[] = files.filter((file) => destinationNames.has(unicodeCaselessIdentity(file.name)))
     if (exist.length > 0) {
       const action = await this.openOverwriteDialog(exist)
       if (action === 'cancel') return
@@ -186,11 +188,19 @@ export class FilesService {
         filesToProcess = files.filter((file) => !exist.includes(file))
         if (!filesToProcess.length) return
       }
+      if (action === 'keepBoth') {
+        const reservedFiles: { name: string }[] = [...dstFiles, ...files.filter((file) => !exist.includes(file))]
+        for (const file of exist) {
+          const destinationName = uniqueNameFromCollection(file.name, 'name', reservedFiles, file.isDir)
+          renamedDestinationNames.set(file, destinationName)
+          reservedFiles.push({ name: destinationName })
+        }
+      }
     }
     const isMove = type === FILE_OPERATION.MOVE
     for (const file of filesToProcess) {
       if (isMove) file.isBeingDeleted = true
-      const op: CopyMoveFileDto = { dstDirectory: dstDirectory, overwrite: overwrite }
+      const op: CopyMoveFileDto = { dstDirectory: dstDirectory, dstName: renamedDestinationNames.get(file), overwrite: overwrite }
       this.http.request<FileTask>(type, file.taskUrl, { body: op }).subscribe({
         next: (t: FileTask) => this.filesTasksService.addTask(t),
         error: (e: HttpErrorResponse) => {

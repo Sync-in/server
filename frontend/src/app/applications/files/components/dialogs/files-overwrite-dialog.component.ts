@@ -19,6 +19,7 @@ export class FilesOverwriteDialogComponent {
   protected readonly locale = inject<L10nLocale>(L10N_LOCALE)
   protected layout = inject(LayoutService)
   protected readonly icons = { LucideFileLock }
+  protected readonly selectedAction = signal<FilesOverwriteAction>('keepBoth')
   protected readonly submitted = signal(false)
 
   onAction(action: FilesOverwriteAction) {
