@@ -4,10 +4,10 @@ import { HttpStatus, Injectable, Logger } from '@nestjs/common'
 import type { Dirent } from 'node:fs'
 import fs from 'node:fs/promises'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
 import { FastifyAuthenticatedRequest } from '../../../../authentication/interfaces/auth-request.interface.js'
 import { generateThumbnail } from '../../../../common/image.js'
 import { SERVER_NAME } from '../../../../common/shared.js'
+import { RUNTIME_ROOT } from '../../../../common/runtime-paths.js'
 import { configuration } from '../../../../configuration/config.environment.js'
 import { toErrorLog } from '../../../../infrastructure/errors.js'
 import { HTTP_METHOD } from '../../../applications.constants.js'
@@ -452,7 +452,7 @@ export class FilesManager {
     const useSample = checkDocument && SAMPLE_DOCUMENT_EXTENSIONS.has(fileExtension)
     try {
       if (useSample) {
-        const srcSample = path.join(path.dirname(fileURLToPath(import.meta.url)), `${SAMPLE_PATH_WITHOUT_EXT}.${fileExtension}`)
+        const srcSample = path.join(RUNTIME_ROOT, 'applications/files/core/services', `${SAMPLE_PATH_WITHOUT_EXT}.${fileExtension}`)
         if (fileExists) {
           await copyFileContentToExisting(srcSample, space.realPath)
         } else {

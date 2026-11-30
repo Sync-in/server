@@ -5,11 +5,12 @@
   "compilerOptions": {
     "allowOutsidePaths": true,
     "builder": {
-      "type": "swc",
+      "type": "rspack",
       "options": {
-        "ignore": ["**/*spec.ts"]
+        "configPath": "rspack.config.mjs"
       }
     },
+    "bundleDependencies": false,
     "typeCheck": true,
     "deleteOutDir": true,
     "watchAssets": true,

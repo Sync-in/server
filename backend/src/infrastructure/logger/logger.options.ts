@@ -1,6 +1,6 @@
 import type { Options } from 'pino-http'
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { join } from 'node:path'
+import { RUNTIME_ROOT } from '../../common/runtime-paths.js'
 import { AVAILABILITY_ROUTE } from '../availability/availability.constants.js'
 import type { FastifyLoggerRequest, LoggerErrorObject, LoggerSerializedResponse } from './logger.interface.js'
 import type { LoggerConfig } from './logger.config.js'
@@ -43,7 +43,7 @@ const createPrettyTransport = (loggerConfig: LoggerConfig) => {
   return {
     pipeline: [
       {
-        target: join(dirname(fileURLToPath(import.meta.url)), 'logger.transport.mjs'),
+        target: join(RUNTIME_ROOT, 'infrastructure/logger/logger.transport.mjs'),
         options: {
           messageColorMarker: MESSAGE_COLOR_MARKER,
           ...prettyOptions

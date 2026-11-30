@@ -1,12 +1,12 @@
 import { toErrorMessage } from './common/errors.js'
 import { existsSync, readFileSync } from 'fs'
-import { dirname, join, resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { join, resolve } from 'node:path'
+import { RUNTIME_ROOT } from './common/runtime-paths.js'
 import { IS_TEST_ENV } from './configuration/config.constants.js'
 
 export function loadVersion(): string {
   let version: string | undefined
-  const currentDir = resolve(join(dirname(fileURLToPath(import.meta.url)), IS_TEST_ENV ? '../../' : '.'))
+  const currentDir = resolve(join(RUNTIME_ROOT, IS_TEST_ENV ? '../../' : '.'))
   const packageJson = 'package.json'
   const candidatePaths = [join(currentDir, `./${packageJson}`), join(currentDir, `../${packageJson}`), join(currentDir, `../../${packageJson}`)]
 

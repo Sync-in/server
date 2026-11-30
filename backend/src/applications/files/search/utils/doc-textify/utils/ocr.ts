@@ -1,8 +1,8 @@
 import { toErrorMessage } from '../../../../../../common/errors.js'
 import type { Logger } from '@nestjs/common'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
 import Tesseract from 'tesseract.js'
+import { RUNTIME_ROOT } from '../../../../../../common/runtime-paths.js'
 import { configuration } from '../../../../../../configuration/config.environment.js'
 import { makeDir } from '../../../../core/utils/files.js'
 import type { FilesContentIndexingOCRConfig } from '../../../../files.config.js'
@@ -15,7 +15,7 @@ export class OCRManager {
   public worker: OCRWorker | null
   private readonly ocrConfig: FilesContentIndexingOCRConfig = configuration.applications.files.contentIndexing.ocr
   private readonly ocrLanguagesPath =
-    this.ocrConfig.languagesPath ?? path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../assets/ocr-languages')
+    this.ocrConfig.languagesPath ?? path.resolve(RUNTIME_ROOT, 'applications/files/search/utils/doc-textify/utils', '../../../assets/ocr-languages')
   private readonly ocrUserDefinedDpi = '300'
   private readonly ocrTrainedDataExtension = '.traineddata'
   private readonly ocrTrainedDataGzipExtension = '.traineddata.gz'

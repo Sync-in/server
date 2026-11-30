@@ -3,13 +3,13 @@ import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { Readable } from 'node:stream'
-import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import sharp from 'sharp'
 import TextToSVG from 'text-to-svg'
 import type { FileThumbnail } from '../applications/files/core/interfaces/file-thumbnail.interface.js'
 import { maxFileSizeExceededError } from '../applications/files/core/utils/errors.js'
 import { moveFiles } from '../applications/files/core/utils/files.js'
+import { RUNTIME_ROOT } from './runtime-paths.js'
 
 // Sharp settings
 sharp.cache(false)
@@ -25,7 +25,7 @@ export const svgMimeType = 'image/svg+xml'
 export const webpMimeType = 'image/webp'
 export const maxThumbnailInputSize = 25 * 1024 * 1024
 const avatarSize = 512
-const fontPath = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fonts', 'avatar.ttf')
+const fontPath = path.join(RUNTIME_ROOT, 'common/fonts/avatar.ttf')
 const loadTextToSVG = promisify(TextToSVG.load.bind(TextToSVG))
 const sharpInputFormats = Object.values(sharp.format).filter(({ input }) => input.file || input.buffer)
 let textToSvgCache: Promise<TextToSVG> | null = null

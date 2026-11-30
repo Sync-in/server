@@ -1,8 +1,8 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { RUNTIME_ROOT } from '../../common/runtime-paths.js'
 
-const moduleDir = path.dirname(fileURLToPath(import.meta.url))
+const moduleDir = path.join(RUNTIME_ROOT, 'infrastructure/database')
 
 export const DB_CHARSET = 'utf8mb4'
 export const DB_CONNECTION_PROBE_TIMEOUT = 6000

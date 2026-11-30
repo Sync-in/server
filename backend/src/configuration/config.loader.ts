@@ -3,8 +3,8 @@ import deepmerge from 'deepmerge'
 import * as yaml from 'js-yaml'
 import fs from 'node:fs'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
 import { stripMatchingQuotes } from '../common/shared.js'
+import { RUNTIME_ROOT } from '../common/runtime-paths.js'
 import {
   DEFAULT_LOG_FILE_PATH,
   ENVIRONMENT_DIST_FILE_NAME,
@@ -15,7 +15,7 @@ import {
 } from './config.constants.js'
 import type { GlobalConfig } from './config.validation.js'
 
-const moduleDir = path.dirname(fileURLToPath(import.meta.url))
+const moduleDir = path.join(RUNTIME_ROOT, 'configuration')
 
 export function configLoader(): any {
   let config: Partial<GlobalConfig> = loadEnvFile(ENVIRONMENT_PATH, ENVIRONMENT_FILE_NAME)

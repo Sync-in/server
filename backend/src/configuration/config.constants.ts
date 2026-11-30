@@ -1,8 +1,8 @@
 import path from 'node:path'
 import process from 'node:process'
-import { fileURLToPath } from 'node:url'
+import { RUNTIME_ROOT } from '../common/runtime-paths.js'
 
-const moduleDir = path.dirname(fileURLToPath(import.meta.url))
+const moduleDir = path.join(RUNTIME_ROOT, 'configuration')
 
 export const IS_TEST_ENV: boolean = process.env['NODE_ENV'] === 'test'
 export const ENVIRONMENT_FILE_NAME = 'environment.yaml'
