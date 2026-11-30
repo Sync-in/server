@@ -1,4 +1,26 @@
 
+## [2.7.0](https://github.com/Sync-in/server/compare/v2.6.4...v2.7.0) (2026-11-30)
+
+### Features
+
+* **backend:scheduler:** add expired notification cleanup ([ed4429a](https://github.com/Sync-in/server/commit/ed4429a1ac213d2d7da3c497ab72aff913a1d2b9))
+* **files:** add resumable chunked uploads ([#348](https://github.com/Sync-in/server/issues/348)) ([037bca0](https://github.com/Sync-in/server/commit/037bca03f33e6dbe5f97abc01a0d0c1829907c59))
+* **files:** keep both on copy conflict ([#350](https://github.com/Sync-in/server/issues/350)) ([5890fa0](https://github.com/Sync-in/server/commit/5890fa05aa643ed0df14abedf73585d66209486d))
+* **sync:** display folder sizes across sync workflows ([054abcd](https://github.com/Sync-in/server/commit/054abcd1497287166f325132fe3b3e72a01ce68a))
+
+### Bug Fixes
+
+* **backend:auth:** generate app passwords with secure randomness ([07418fc](https://github.com/Sync-in/server/commit/07418fc38ec1171b2456011b1ec9fb27c3b28545))
+* **backend:auth:** harden OIDC identity binding against collation mismatches ([5816666](https://github.com/Sync-in/server/commit/58166665012a09054be5d451c0e65c49b04ecc62))
+* **backend:database:** enforce non-null comment and notification content ([6688856](https://github.com/Sync-in/server/commit/66888560e354068007396c01991b8760734262c1))
+* **backend:database:** lower recovered pool connection losses to debug ([d6c3b21](https://github.com/Sync-in/server/commit/d6c3b211b5e757fbe5bb65bf86c84b523b795b73))
+* **backend:database:** make migration 0008 idempotent ([6a2074c](https://github.com/Sync-in/server/commit/6a2074c937de51c3aec3580e56611e17466e449b))
+* **backend:files:** await quota cache updates ([a455041](https://github.com/Sync-in/server/commit/a455041008c7f7e3306db5c7be3aaaac8a707e82))
+* **backend:files:** enforce overwrite permissions ([d2b4e0f](https://github.com/Sync-in/server/commit/d2b4e0ff159765cddd7279761c2f91d53816b011))
+* **backend:shares:** intersect new link permissions before creation ([aad7b9f](https://github.com/Sync-in/server/commit/aad7b9fbc29f9523a7ff203937450084cc36ad11))
+* **backend:users:** isolate retained homes from reused logins ([40572f0](https://github.com/Sync-in/server/commit/40572f08255a93fe5af87a49c2e5509b6429f65d))
+* **build:** materialize MIME assets in development builds ([d80970f](https://github.com/Sync-in/server/commit/d80970f77ba48a8163aa8257a74a6fc05592ea9d))
+
 ## [2.6.4](https://github.com/Sync-in/server/compare/v2.6.3...v2.6.4) (2026-11-16)
 
 ### Features
