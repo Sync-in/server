@@ -1,4 +1,4 @@
-export type FilesOverwriteAction = 'cancel' | 'skip' | 'overwrite'
+export type FilesOverwriteAction = 'cancel' | 'skip' | 'keepBoth' | 'overwrite'
 
 export interface FileTreeEvent {
   id: number

@@ -580,10 +580,10 @@ export async function uniqueFilePathFromDir(rPath: string): Promise<string> {
     const extension = path.extname(rPath)
     const nameWithoutExtension = path.basename(rPath, extension)
     let count = 1
-    while (await isPathExists(path.join(parentDir, `${nameWithoutExtension} (${count})${extension}`))) {
+    while (await isPathExists(path.join(parentDir, `${nameWithoutExtension}-${count}${extension}`))) {
       count++
     }
-    return path.join(parentDir, `${nameWithoutExtension} (${count})${extension}`)
+    return path.join(parentDir, `${nameWithoutExtension}-${count}${extension}`)
   }
   return rPath
 }

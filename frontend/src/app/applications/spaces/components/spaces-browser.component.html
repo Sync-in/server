@@ -10,7 +10,7 @@
           class="d-none"></span>
     @if (supportUploadFolder()) {
       <span #uploadFoldersPicker="appUploadFiles"
-            (uploadFiles)="onUploadFiles($event, true)"
+            (uploadFiles)="onUploadFiles($event)"
             [options]="{isDirectory: true}"
             appUploadFiles
             class="d-none"></span>

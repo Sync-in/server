@@ -5,13 +5,14 @@ import { API_FILES_OPERATION_UPLOAD, API_FILES_OPERATION_UPLOAD_SESSION } from '
 import type { FileTask } from '@sync-in-server/backend/src/applications/files/tasks/models/file-task'
 import { FileTaskStatus } from '@sync-in-server/backend/src/applications/files/tasks/models/file-task'
 import type { FileUploadSessionStatus } from '@sync-in-server/backend/src/applications/files/operations/interfaces/file-upload-session.interface'
-import { currentTimeStamp, encodeUrl } from '@sync-in-server/backend/src/common/shared'
+import { currentTimeStamp, encodeUrl, unicodeCaselessIdentity } from '@sync-in-server/backend/src/common/shared'
 import { catchError, Observable, Subscription, throwError, timeout, TimeoutError } from 'rxjs'
 import { genRandomUUID, supportUploadDirectory } from '../../../common/utils/functions'
 import { LayoutService } from '../../../layout/layout.service'
 import { StoreService } from '../../../store/store.service'
 import type { FileUpload, FileUploadGroup, FileUploadMultipartBatch, FileUploadTaskRequest } from '../interfaces/file-upload.interface'
 import { FileModel } from '../models/file.model'
+import { getUploadRelativePath, getUploadTopLevelName, renameConflictingUploads } from '../utils/file-upload.utils'
 import { FilesTasksService } from './files-tasks.service'
 import { FilesService } from './files.service'
 
@@ -119,35 +120,39 @@ export class FilesUploadService {
     }
   }
 
-  async addFilesWithConflictResolution(files: FileUpload[], exist: FileModel[]): Promise<void> {
+  async addFilesWithConflictResolution(files: FileUpload[], destinationFiles: FileModel[]): Promise<void> {
     let filesToUpload = files
     let overwrite = false
+    const incomingNames = new Set(files.map((file) => unicodeCaselessIdentity(getUploadTopLevelName(file))))
+    const exist = destinationFiles.filter((file) => incomingNames.has(unicodeCaselessIdentity(file.name)))
     if (exist.length) {
       const action = await this.filesService.openOverwriteDialog(exist)
       if (action === 'cancel') return
       overwrite = action === 'overwrite'
       if (action === 'skip') {
-        const existingNames = new Set(exist.map((file) => file.name.normalize().toLowerCase()))
-        filesToUpload = files.filter((file) => {
-          const relativePath = file.relativePath || file.webkitRelativePath
-          const topLevelName = relativePath ? relativePath.split('/')[0] : file.name
-          return !existingNames.has(topLevelName.normalize().toLowerCase())
-        })
+        const existingNames = new Set(exist.map((file) => unicodeCaselessIdentity(file.name)))
+        filesToUpload = files.filter((file) => !existingNames.has(unicodeCaselessIdentity(getUploadTopLevelName(file))))
         if (!filesToUpload.length) return
+      }
+      if (action === 'keepBoth') {
+        filesToUpload = renameConflictingUploads(
+          files,
+          destinationFiles.map((file) => file.name)
+        )
       }
     }
     await this.addFiles(filesToUpload, overwrite)
   }
 
-  onDropFiles(ev: any, exist: FileModel[]) {
+  onDropFiles(ev: any, destinationFiles: FileModel[]) {
     /*
      Important: dataTransfer.items must be accessed synchronously before any async operation; overwrite is handled after all analyses.
-     Parameter `exist`: files already present in the current drop target.
+     Parameter `destinationFiles`: files already present in the current drop target.
     */
     if (ev.dataTransfer.items && ev.dataTransfer.items[0]?.webkitGetAsEntry) {
-      this.webkitReadDataTransfer(ev, exist)
+      this.webkitReadDataTransfer(ev, destinationFiles)
     } else {
-      this.addFilesWithConflictResolution([...ev.dataTransfer.files], exist).catch(console.error)
+      this.addFilesWithConflictResolution([...ev.dataTransfer.files], destinationFiles).catch(console.error)
     }
   }
 
@@ -606,15 +611,14 @@ export class FilesUploadService {
   }
 
   private getUploadDestination(file: FileUpload, currentRoute: string): string {
-    const relativePath = (file.relativePath || file.webkitRelativePath || file.name).replace(/^\/+/, '').normalize()
-    return encodeUrl(`${currentRoute.replace(/\/$/, '')}/${relativePath}`)
+    return encodeUrl(`${currentRoute.replace(/\/$/, '')}/${getUploadRelativePath(file)}`)
   }
 
   private groupFiles(files: FileUpload[], maxBatchSize: number | null): Map<string, FileUploadGroup> {
     const groups = new Map<string, FileUploadGroup>()
     for (const file of files) {
-      const relativePath = file.relativePath || file.webkitRelativePath
-      const key = (relativePath ? relativePath.split('/')[0] : file.name).normalize()
+      const uploadPath = getUploadRelativePath(file)
+      const key = getUploadTopLevelName(file)
       const group = groups.get(key) ?? { multipartBatches: [], sessionFiles: [], size: 0 }
       if (maxBatchSize !== null && file.size > maxBatchSize) {
         group.sessionFiles.push(file)
@@ -624,7 +628,7 @@ export class FilesUploadService {
           batch = { fileCount: 0, form: new FormData(), size: 0 }
           group.multipartBatches.push(batch)
         }
-        batch.form.append('file', file, (relativePath || file.name).normalize())
+        batch.form.append('file', file, uploadPath)
         batch.fileCount++
         batch.size += file.size
       }
@@ -634,7 +638,7 @@ export class FilesUploadService {
     return groups
   }
 
-  private webkitReadDataTransfer(ev: any, exist: FileModel[]) {
+  private webkitReadDataTransfer(ev: any, destinationFiles: FileModel[]) {
     let queue = ev.dataTransfer.items.length
     const files: FileUpload[] = []
     const readDirectory = (reader: any) => {
@@ -667,7 +671,7 @@ export class FilesUploadService {
     }
     const decrement = () => {
       if (--queue == 0) {
-        this.addFilesWithConflictResolution(files, exist).catch(console.error)
+        this.addFilesWithConflictResolution(files, destinationFiles).catch(console.error)
       }
     }
 

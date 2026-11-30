@@ -1,5 +1,5 @@
 import { UrlSegment } from '@angular/router'
-import { BYTE_UNITS, encodeUrl } from '@sync-in-server/backend/src/common/shared'
+import { BYTE_UNITS, encodeUrl, unicodeCaselessIdentity } from '@sync-in-server/backend/src/common/shared'
 import { themeDark, themeLight } from '../../layout/layout.interfaces'
 import { escapeRegexp } from './regexp'
 
@@ -186,16 +186,36 @@ export function supportUploadDirectory(): boolean {
   return /Chrome|Firefox|Edge|Safari/.test(window.navigator.userAgent)
 }
 
-export function uniqueNameFromCollection(name: string, field: string, collection: any[]) {
-  const nameExtension = name.indexOf('.') > -1 ? name.slice(name.lastIndexOf('.')) : ''
-  const nameWithoutExtension = name.replace(new RegExp(`${nameExtension}$`), '')
-  let finalName = `${nameWithoutExtension}${nameExtension}`
+const FILE_NAME_MAX_BYTES = 255
+const fileNameEncoder = new TextEncoder()
+
+function truncateUtf8(value: string, maxBytes: number): string {
+  let result = ''
+  let bytes = 0
+  for (const character of value) {
+    const characterBytes = fileNameEncoder.encode(character).byteLength
+    if (bytes + characterBytes > maxBytes) break
+    result += character
+    bytes += characterBytes
+  }
+  return result
+}
+
+export function uniqueNameFromCollection(name: string, field: string, collection: any[], isDirectory = false) {
+  const extensionPosition = isDirectory ? -1 : name.lastIndexOf('.')
+  const hasExtension = extensionPosition > 0
+  const nameWithoutExtension = hasExtension ? name.slice(0, extensionPosition) : name
+  const nameExtension = hasExtension ? name.slice(extensionPosition) : ''
+  const existingNames = new Set(collection.map((item) => unicodeCaselessIdentity(String(item[field]))))
+  let finalName = name
   let count = 0
-  for (const item of collection) {
-    if (finalName === item[field]) {
-      count++
-      finalName = `${nameWithoutExtension}-${count}${nameExtension}`
-    }
+  while (existingNames.has(unicodeCaselessIdentity(finalName))) {
+    count++
+    const suffix = `-${count}`
+    const availableBytes = FILE_NAME_MAX_BYTES - fileNameEncoder.encode(suffix).byteLength
+    const extension = truncateUtf8(nameExtension, availableBytes)
+    const baseName = truncateUtf8(nameWithoutExtension, availableBytes - fileNameEncoder.encode(extension).byteLength)
+    finalName = `${baseName}${suffix}${extension}`
   }
   return finalName
 }
