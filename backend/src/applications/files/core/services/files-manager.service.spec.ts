@@ -443,6 +443,24 @@ describe(FilesManager.name, () => {
   })
 
   describe('saveMultipart', () => {
+    it.each(['POST', 'PUT', 'PATCH'])('should reject a %s whose multipart body has no file part', async (method) => {
+      const space = makeSpace()
+      setPathExists({ [path.dirname(space.realPath)]: true, [space.realPath]: true }, false)
+      vi.mocked(filesUtils.isPathIsDir).mockImplementation(async (p: string) => p === path.dirname(space.realPath))
+
+      const req = {
+        method,
+        files: vi.fn().mockImplementation(async function* () {
+          yield* []
+        })
+      }
+
+      await expect(service.saveMultipart(user, space, req as any)).rejects.toEqual(new FileError(HttpStatus.BAD_REQUEST, 'No file in request'))
+
+      expect(req.files).toHaveBeenCalled()
+      expectNoWriteOperations()
+    })
+
     it('should allow POST into an existing multipart root when the resolved destination is new', async () => {
       const space = makeSpace({
         url: 'files/personal/folder',
