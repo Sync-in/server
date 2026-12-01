@@ -154,6 +154,7 @@
   "Space status": "Tilan tila",
   "Storage quota exceeded": "Tallennuskiintiö ylittyi",
   "File size limit exceeded": "Tiedoston kokoraja ylittyi",
+  "No file provided": "Tiedostoa ei toimitettu",
   "The trash is read-only": "Roskakori on kirjoitussuojattu",
   "Cannot copy/move source below itself": "Lähdettä ei voi kopioida tai siirtää omaan alikansioonsa",
   "Cannot copy/move source onto itself": "Lähdettä ei voi kopioida tai siirtää itsensä päälle",

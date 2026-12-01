@@ -154,6 +154,7 @@
   "Space status": "Estado do espaço",
   "Storage quota exceeded": "A cota de armazenamento foi excedida",
   "File size limit exceeded": "Limite de tamanho do ficheiro excedido",
+  "No file provided": "Não foi fornecido nenhum ficheiro",
   "The trash is read-only": "A lixeira é apenas de leitura",
   "Cannot copy/move source below itself": "Não é possível copiar ou mover um elemento para uma das suas subpastas",
   "Cannot copy/move source onto itself": "Não é possível copiar ou mover um elemento para si próprio",

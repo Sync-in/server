@@ -154,6 +154,7 @@
   "Space status": "Status prostora",
   "Storage quota exceeded": "Kvota pohrane je premašena",
   "File size limit exceeded": "Prekoračeno je ograničenje veličine datoteke",
+  "No file provided": "Nije priložena nijedna datoteka",
   "The trash is read-only": "Koš za smeće namijenjen je samo za čitanje",
   "Cannot copy/move source below itself": "Izvor se ne može kopirati ili premjestiti unutar sebe",
   "Cannot copy/move source onto itself": "Izvor se ne može kopirati ili premjestiti na samoga sebe",

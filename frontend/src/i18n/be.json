@@ -154,6 +154,7 @@
   "Space status": "Статус прасторы",
   "Storage quota exceeded": "Перавышана квота сховішча",
   "File size limit exceeded": "Перавышаны ліміт памеру файла",
+  "No file provided": "Файл не перададзены",
   "The trash is read-only": "Кошык даступны толькі для чытання",
   "Cannot copy/move source below itself": "Немагчыма скапіяваць або перамясціць зыходны элемент у яго ўласную падтэчку",
   "Cannot copy/move source onto itself": "Немагчыма скапіяваць або перамясціць зыходны элемент сам у сябе",

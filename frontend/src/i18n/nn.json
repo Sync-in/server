@@ -154,6 +154,7 @@
   "Space status": "Status for området",
   "Storage quota exceeded": "Lagringskvoten er overskriden",
   "File size limit exceeded": "Grensa for filstorleik er overskriden",
+  "No file provided": "Inga fil er lagd ved",
   "The trash is read-only": "Papirkorga er skriveverna",
   "Cannot copy/move source below itself": "Kjelda kan ikkje kopierast eller flyttast til ei eiga undermappe",
   "Cannot copy/move source onto itself": "Kjelda kan ikkje kopierast eller flyttast til seg sjølv",

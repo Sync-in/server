@@ -154,6 +154,7 @@
   "Space status": "Stádas an spáis",
   "Storage quota exceeded": "Sáraíodh an cuóta stórála",
   "File size limit exceeded": "Sáraíodh teorainn mhéid an chomhaid",
+  "No file provided": "Níor cuireadh aon chomhad ar fáil",
   "The trash is read-only": "Tá an bruscar inléite amháin",
   "Cannot copy/move source below itself": "Ní féidir an fhoinse a chóipeáil ná a bhogadh isteach i bhfochomhadlann di féin",
   "Cannot copy/move source onto itself": "Ní féidir an fhoinse a chóipeáil ná a bhogadh chuici féin",

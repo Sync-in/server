@@ -154,6 +154,7 @@
   "Space status": "A tér állapota",
   "Storage quota exceeded": "A tárhelykvóta túllépve",
   "File size limit exceeded": "A fájlméretkorlát túllépve",
+  "No file provided": "Nincs megadva fájl",
   "The trash is read-only": "A kuka csak olvasható",
   "Cannot copy/move source below itself": "A forrás nem másolható vagy helyezhető át a saját almappájába",
   "Cannot copy/move source onto itself": "A forrás nem másolható vagy helyezhető át önmagára",

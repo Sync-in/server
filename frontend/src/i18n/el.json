@@ -154,6 +154,7 @@
   "Space status": "Κατάσταση χώρου",
   "Storage quota exceeded": "Υπέρβαση του ορίου αποθήκευσης",
   "File size limit exceeded": "Υπέρβαση ορίου μεγέθους αρχείου",
+  "No file provided": "Δεν δόθηκε αρχείο",
   "The trash is read-only": "Ο κάδος απορριμμάτων είναι μόνο για ανάγνωση",
   "Cannot copy/move source below itself": "Δεν είναι δυνατή η αντιγραφή/μετακίνηση της πηγής σε υποφάκελό της",
   "Cannot copy/move source onto itself": "Δεν είναι δυνατή η αντιγραφή/μετακίνηση της πηγής στην ίδια θέση",

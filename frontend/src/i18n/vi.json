@@ -154,6 +154,7 @@
   "Space status": "Trạng thái không gian",
   "Storage quota exceeded": "Đã vượt quá hạn mức lưu trữ",
   "File size limit exceeded": "Đã vượt quá giới hạn kích thước tệp",
+  "No file provided": "Không có tệp nào được cung cấp",
   "The trash is read-only": "Thùng rác ở chế độ chỉ đọc",
   "Cannot copy/move source below itself": "Không thể sao chép hoặc di chuyển nguồn vào thư mục con của chính nó",
   "Cannot copy/move source onto itself": "Không thể sao chép hoặc di chuyển nguồn tới chính nó",

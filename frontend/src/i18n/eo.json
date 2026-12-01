@@ -154,6 +154,7 @@
   "Space status": "Stato de spaco",
   "Storage quota exceeded": "Konserveja kvoto superita",
   "File size limit exceeded": "Limo de dosiergrandeco superita",
+  "No file provided": "Neniu dosiero estis provizita",
   "The trash is read-only": "La rubujo estas nurlegebla",
   "Cannot copy/move source below itself": "Ne eblas kopii aŭ movi fonton en ĝian propran subdosierujon",
   "Cannot copy/move source onto itself": "Ne eblas kopii aŭ movi fonton sur ĝin mem",

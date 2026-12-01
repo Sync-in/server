@@ -154,6 +154,7 @@
   "Space status": "Områdets status",
   "Storage quota exceeded": "Lagringskvoten er overskredet",
   "File size limit exceeded": "Grensen for filstørrelse er overskredet",
+  "No file provided": "Ingen fil er oppgitt",
   "The trash is read-only": "Papirkurven er skrivebeskyttet",
   "Cannot copy/move source below itself": "Kilden kan ikke kopieres eller flyttes til en egen undermappe",
   "Cannot copy/move source onto itself": "Kilden kan ikke kopieres eller flyttes til seg selv",

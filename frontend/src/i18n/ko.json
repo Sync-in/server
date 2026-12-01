@@ -154,6 +154,7 @@
   "Space status": "스페이스 상태",
   "Storage quota exceeded": "저장 할당량을 초과했습니다",
   "File size limit exceeded": "파일 크기 제한을 초과했습니다",
+  "No file provided": "파일이 제공되지 않았습니다",
   "The trash is read-only": "휴지통은 읽기 전용입니다",
   "Cannot copy/move source below itself": "항목을 자신의 하위 폴더로 복사하거나 이동할 수 없습니다",
   "Cannot copy/move source onto itself": "항목을 자기 자신으로 복사하거나 이동할 수 없습니다",

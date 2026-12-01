@@ -154,6 +154,7 @@
   "Space status": "Utrymmets status",
   "Storage quota exceeded": "Lagringskvoten har överskridits",
   "File size limit exceeded": "Gränsen för filstorlek har överskridits",
+  "No file provided": "Ingen fil angavs",
   "The trash is read-only": "Papperskorgen är skrivskyddad",
   "Cannot copy/move source below itself": "Källan kan inte kopieras eller flyttas till en egen undermapp",
   "Cannot copy/move source onto itself": "Källan kan inte kopieras eller flyttas till sig själv",

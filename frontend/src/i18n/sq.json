@@ -154,6 +154,7 @@
   "Space status": "Gjendja e hapësirës",
   "Storage quota exceeded": "Kuota e ruajtjes u tejkalua",
   "File size limit exceeded": "U tejkalua kufiri i madhësisë së skedarit",
+  "No file provided": "Nuk është dhënë asnjë skedar",
   "The trash is read-only": "Koshi është vetëm për lexim",
   "Cannot copy/move source below itself": "Burimi nuk mund të kopjohet ose zhvendoset brenda vetes",
   "Cannot copy/move source onto itself": "Burimi nuk mund të kopjohet ose zhvendoset mbi veten",

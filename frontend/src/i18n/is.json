@@ -154,6 +154,7 @@
   "Space status": "Staða svæðis",
   "Storage quota exceeded": "Farið er yfir geymslukvóta",
   "File size limit exceeded": "Farið er yfir hámarksstærð skráar",
+  "No file provided": "Engin skrá var gefin upp",
   "The trash is read-only": "Ruslið er skrifvarið",
   "Cannot copy/move source below itself": "Ekki er hægt að afrita eða færa upprunann í eigin undirmöppu",
   "Cannot copy/move source onto itself": "Ekki er hægt að afrita eða færa upprunann á sjálfan sig",

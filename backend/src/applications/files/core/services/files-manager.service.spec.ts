@@ -455,7 +455,7 @@ describe(FilesManager.name, () => {
         })
       }
 
-      await expect(service.saveMultipart(user, space, req as any)).rejects.toEqual(new FileError(HttpStatus.BAD_REQUEST, 'No file in request'))
+      await expect(service.saveMultipart(user, space, req as any)).rejects.toEqual(new FileError(HttpStatus.BAD_REQUEST, FILE_ERROR.NO_FILE_PROVIDED))
 
       expect(req.files).toHaveBeenCalled()
       expectNoWriteOperations()

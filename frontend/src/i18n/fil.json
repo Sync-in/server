@@ -154,6 +154,7 @@
   "Space status": "Status ng espasyo",
   "Storage quota exceeded": "Lumampas sa quota ng storage",
   "File size limit exceeded": "Lumampas sa limitasyon ng laki ng file",
+  "No file provided": "Walang ibinigay na file",
   "The trash is read-only": "Read-only ang basurahan",
   "Cannot copy/move source below itself": "Hindi maaaring kopyahin o ilipat ang pinagmulan sa sarili nitong subfolder",
   "Cannot copy/move source onto itself": "Hindi maaaring kopyahin o ilipat ang pinagmulan sa sarili nito",

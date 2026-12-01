@@ -154,6 +154,7 @@
   "Space status": "स्पेस स्थिति",
   "Storage quota exceeded": "भंडारण कोटा पार हो गया",
   "File size limit exceeded": "फ़ाइल आकार की सीमा पार हो गई",
+  "No file provided": "कोई फ़ाइल नहीं दी गई",
   "The trash is read-only": "ट्रैश केवल-पढ़ने योग्य है",
   "Cannot copy/move source below itself": "किसी आइटम को उसके अपने उपफ़ोल्डर में कॉपी या स्थानांतरित नहीं किया जा सकता",
   "Cannot copy/move source onto itself": "किसी आइटम को उसी पर कॉपी या स्थानांतरित नहीं किया जा सकता",

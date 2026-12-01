@@ -154,6 +154,7 @@
   "Space status": "სივრცის სტატუსი",
   "Storage quota exceeded": "საცავის კვოტა გადაჭარბებულია",
   "File size limit exceeded": "ფაილის ზომის ლიმიტი გადაჭარბებულია",
+  "No file provided": "ფაილი არ არის მოწოდებული",
   "The trash is read-only": "სანაგვე მხოლოდ წაკითხვადია",
   "Cannot copy/move source below itself": "წყაროს საკუთარ ქვესაქაღალდეში კოპირება ან გადატანა შეუძლებელია",
   "Cannot copy/move source onto itself": "წყაროს საკუთარ თავზე კოპირება ან გადატანა შეუძლებელია",

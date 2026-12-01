@@ -407,10 +407,6 @@ export class FilesManager {
           break
         }
       }
-      // Without a file part nothing was written, so the request must not report success.
-      if (!receivedFilePart) {
-        throw new FileError(HttpStatus.BAD_REQUEST, 'No file in request')
-      }
     } catch (e) {
       if (isMultipartFileTooLargeError(e)) {
         throw maxFileSizeExceededError()
@@ -419,6 +415,11 @@ export class FilesManager {
         throw maxMultipartPartsExceededError()
       }
       throw e
+    }
+
+    // Without a file part nothing was written, so the request must not report success.
+    if (!receivedFilePart) {
+      throw new FileError(HttpStatus.BAD_REQUEST, FILE_ERROR.NO_FILE_PROVIDED)
     }
   }
 

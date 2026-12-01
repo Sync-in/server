@@ -154,6 +154,7 @@
   "Space status": "Stav priestoru",
   "Storage quota exceeded": "Kvóta úložiska bola prekročená",
   "File size limit exceeded": "Limit veľkosti súboru bol prekročený",
+  "No file provided": "Nebol poskytnutý žiadny súbor",
   "The trash is read-only": "Kôš je iba na čítanie",
   "Cannot copy/move source below itself": "Zdroj nemožno kopírovať ani presunúť do jeho vlastnej podriadenej položky",
   "Cannot copy/move source onto itself": "Zdroj nemožno kopírovať ani presunúť na seba samého",
