@@ -269,8 +269,10 @@ export class FilesManager {
       }
     }
 
+    let receivedFilePart = false
     try {
       for await (const part of req.files({ throwFileSizeLimit: false })) {
+        receivedFilePart = true
         // If the request uses the PATCH method, the file name corresponds to the space
         const partFileName = patchMethod ? fileName(space.realPath) : part.filename
         // `part.filename` may contain a path like foo/bar.txt
@@ -413,6 +415,11 @@ export class FilesManager {
         throw maxMultipartPartsExceededError()
       }
       throw e
+    }
+
+    // Without a file part nothing was written, so the request must not report success.
+    if (!receivedFilePart) {
+      throw new FileError(HttpStatus.BAD_REQUEST, FILE_ERROR.NO_FILE_PROVIDED)
     }
   }
 

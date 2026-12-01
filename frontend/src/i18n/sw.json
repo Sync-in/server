@@ -154,6 +154,7 @@
   "Space status": "Hali ya nafasi",
   "Storage quota exceeded": "Kikomo cha hifadhi kimepitwa",
   "File size limit exceeded": "Kikomo cha ukubwa wa faili kimepitwa",
+  "No file provided": "Hakuna faili lililotolewa",
   "The trash is read-only": "Tupio ni la kusoma tu",
   "Cannot copy/move source below itself": "Chanzo hakiwezi kunakiliwa au kuhamishwa chini yake chenyewe",
   "Cannot copy/move source onto itself": "Chanzo hakiwezi kunakiliwa au kuhamishwa juu yake chenyewe",

@@ -154,6 +154,7 @@
   "Space status": "අවකාශ තත්ත්වය",
   "Storage quota exceeded": "ගබඩා සීමාව ඉක්මවා ඇත",
   "File size limit exceeded": "ගොනු ප්‍රමාණ සීමාව ඉක්මවා ඇත",
+  "No file provided": "ගොනුවක් ලබා දී නැත",
   "The trash is read-only": "කුණු කූඩය කියවීමට පමණි",
   "Cannot copy/move source below itself": "මූලාශ්‍රය එහිම උපස්ථානයකට පිටපත් කිරීමට හෝ ගෙන යාමට නොහැක",
   "Cannot copy/move source onto itself": "මූලාශ්‍රය එය මතටම පිටපත් කිරීමට හෝ ගෙන යාමට නොහැක",

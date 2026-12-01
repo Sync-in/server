@@ -154,6 +154,7 @@
   "Space status": "Erdvės būsena",
   "Storage quota exceeded": "Viršyta saugyklos kvota",
   "File size limit exceeded": "Viršytas failo dydžio apribojimas",
+  "No file provided": "Nepateiktas joks failas",
   "The trash is read-only": "Šiukšlinė skirta tik skaityti",
   "Cannot copy/move source below itself": "Šaltinio negalima kopijuoti ar perkelti į jo paties poaplankį",
   "Cannot copy/move source onto itself": "Šaltinio negalima kopijuoti ar perkelti į jį patį",

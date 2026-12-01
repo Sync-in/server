@@ -154,6 +154,7 @@
   "Space status": "État de l'espace",
   "Storage quota exceeded": "Le quota de stockage est dépassé",
   "File size limit exceeded": "Limite de taille du fichier dépassée",
+  "No file provided": "Aucun fichier fourni",
   "The trash is read-only": "La corbeille est en lecture seule",
   "Cannot copy/move source below itself": "Impossible de copier ou déplacer un élément dans l'un de ses sous-dossiers",
   "Cannot copy/move source onto itself": "Impossible de copier ou déplacer un élément sur lui-même",

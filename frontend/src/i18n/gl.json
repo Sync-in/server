@@ -154,6 +154,7 @@
   "Space status": "Estado do espazo",
   "Storage quota exceeded": "Superouse a cota de almacenamento",
   "File size limit exceeded": "Superouse o límite de tamaño do ficheiro",
+  "No file provided": "Non se proporcionou ningún ficheiro",
   "The trash is read-only": "A papeleira é só de lectura",
   "Cannot copy/move source below itself": "Non se pode copiar nin mover a orixe dentro dun subdirectorio propio",
   "Cannot copy/move source onto itself": "Non se pode copiar nin mover a orixe sobre si mesma",

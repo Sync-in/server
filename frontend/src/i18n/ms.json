@@ -154,6 +154,7 @@
   "Space status": "Status ruang",
   "Storage quota exceeded": "Kuota storan telah dilebihi",
   "File size limit exceeded": "Had saiz fail telah dilebihi",
+  "No file provided": "Tiada fail disertakan",
   "The trash is read-only": "Tong sampah hanya boleh dibaca",
   "Cannot copy/move source below itself": "Tidak boleh menyalin atau mengalihkan sumber ke dalam subfoldernya sendiri",
   "Cannot copy/move source onto itself": "Tidak boleh menyalin atau mengalihkan sumber ke lokasi yang sama",

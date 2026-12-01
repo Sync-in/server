@@ -154,6 +154,7 @@
   "Space status": "இடத்தின் நிலை",
   "Storage quota exceeded": "சேமிப்பக ஒதுக்கீடு மீறப்பட்டது",
   "File size limit exceeded": "கோப்பு அளவு வரம்பு மீறப்பட்டது",
+  "No file provided": "எந்தக் கோப்பும் வழங்கப்படவில்லை",
   "The trash is read-only": "குப்பைத்தொட்டி படிக்க மட்டும் உள்ளது",
   "Cannot copy/move source below itself": "மூலத்தை அதன் கீழேயே நகலெடுக்கவோ நகர்த்தவோ முடியாது",
   "Cannot copy/move source onto itself": "மூலத்தை அதன் மீதே நகலெடுக்கவோ நகர்த்தவோ முடியாது",

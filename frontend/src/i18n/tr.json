@@ -154,6 +154,7 @@
   "Space status": "Alan durumu",
   "Storage quota exceeded": "Depolama kotası aşıldı",
   "File size limit exceeded": "Dosya boyutu sınırı aşıldı",
+  "No file provided": "Dosya gönderilmedi",
   "The trash is read-only": "Çöp kutusu salt okunurdur",
   "Cannot copy/move source below itself": "Bir öğe kendi alt klasörüne kopyalanamaz veya taşınamaz",
   "Cannot copy/move source onto itself": "Bir öğe kendi üzerine kopyalanamaz veya taşınamaz",

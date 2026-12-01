@@ -154,6 +154,7 @@
   "Space status": "Status des Bereichs",
   "Storage quota exceeded": "Speicherkontingent überschritten",
   "File size limit exceeded": "Dateigrößenlimit überschritten",
+  "No file provided": "Keine Datei angegeben",
   "The trash is read-only": "Der Papierkorb ist schreibgeschützt",
   "Cannot copy/move source below itself": "Ein Element kann nicht in einen eigenen Unterordner kopiert oder verschoben werden",
   "Cannot copy/move source onto itself": "Ein Element kann nicht auf sich selbst kopiert oder verschoben werden",

@@ -154,6 +154,7 @@
   "Space status": "空间状态",
   "Storage quota exceeded": "存储配额已超出",
   "File size limit exceeded": "已超出文件大小限制",
+  "No file provided": "未提供文件",
   "The trash is read-only": "回收站是只读的",
   "Cannot copy/move source below itself": "无法将项目复制或移动到其自身的子文件夹中",
   "Cannot copy/move source onto itself": "无法将项目复制或移动到其自身",

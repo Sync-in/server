@@ -154,6 +154,7 @@
   "Space status": "Estat de l'espai",
   "Storage quota exceeded": "S'ha superat la quota d'emmagatzematge",
   "File size limit exceeded": "S'ha superat el límit de mida del fitxer",
+  "No file provided": "No s'ha proporcionat cap fitxer",
   "The trash is read-only": "La paperera és de només lectura",
   "Cannot copy/move source below itself": "No es pot copiar ni moure un element a una de les subcarpetes",
   "Cannot copy/move source onto itself": "No es pot copiar ni moure un element sobre ell mateix",

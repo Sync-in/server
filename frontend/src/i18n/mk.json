@@ -154,6 +154,7 @@
   "Space status": "Статус на просторот",
   "Storage quota exceeded": "Квотата за складирање е надмината",
   "File size limit exceeded": "Ограничувањето на големината на датотеката е надминато",
+  "No file provided": "Не е доставена датотека",
   "The trash is read-only": "Корпата е само за читање",
   "Cannot copy/move source below itself": "Изворот не може да се копира или премести во сопствена потпапка",
   "Cannot copy/move source onto itself": "Изворот не може да се копира или премести врз самиот себе",

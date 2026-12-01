@@ -154,6 +154,7 @@
   "Space status": "ສະຖານະພື້ນທີ່",
   "Storage quota exceeded": "ເກີນໂຄຕາການເກັບຂໍ້ມູນ",
   "File size limit exceeded": "ເກີນຂີດຈຳກັດຂະໜາດໄຟລ໌",
+  "No file provided": "ບໍ່ມີໄຟລ໌ແນບມາ",
   "The trash is read-only": "ຖັງຂີ້ເຫຍື້ອເປັນແບບອ່ານຢ່າງດຽວ",
   "Cannot copy/move source below itself": "ບໍ່ສາມາດສຳເນົາ/ຍ້າຍແຫຼ່ງຂໍ້ມູນໄປໃຕ້ຕົວມັນເອງ",
   "Cannot copy/move source onto itself": "ບໍ່ສາມາດສຳເນົາ/ຍ້າຍແຫຼ່ງຂໍ້ມູນທັບຕົວມັນເອງ",

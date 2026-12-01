@@ -154,6 +154,7 @@
   "Space status": "Telpas statuss",
   "Storage quota exceeded": "Krātuves kvota ir pārsniegta",
   "File size limit exceeded": "Pārsniegts faila lieluma ierobežojums",
+  "No file provided": "Nav norādīts neviens fails",
   "The trash is read-only": "Atkritne ir tikai lasāma",
   "Cannot copy/move source below itself": "Avotu nevar kopēt vai pārvietot tā apakšdirektorijā",
   "Cannot copy/move source onto itself": "Avotu nevar kopēt vai pārvietot uz sevi",

@@ -154,6 +154,7 @@
   "Space status": "Stato dello spazio",
   "Storage quota exceeded": "Quota di archiviazione superata",
   "File size limit exceeded": "Limite di dimensione del file superato",
+  "No file provided": "Nessun file fornito",
   "The trash is read-only": "Il cestino è di sola lettura",
   "Cannot copy/move source below itself": "Non è possibile copiare o spostare un elemento in una sua sottocartella",
   "Cannot copy/move source onto itself": "Non è possibile copiare o spostare un elemento su se stesso",

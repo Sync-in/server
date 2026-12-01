@@ -154,6 +154,7 @@
   "Space status": "Starea spațiului",
   "Storage quota exceeded": "Cota de stocare a fost depășită",
   "File size limit exceeded": "Limita de dimensiune a fișierului a fost depășită",
+  "No file provided": "Nu a fost furnizat niciun fișier",
   "The trash is read-only": "Coșul de gunoi este disponibil doar pentru citire",
   "Cannot copy/move source below itself": "Sursa nu poate fi copiată sau mutată într-un folder subordonat propriu",
   "Cannot copy/move source onto itself": "Sursa nu poate fi copiată sau mutată peste ea însăși",

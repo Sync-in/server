@@ -154,6 +154,7 @@
   "Space status": "Opslag-status",
   "Storage quota exceeded": "Opslagquotum overschreden",
   "File size limit exceeded": "Limiet voor bestandsgrootte overschreden",
+  "No file provided": "Geen bestand opgegeven",
   "The trash is read-only": "De prullenbak is alleen-lezen",
   "Cannot copy/move source below itself": "Een item kan niet naar een eigen submap worden gekopieerd of verplaatst",
   "Cannot copy/move source onto itself": "Een item kan niet naar zichzelf worden gekopieerd of verplaatst",

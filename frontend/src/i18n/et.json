@@ -154,6 +154,7 @@
   "Space status": "Ruumi olek",
   "Storage quota exceeded": "Salvestuskvoot on ületatud",
   "File size limit exceeded": "Faili suuruse piirang on ületatud",
+  "No file provided": "Faili pole esitatud",
   "The trash is read-only": "Prügikast on kirjutuskaitstud",
   "Cannot copy/move source below itself": "Lähteüksust ei saa kopeerida ega teisaldada enda alla",
   "Cannot copy/move source onto itself": "Lähteüksust ei saa kopeerida ega teisaldada iseendale",

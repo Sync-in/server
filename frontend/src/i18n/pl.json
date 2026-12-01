@@ -154,6 +154,7 @@
   "Space status": "Status przestrzeni",
   "Storage quota exceeded": "Przekroczono limit przestrzeni",
   "File size limit exceeded": "Przekroczono limit rozmiaru pliku",
+  "No file provided": "Nie podano pliku",
   "The trash is read-only": "Kosz jest tylko do odczytu",
   "Cannot copy/move source below itself": "Nie można skopiować ani przenieść elementu do jego własnego podfolderu",
   "Cannot copy/move source onto itself": "Nie można skopiować ani przenieść elementu na niego samego",

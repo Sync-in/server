@@ -154,6 +154,7 @@
   "Space status": "Орон зайн төлөв",
   "Storage quota exceeded": "Хадгалах багтаамжийн хязгаар хэтэрсэн",
   "File size limit exceeded": "Файлын хэмжээний хязгаар хэтэрсэн",
+  "No file provided": "Файл хавсаргаагүй байна",
   "The trash is read-only": "Хогийн сав зөвхөн унших горимтой",
   "Cannot copy/move source below itself": "Эх үүсвэрийг өөрийнх нь дотор хуулж эсвэл зөөж болохгүй",
   "Cannot copy/move source onto itself": "Эх үүсвэрийг өөр дээр нь хуулж эсвэл зөөж болохгүй",

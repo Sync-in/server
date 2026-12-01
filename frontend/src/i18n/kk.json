@@ -154,6 +154,7 @@
   "Space status": "Кеңістік күйі",
   "Storage quota exceeded": "Сақтау квотасынан асты",
   "File size limit exceeded": "Файл өлшемі шектен асты",
+  "No file provided": "Файл берілмеді",
   "The trash is read-only": "Себет тек оқуға арналған",
   "Cannot copy/move source below itself": "Бастапқы нысанды өз ішкі қалтасына көшіру немесе жылжыту мүмкін емес",
   "Cannot copy/move source onto itself": "Бастапқы нысанды өзіне көшіру немесе жылжыту мүмкін емес",

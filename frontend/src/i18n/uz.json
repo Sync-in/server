@@ -154,6 +154,7 @@
   "Space status": "Makon holati",
   "Storage quota exceeded": "Saqlash kvotasi oshib ketdi",
   "File size limit exceeded": "Fayl hajmi cheklovi oshib ketdi",
+  "No file provided": "Fayl taqdim etilmagan",
   "The trash is read-only": "Savat faqat oʻqish uchun",
   "Cannot copy/move source below itself": "Manbani oʻzining ichki jildiga nusxalab yoki koʻchirib boʻlmaydi",
   "Cannot copy/move source onto itself": "Manbani oʻz ustiga nusxalab yoki koʻchirib boʻlmaydi",
