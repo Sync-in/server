@@ -25,6 +25,7 @@ import {
   truncateExistingFile,
   tryReflink,
   uniqueDatedFilePath,
+  uniqueFilePathFromDir,
   writeFromStream,
   writeFromStreamAndChecksum,
   writeUploadFromStream,
@@ -240,6 +241,33 @@ describe(moveFiles.name, () => {
 
     await expect(readFile(source, 'utf8')).resolves.toBe('new')
     await expect(readFile(destination, 'utf8')).resolves.toBe('existing')
+  })
+})
+
+describe(uniqueFilePathFromDir.name, () => {
+  let tmpDir: string
+
+  beforeEach(async () => {
+    tmpDir = await mkdtemp(path.join(os.tmpdir(), 'unique-file-path-'))
+  })
+
+  afterEach(async () => {
+    await rm(tmpDir, { recursive: true, force: true })
+  })
+
+  it('continues numbering a file past occupied names when requested', async () => {
+    const source = path.join(tmpDir, 'report-2.txt')
+    await Promise.all([writeFile(source, ''), writeFile(path.join(tmpDir, 'report-3.txt'), '')])
+
+    await expect(uniqueFilePathFromDir(source)).resolves.toBe(path.join(tmpDir, 'report-2-1.txt'))
+    await expect(uniqueFilePathFromDir(source, { incrementExistingSuffix: true })).resolves.toBe(path.join(tmpDir, 'report-4.txt'))
+  })
+
+  it('continues numbering a directory whose name contains a dot', async () => {
+    const source = path.join(tmpDir, 'docs.v1-2')
+    await fs.mkdir(source)
+
+    await expect(uniqueFilePathFromDir(source, { isDirectory: true, incrementExistingSuffix: true })).resolves.toBe(path.join(tmpDir, 'docs.v1-3'))
   })
 })
 

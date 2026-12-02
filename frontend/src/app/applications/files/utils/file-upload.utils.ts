@@ -26,7 +26,10 @@ export function renameConflictingUploads(files: FileUpload[], destinationNames: 
     const source = pathSegments.length > 1 ? topLevelName : file
     let renamedTopLevelName = renamedTopLevelNames.get(source)
     if (!renamedTopLevelName) {
-      renamedTopLevelName = uniqueNameFromCollection(topLevelName, 'name', reservedFiles, pathSegments.length > 1)
+      renamedTopLevelName = uniqueNameFromCollection(topLevelName, 'name', reservedFiles, {
+        isDirectory: pathSegments.length > 1,
+        incrementExistingSuffix: true
+      })
       renamedTopLevelNames.set(source, renamedTopLevelName)
       reservedFiles.push({ name: renamedTopLevelName })
     }

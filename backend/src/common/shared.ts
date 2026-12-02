@@ -33,6 +33,17 @@ export function isValidFileName(fileName: string) {
   }
 }
 
+export const FILE_NAME_MAX_BYTES = 255
+
+export function getFileNameNumbering(stem: string, incrementExistingSuffix: boolean) {
+  const suffix = incrementExistingSuffix ? regExpNumberSuffix.exec(stem)?.[0] : undefined
+  // Leave space for the suffix to grow by a digit.
+  if (suffix && suffix.length < FILE_NAME_MAX_BYTES && !suffix.startsWith('-0')) {
+    return { stem: stem.slice(0, -suffix.length), count: BigInt(suffix.slice(1)) }
+  }
+  return { stem, count: 0n }
+}
+
 export function currentTimeStamp(date?: Date | null, ms = false): number {
   return Math.floor((date ? date : new Date()).getTime() / (ms ? 1 : 1000))
 }

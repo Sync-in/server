@@ -1,5 +1,5 @@
 import { UrlSegment } from '@angular/router'
-import { BYTE_UNITS, encodeUrl, unicodeCaselessIdentity } from '@sync-in-server/backend/src/common/shared'
+import { BYTE_UNITS, encodeUrl, FILE_NAME_MAX_BYTES, getFileNameNumbering, unicodeCaselessIdentity } from '@sync-in-server/backend/src/common/shared'
 import { themeDark, themeLight } from '../../layout/layout.interfaces'
 import { escapeRegexp } from './regexp'
 
@@ -186,7 +186,6 @@ export function supportUploadDirectory(): boolean {
   return /Chrome|Firefox|Edge|Safari/.test(window.navigator.userAgent)
 }
 
-const FILE_NAME_MAX_BYTES = 255
 const fileNameEncoder = new TextEncoder()
 
 function truncateUtf8(value: string, maxBytes: number): string {
@@ -201,21 +200,25 @@ function truncateUtf8(value: string, maxBytes: number): string {
   return result
 }
 
-export function uniqueNameFromCollection(name: string, field: string, collection: any[], isDirectory = false) {
+export function uniqueNameFromCollection(
+  name: string,
+  field: string,
+  collection: any[],
+  { isDirectory = false, incrementExistingSuffix = false } = {}
+) {
   const extensionPosition = isDirectory ? -1 : name.lastIndexOf('.')
-  const hasExtension = extensionPosition > 0
-  const nameWithoutExtension = hasExtension ? name.slice(0, extensionPosition) : name
-  const nameExtension = hasExtension ? name.slice(extensionPosition) : ''
+  const extension = extensionPosition > 0 ? name.slice(extensionPosition) : ''
+  const numbering = getFileNameNumbering(extension ? name.slice(0, extensionPosition) : name, incrementExistingSuffix)
   const existingNames = new Set(collection.map((item) => unicodeCaselessIdentity(String(item[field]))))
+  let count = numbering.count
   let finalName = name
-  let count = 0
   while (existingNames.has(unicodeCaselessIdentity(finalName))) {
     count++
     const suffix = `-${count}`
-    const availableBytes = FILE_NAME_MAX_BYTES - fileNameEncoder.encode(suffix).byteLength
-    const extension = truncateUtf8(nameExtension, availableBytes)
-    const baseName = truncateUtf8(nameWithoutExtension, availableBytes - fileNameEncoder.encode(extension).byteLength)
-    finalName = `${baseName}${suffix}${extension}`
+    const availableBytes = FILE_NAME_MAX_BYTES - suffix.length
+    const truncatedExtension = truncateUtf8(extension, availableBytes)
+    const truncatedStem = truncateUtf8(numbering.stem, availableBytes - fileNameEncoder.encode(truncatedExtension).byteLength)
+    finalName = `${truncatedStem}${suffix}${truncatedExtension}`
   }
   return finalName
 }
