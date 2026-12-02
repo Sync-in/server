@@ -11,6 +11,7 @@ import { indexingUpdateCacheKeysFromSpace } from '../../search/utils/indexing.js
 import { configuration } from '../../../../configuration/config.environment.js'
 import type { Mock } from 'vitest'
 import { FilesRecents } from '../../recents/services/files-recents.service.js'
+import { FilesVersions } from '../../versions/services/files-versions.service.js'
 
 describe(FilesEventManager.name, () => {
   let service: FilesEventManager
@@ -50,7 +51,8 @@ describe(FilesEventManager.name, () => {
         {
           provide: FilesRecents,
           useValue: { deleteRecents: deleteRecentsMock, updateRecentFromEditor: updateRecentFromEditorMock }
-        }
+        },
+        { provide: FilesVersions, useValue: { markWrites: vi.fn().mockResolvedValue(undefined) } }
       ]
     }).compile()
 

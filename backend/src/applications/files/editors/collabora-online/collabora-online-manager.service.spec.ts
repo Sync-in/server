@@ -22,6 +22,7 @@ import { FileError } from '../../core/models/file-error.js'
 import { LockConflict } from '../../locks/models/file-lock-error.js'
 import { FilesLockManager } from '../../locks/services/files-lock-manager.service.js'
 import * as filesUtils from '../../core/utils/files.js'
+import { FilesVersions } from '../../versions/services/files-versions.service.js'
 import { CollaboraOnlineManager } from './collabora-online-manager.service.js'
 import { COLLABORA_APP_LOCK, COLLABORA_HEADERS, COLLABORA_LOCK_ACTION } from './collabora-online.constants.js'
 import type { FastifyCollaboraOnlineSpaceRequest } from './collabora-online.interface.js'
@@ -45,6 +46,7 @@ describe(CollaboraOnlineManager.name, () => {
     applications: [],
     exp: currentTimeStamp() + 3600
   } as unknown as UserModel
+  const versionTarget = { type: 'user' as const, id: mockUser.id, login: mockUser.login, relativePath: 'document.docx' }
 
   const mockSpace = {
     realPath: '/path/to/document.docx',
@@ -83,6 +85,15 @@ describe(CollaboraOnlineManager.name, () => {
             removeLockByToken: vi.fn(),
             getLocksByPath: vi.fn(),
             refreshLockByToken: vi.fn()
+          }
+        },
+        {
+          provide: FilesVersions,
+          useValue: {
+            writeInPlace: vi.fn<FilesVersions['writeInPlace']>(async (_user, _space, write) => {
+              await write()
+              return versionTarget
+            })
           }
         }
       ]
@@ -406,7 +417,8 @@ describe(CollaboraOnlineManager.name, () => {
         space: mockSpace,
         action: ACTION.UPDATE,
         rPath: mockSpace.realPath,
-        source: 'editor'
+        source: 'editor',
+        versionTarget
       })
     })
 

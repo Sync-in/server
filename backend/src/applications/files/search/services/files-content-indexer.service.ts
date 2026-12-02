@@ -18,7 +18,7 @@ import { FilesContentStore } from '../models/files-content-store.js'
 import { FileContent, FileContentMetadata } from '../schemas/file-content.interface.js'
 import { docTextify } from '../utils/doc-textify/doc-textify.js'
 import { OCRManager } from '../utils/doc-textify/utils/ocr.js'
-import { getExtensionWithoutDot, getMimeType, isInternalTemporaryEntry } from '../../core/utils/files.js'
+import { getExtensionWithoutDot, getMimeType, isInternalStorageEntry } from '../../core/utils/files.js'
 import { FilesContentParser } from './files-content-parser.service.js'
 import { genIndexingKey, genRunId } from '../utils/indexing.js'
 import { FILE_REPOSITORY } from '../../core/constants/operations.js'
@@ -241,7 +241,7 @@ export class FilesContentIndexer {
     }
 
     for (const p of paths) {
-      if (isInternalTemporaryEntry(path.basename(p.realPath))) continue
+      if (isInternalStorageEntry(path.basename(p.realPath))) continue
       context.regexBasePath = new RegExp(`^/?${escapePath(p.realPath)}/?`)
       context.pathPrefix = p.pathPrefix || ''
       if (!p.isDir) {
@@ -325,7 +325,7 @@ export class FilesContentIndexer {
   private async *parseFileMetadata(dir: string, context: FileContentIndexContext): AsyncGenerator<FileContentMetadata> {
     try {
       for (const entry of await fs.readdir(dir, { withFileTypes: true })) {
-        if (isInternalTemporaryEntry(entry.name)) continue
+        if (isInternalStorageEntry(entry.name)) continue
         const realPath = path.join(entry.parentPath, entry.name)
         if (entry.isDirectory()) {
           yield* this.parseFileMetadata(realPath, context)

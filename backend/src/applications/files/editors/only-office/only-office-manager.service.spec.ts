@@ -23,6 +23,7 @@ import { FilesLockManager } from '../../locks/services/files-lock-manager.servic
 import { maxFileSizeExceededError } from '../../core/utils/errors.js'
 import * as filesUtils from '../../core/utils/files.js'
 import { FilesMethods } from '../../operations/services/files-methods.service.js'
+import { FilesVersions } from '../../versions/services/files-versions.service.js'
 import { OnlyOfficeManager } from './only-office-manager.service.js'
 import { ONLY_OFFICE_APP_LOCK } from './only-office.constants.js'
 import { API_ONLY_OFFICE_DOCUMENT } from './only-office.routes.js'
@@ -39,6 +40,7 @@ describe(OnlyOfficeManager.name, () => {
   let jwtService: Mocked<JwtService>
   let filesLockManager: Mocked<FilesLockManager>
   let filesMethods: Mocked<FilesMethods>
+  let filesVersions: FilesVersions
   let onlyOfficeEnabled: boolean
   let onlyOfficeExternalServer: string | null
 
@@ -51,6 +53,7 @@ describe(OnlyOfficeManager.name, () => {
     role: 'user',
     applications: []
   } as unknown as UserModel
+  const versionTarget = { type: 'user' as const, id: mockUser.id, login: mockUser.login, relativePath: 'document.docx' }
 
   const mockSpaceEnv = {
     realPath: '/real/path/document.docx',
@@ -119,7 +122,16 @@ describe(OnlyOfficeManager.name, () => {
             isPathLocked: vi.fn()
           }
         },
-        { provide: FilesMethods, useValue: { headOrGet: vi.fn() } }
+        { provide: FilesMethods, useValue: { headOrGet: vi.fn() } },
+        {
+          provide: FilesVersions,
+          useValue: {
+            writeInPlace: vi.fn<FilesVersions['writeInPlace']>(async (_user, _space, write) => {
+              await write()
+              return versionTarget
+            })
+          }
+        }
       ]
     }).compile()
 
@@ -130,6 +142,7 @@ describe(OnlyOfficeManager.name, () => {
     jwtService = module.get(JwtService)
     filesLockManager = module.get(FilesLockManager)
     filesMethods = module.get(FilesMethods)
+    filesVersions = module.get(FilesVersions)
   })
 
   afterEach(() => {
@@ -140,7 +153,15 @@ describe(OnlyOfficeManager.name, () => {
 
   it('builds the conversion endpoint without a double slash', () => {
     configuration.applications.files.editors.onlyoffice.externalServer = 'https://office.example.test/subpath/'
-    const configuredService = new OnlyOfficeManager(httpService, {} as ContextManager, cache, jwtService, filesLockManager, filesMethods)
+    const configuredService = new OnlyOfficeManager(
+      httpService,
+      {} as ContextManager,
+      cache,
+      jwtService,
+      filesLockManager,
+      filesMethods,
+      filesVersions
+    )
 
     expect((configuredService as any).convertUrl).toBe('https://office.example.test/subpath/ConvertService.ashx')
   })
@@ -390,7 +411,8 @@ describe(OnlyOfficeManager.name, () => {
         space: mockSpaceEnv,
         action: ACTION.UPDATE,
         rPath: mockSpaceEnv.realPath,
-        source: 'editor'
+        source: 'editor',
+        versionTarget
       })
       expect(httpService.axiosRef).toHaveBeenCalledWith(expect.objectContaining({ url, maxRedirects: 0 }))
       expect(filesUtils.writeUploadFromStream).toHaveBeenCalledWith(
@@ -398,6 +420,7 @@ describe(OnlyOfficeManager.name, () => {
         expect.anything(),
         expect.objectContaining({ limiter: expect.objectContaining({ consume: expect.any(Function) }) })
       )
+      expect(filesUtils.copyFileContent).toHaveBeenCalledWith(expect.stringContaining('sync-in-onlyoffice-'), mockSpaceEnv.realPath)
     }
 
     it('should allow internal container document downloads when external server is not configured', async () => {

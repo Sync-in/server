@@ -135,17 +135,25 @@ describe(FilesTasksTransfer.name, () => {
     await writeFile(srcPath, 'new content')
     await writeFile(dstPath, 'existing content')
     const destinationInode = (await fs.stat(dstPath)).ino
+    const temporaryPath = filesUtils.temporaryFilePath(stagingDir, userId, dstPath, FILE_OPERATION.COPY, taskId)
+    const overwriteFile = vi.fn(async (write: () => Promise<void>) => {
+      await expect(readFile(temporaryPath, 'utf8')).resolves.toBe('new content')
+      await expect(readFile(dstPath, 'utf8')).resolves.toBe('existing content')
+      await write()
+    })
 
     await service.copy({ id: userId } as any, srcSpace, dstSpace, {
       deleteDestination,
       destinationMode: 'update',
       isDirectory: false,
       overwrite: true,
+      overwriteFile,
       recursive: false,
       signal: new AbortController().signal
     })
 
     expect(deleteDestination).not.toHaveBeenCalled()
+    expect(overwriteFile).toHaveBeenCalledExactlyOnceWith(expect.any(Function), temporaryPath)
     await expect(readFile(dstPath, 'utf8')).resolves.toBe('new content')
     await expect(fs.stat(dstPath)).resolves.toMatchObject({ ino: destinationInode })
   })

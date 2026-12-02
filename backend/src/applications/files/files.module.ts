@@ -26,10 +26,22 @@ import { FilesTrashRetention } from './trash/services/files-trash-retention.serv
 import { FilesFavoritesManager } from './favorites/services/files-favorites-manager.service.js'
 import { FilesFavoritesQueries } from './favorites/services/files-favorites-queries.service.js'
 import { FilesUploadSessionManager } from './operations/services/files-upload-session-manager.service.js'
+import { FilesVersionsController } from './versions/files-versions.controller.js'
+import { FilesVersionRestore } from './versions/services/files-version-restore.service.js'
+import { FilesVersionStore } from './versions/services/files-version-store.service.js'
+import { FilesVersionsScheduler } from './versions/services/files-versions-scheduler.service.js'
+import { FilesVersions } from './versions/services/files-versions.service.js'
 
 @Module({
   imports: [FileEditorsModule.register()],
-  controllers: [FilesOperationsController, FilesTasksController, FilesFavoritesController, FilesRecentsController, FilesSearchController],
+  controllers: [
+    FilesOperationsController,
+    FilesTasksController,
+    FilesFavoritesController,
+    FilesRecentsController,
+    FilesSearchController,
+    FilesVersionsController
+  ],
   providers: [
     FilesMethods,
     FilesUploadSessionManager,
@@ -50,8 +62,12 @@ import { FilesUploadSessionManager } from './operations/services/files-upload-se
     FilesQuotaManager,
     FilesTrashRetention,
     FilesFavoritesQueries,
-    FilesFavoritesManager
+    FilesFavoritesManager,
+    FilesVersions,
+    FilesVersionsScheduler,
+    FilesVersionStore,
+    FilesVersionRestore
   ],
-  exports: [FilesManager, FilesQueries, FilesLockManager, FilesQuotaManager, FilesMethods, FilesRecents, FilesUploadSessionManager]
+  exports: [FilesManager, FilesQueries, FilesLockManager, FilesQuotaManager, FilesMethods, FilesRecents, FilesUploadSessionManager, FilesVersions]
 })
 export class FilesModule {}

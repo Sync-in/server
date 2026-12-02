@@ -7,7 +7,7 @@ import { FilesLockManager } from '../../files/locks/services/files-lock-manager.
 import { FilesQueries } from '../../files/core/services/files-queries.service.js'
 import { FilesRecents } from '../../files/recents/services/files-recents.service.js'
 import { FileError } from '../../files/core/models/file-error.js'
-import { dirName, fileName, filePathIdentity, getProps, isInternalTemporaryEntry } from '../../files/core/utils/files.js'
+import { dirName, fileName, filePathIdentity, getProps, isInternalStorageEntry } from '../../files/core/utils/files.js'
 import { SharesQueries } from '../../shares/services/shares-queries.service.js'
 import { UserModel } from '../../users/models/user.model.js'
 import type { SpaceBrowserRootFile } from '../interfaces/space-browser-root-file.interface.js'
@@ -51,7 +51,7 @@ export class SpacesBrowser {
     this.updateDBFiles(user, space, dbFiles, fsFiles, details)
     const showHiddenFiles = user.preferences.showHiddenFiles || includeHidden
     const visibleFSFiles = showHiddenFiles ? fsFiles : fsFiles.filter((file) => !file.name.startsWith('.'))
-    const visibleRootFiles = rootFiles.filter((file) => !isInternalTemporaryEntry(file.name) && (showHiddenFiles || !file.name.startsWith('.')))
+    const visibleRootFiles = rootFiles.filter((file) => !isInternalStorageEntry(file.name) && (showHiddenFiles || !file.name.startsWith('.')))
     if (space.inSharesList) {
       // the share space includes shares as root files
       spaceFiles.files = [...visibleRootFiles, ...visibleFSFiles]
@@ -110,8 +110,8 @@ export class SpacesBrowser {
     try {
       for (const element of await fs.readdir(space.realPath, { withFileTypes: true })) {
         const isDir = element.isDirectory()
-        if (isInternalTemporaryEntry(element.name)) {
-          this.logger.verbose({ tag: this.parsePath.name, msg: `ignore internal temporary entry : ${element.name}` })
+        if (isInternalStorageEntry(element.name)) {
+          this.logger.verbose({ tag: this.parsePath.name, msg: `ignore internal storage entry : ${element.name}` })
           continue
         }
         if (!isDir && !element.isFile()) {
@@ -183,7 +183,7 @@ export class SpacesBrowser {
 
   private updateDBFiles(user: UserModel, space: SpaceEnv, dbFiles: FileProps[], fsFiles: FileProps[], details: SpaceBrowseDetails) {
     for (const dbFile of dbFiles) {
-      if (isInternalTemporaryEntry(dbFile.name)) continue
+      if (isInternalStorageEntry(dbFile.name)) continue
       const fsFile = fsFiles.find((f: FileProps) => dbFile.name === f.name)
       if (fsFile) {
         /* important: inherits from the file id in database */

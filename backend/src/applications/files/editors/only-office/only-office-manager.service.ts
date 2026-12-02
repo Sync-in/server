@@ -56,6 +56,7 @@ import { FileEvent } from '../../core/events/file-events.js'
 import { ACTION } from '../../../../common/constants.js'
 import { createUploadStreamLimiter, parseContentLength } from '../../core/utils/upload-file.js'
 import { FilesMethods } from '../../operations/services/files-methods.service.js'
+import { FilesVersions } from '../../versions/services/files-versions.service.js'
 
 @Injectable()
 export class OnlyOfficeManager {
@@ -79,7 +80,8 @@ export class OnlyOfficeManager {
     private readonly cache: Cache,
     private readonly jwt: JwtService,
     private readonly filesLockManager: FilesLockManager,
-    private readonly filesMethods: FilesMethods
+    private readonly filesMethods: FilesMethods,
+    private readonly filesVersions: FilesVersions
   ) {}
 
   async getSettings(user: UserModel, space: SpaceEnv, req: FastifySpaceRequest): Promise<OnlyOfficeReqDto> {
@@ -435,9 +437,21 @@ export class OnlyOfficeManager {
       }
       // copy contents to avoid inode changes (`file.id` in some cases)
       try {
-        await copyFileContent(tmpFilePath, space.realPath)
+        const versionTarget = await this.filesVersions.writeInPlace(
+          user,
+          space,
+          () => copyFileContent(tmpFilePath, space.realPath),
+          contentLength ? { size: contentLength } : { path: tmpFilePath }
+        )
         // emit file event
-        FileEvent.emit('event', { user: user, space: space, action: ACTION.UPDATE, rPath: space.realPath, source: 'editor' })
+        FileEvent.emit('event', {
+          user,
+          space,
+          action: ACTION.UPDATE,
+          rPath: space.realPath,
+          source: 'editor',
+          ...(versionTarget && { versionTarget })
+        })
       } catch (e) {
         throw new Error(`unable to save document : ${toErrorMessage(e)}`, { cause: e })
       }

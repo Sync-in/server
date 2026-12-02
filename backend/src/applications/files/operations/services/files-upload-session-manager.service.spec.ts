@@ -17,6 +17,7 @@ import { FileEvent } from '../../core/events/file-events.js'
 import type { FilesManager } from '../../core/services/files-manager.service.js'
 import { LockConflict } from '../../locks/models/file-lock-error.js'
 import type { FilesLockManager } from '../../locks/services/files-lock-manager.service.js'
+import type { FilesVersions } from '../../versions/services/files-versions.service.js'
 import {
   FILE_UPLOAD_SESSION,
   FILE_UPLOAD_SESSION_CHECKSUM_MODE,
@@ -44,7 +45,16 @@ describe(FilesUploadSessionManager.name, () => {
   const filesManager = {
     prepareUploadOverwriteDestination: vi.fn()
   }
-  const manager = new FilesUploadSessionManager(filesLockManager as unknown as FilesLockManager, filesManager as unknown as FilesManager)
+  const filesVersions = {
+    prepareWrite: vi.fn(),
+    recordWrite: vi.fn(),
+    recordFailedWrite: vi.fn()
+  }
+  const manager = new FilesUploadSessionManager(
+    filesLockManager as unknown as FilesLockManager,
+    filesManager as unknown as FilesManager,
+    filesVersions as unknown as FilesVersions
+  )
 
   let storageRoot: string
   let space: SpaceEnv

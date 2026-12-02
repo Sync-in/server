@@ -3,7 +3,7 @@ import fs, { access, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/prom
 import os from 'node:os'
 import path from 'node:path'
 import { Readable } from 'node:stream'
-import { DestinationChangedError, FileError } from '../models/file-error.js'
+import { DestinationChangedError, FileError, SourceCleanupError } from '../models/file-error.js'
 import { storageQuotaExceededError } from './errors.js'
 import {
   copyFileContentToExisting,
@@ -12,10 +12,11 @@ import {
   createSizeLimiter,
   getMimeType,
   isCrossDevice,
-  isInternalTemporaryEntry,
-  isInternalTemporaryPath,
+  isInternalStorageEntry,
+  isInternalStoragePath,
   isPathInside,
   moveFiles,
+  moveFilesWithCleanup,
   sanitizeName,
   serverTemporaryEntryPrefix,
   serverTemporaryEntryUserId,
@@ -181,23 +182,26 @@ describe(isPathInside.name, () => {
   })
 })
 
-describe(isInternalTemporaryPath.name, () => {
+describe(isInternalStoragePath.name, () => {
   it('checks path segments relative to the exposed repository root', () => {
     const basePath = path.join(path.sep, 'data', 'users', '.sync-in.user')
 
-    expect(isInternalTemporaryPath(basePath, path.join(basePath, 'documents', '.sync-in-tmp', 'server-user-42-upload-task-file'))).toBe(true)
-    expect(isInternalTemporaryPath(basePath, path.join(basePath, 'documents', '.SYNC-IN-TMP', 'server-user-42-upload-task-file'))).toBe(true)
-    expect(isInternalTemporaryPath(basePath, path.join(basePath, 'documents', '.sync-in.uploading'))).toBe(false)
-    expect(isInternalTemporaryPath(basePath, path.join(basePath, 'documents'))).toBe(false)
+    expect(isInternalStoragePath(basePath, path.join(basePath, 'documents', '.sync-in-tmp', 'server-user-42-upload-task-file'))).toBe(true)
+    expect(isInternalStoragePath(basePath, path.join(basePath, 'documents', '.SYNC-IN-TMP', 'server-user-42-upload-task-file'))).toBe(true)
+    expect(isInternalStoragePath(basePath, path.join(basePath, 'documents', '.SYNC-IN-VERSIONS', 'revision.json'))).toBe(true)
+    expect(isInternalStoragePath(basePath, path.join(basePath, 'documents', '.sync-in.uploading'))).toBe(false)
+    expect(isInternalStoragePath(basePath, path.join(basePath, 'documents'))).toBe(false)
   })
 })
 
-describe(isInternalTemporaryEntry.name, () => {
+describe(isInternalStorageEntry.name, () => {
   it('reserves every casing of the storage namespace only', () => {
-    expect(isInternalTemporaryEntry('.sync-in-tmp')).toBe(true)
-    expect(isInternalTemporaryEntry('.SYNC-IN-TMP')).toBe(true)
-    expect(isInternalTemporaryEntry('.sync-in.uploading')).toBe(false)
-    expect(isInternalTemporaryEntry('.sync-in-tmp-user')).toBe(false)
+    expect(isInternalStorageEntry('.sync-in-tmp')).toBe(true)
+    expect(isInternalStorageEntry('.SYNC-IN-TMP')).toBe(true)
+    expect(isInternalStorageEntry('.SYNC-IN-VERSIONS')).toBe(true)
+    expect(isInternalStorageEntry('versions')).toBe(false)
+    expect(isInternalStorageEntry('.sync-in.uploading')).toBe(false)
+    expect(isInternalStorageEntry('.sync-in-tmp-user')).toBe(false)
   })
 })
 
@@ -265,6 +269,28 @@ describe(moveFiles.name, () => {
 
     await expect(readFile(source, 'utf8')).resolves.toBe('new')
     await expect(readFile(destination, 'utf8')).resolves.toBe('existing')
+  })
+
+  it('reports a cleanup failure only after publishing a cross-volume destination', async () => {
+    const source = path.join(tmpDir, 'source.txt')
+    const destination = path.join(tmpDir, 'destination.txt')
+    await writeFile(source, 'complete')
+    const parentStats = await fs.stat(tmpDir)
+    parentStats.dev += 1
+    const statParent = vi.spyOn(fs, 'stat').mockResolvedValueOnce(parentStats)
+    const cause = new Error('Unable to remove the source')
+    const remove = vi.spyOn(fs, 'rm').mockRejectedValueOnce(cause)
+    try {
+      const result = await moveFilesWithCleanup(source, destination)
+
+      expect(result).toBeInstanceOf(SourceCleanupError)
+      expect(result).toMatchObject({ srcPath: source, dstPath: destination, cause })
+      await expect(readFile(destination, 'utf8')).resolves.toBe('complete')
+      await expect(readFile(source, 'utf8')).resolves.toBe('complete')
+    } finally {
+      statParent.mockRestore()
+      remove.mockRestore()
+    }
   })
 })
 

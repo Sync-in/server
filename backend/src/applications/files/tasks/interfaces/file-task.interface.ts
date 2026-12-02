@@ -22,6 +22,7 @@ export interface FileTaskTransferOptions {
 
 export interface FileTaskCopyTaskOptions extends FileTaskTransferOptions {
   destinationMode?: CopyMoveDestinationMode
+  overwriteFile?: FileTaskCopyTransferOptions['overwriteFile']
   preserveTimestamps?: boolean
   recursive?: boolean
 }
@@ -31,6 +32,7 @@ export interface FileTaskCopyTransferOptions {
   destinationMode: CopyMoveDestinationMode
   isDirectory: boolean
   overwrite: boolean
+  overwriteFile?: (write: () => Promise<void>, incomingPath: string) => Promise<void>
   recursive: boolean
   signal: AbortSignal
 }

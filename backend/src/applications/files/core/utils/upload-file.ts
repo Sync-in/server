@@ -21,7 +21,7 @@ export class UploadStreamLimiter {
     private readonly quotaRemaining?: number
   ) {}
 
-  createFileLimiter(initialFileSize = 0): UploadFileStreamLimiter {
+  createFileLimiter(initialFileSize = 0, rangeLength?: number): UploadFileStreamLimiter {
     if (!Number.isSafeInteger(initialFileSize) || initialFileSize < 0) {
       throw new FileError(HttpStatus.BAD_REQUEST, 'Invalid upload size')
     }
@@ -47,6 +47,9 @@ export class UploadStreamLimiter {
       }
 
       if (consume) {
+        if (rangeLength !== undefined && fileSize - initialFileSize + bytes > rangeLength) {
+          throw new FileError(HttpStatus.BAD_REQUEST, 'Content-range : body size exceeds the range')
+        }
         fileSize += bytes
         this.quotaConsumed += bytes
       }
@@ -62,7 +65,12 @@ export class UploadStreamLimiter {
         // Convert the declared final size into the number of bytes still expected on this stream.
         assertCanConsume(bytes - fileSize, false)
       },
-      consume: (bytes) => assertCanConsume(bytes, true)
+      consume: (bytes) => assertCanConsume(bytes, true),
+      assertComplete: () => {
+        if (rangeLength !== undefined && fileSize - initialFileSize !== rangeLength) {
+          throw new FileError(HttpStatus.BAD_REQUEST, 'Content-range : body size does not match the range')
+        }
+      }
     }
   }
 }

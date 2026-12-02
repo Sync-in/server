@@ -7,7 +7,7 @@ import { pipeline } from 'node:stream/promises'
 import { toErrorMessage } from '../../../../common/errors.js'
 import { DEFAULT_HIGH_WATER_MARK } from '../constants/files.js'
 import { storageQuotaExceededError } from './errors.js'
-import { createProgressTransform, fileName, isInternalTemporaryEntry, isPathInside } from './files.js'
+import { createProgressTransform, fileName, isInternalStorageEntry, isPathInside } from './files.js'
 
 export interface ZipFileEntry {
   name: string
@@ -51,7 +51,7 @@ async function addPath(archive: ZipWriter<unknown>, root: ZipRoot, realPath: str
     const directory = await opendir(realPath)
     for await (const entry of directory) {
       signal?.throwIfAborted()
-      if (isInternalTemporaryEntry(entry.name)) continue
+      if (isInternalStorageEntry(entry.name)) continue
       const entryPath = path.join(realPath, entry.name)
       await addPath(archive, root, entryPath, await lstat(entryPath), signal)
     }
@@ -82,7 +82,7 @@ export async function createZip(
     throw new Error('Cannot create a ZIP archive without entries')
   }
 
-  const archiveEntries = entries.filter(({ path: entryPath }) => !isInternalTemporaryEntry(path.basename(path.resolve(entryPath))))
+  const archiveEntries = entries.filter(({ path: entryPath }) => !isInternalStorageEntry(path.basename(path.resolve(entryPath))))
   if (archiveEntries.length === 0) {
     throw new Error('Cannot create a ZIP archive without entries')
   }

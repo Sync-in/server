@@ -12,7 +12,7 @@ import { FileError } from '../../files/core/models/file-error.js'
 import {
   dirListFileNames,
   getProps,
-  isInternalTemporaryEntry,
+  isInternalStorageEntry,
   isPathExists,
   isPathInside,
   moveFiles,
@@ -221,7 +221,7 @@ export class SpacesManager {
         for await (const entry of await fs.opendir(rPath, { bufferSize: DEFAULT_DIRECTORY_BUFFER_SIZE })) {
           if (
             (entry.isDirectory() || entry.isFile()) &&
-            !isInternalTemporaryEntry(entry.name) &&
+            !isInternalStorageEntry(entry.name) &&
             (user.preferences.showHiddenFiles || entry.name[0] !== '.')
           ) {
             space.nb++

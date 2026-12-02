@@ -49,6 +49,7 @@ import { API_COLLABORA_ONLINE_FILES } from './collabora-online.routes.js'
 import { FileEvent } from '../../core/events/file-events.js'
 import { ACTION } from '../../../../common/constants.js'
 import { createUploadStreamLimiter, parseContentLength } from '../../core/utils/upload-file.js'
+import { FilesVersions } from '../../versions/services/files-versions.service.js'
 
 @Injectable()
 export class CollaboraOnlineManager {
@@ -60,7 +61,8 @@ export class CollaboraOnlineManager {
   constructor(
     private readonly contextManager: ContextManager,
     private readonly jwt: JwtService,
-    private readonly filesLockManager: FilesLockManager
+    private readonly filesLockManager: FilesLockManager,
+    private readonly filesVersions: FilesVersions
   ) {}
 
   async getSettings(user: UserModel, space: SpaceEnv): Promise<CollaboraOnlineReqDto> {
@@ -157,9 +159,21 @@ export class CollaboraOnlineManager {
       }
       // copy contents to avoid inode changes (dbFileHash in some cases)
       try {
-        await copyFileContent(tmpFilePath, req.space.realPath)
+        const versionTarget = await this.filesVersions.writeInPlace(
+          req.user,
+          req.space,
+          () => copyFileContent(tmpFilePath, req.space.realPath),
+          contentLength ? { size: contentLength } : { path: tmpFilePath }
+        )
         // emit file event
-        FileEvent.emit('event', { user: req.user, space: req.space, action: ACTION.UPDATE, rPath: req.space.realPath, source: 'editor' })
+        FileEvent.emit('event', {
+          user: req.user,
+          space: req.space,
+          action: ACTION.UPDATE,
+          rPath: req.space.realPath,
+          source: 'editor',
+          ...(versionTarget && { versionTarget })
+        })
         const fStats = await fs.stat(req.space.realPath)
         return { LastModifiedTime: fStats.mtime.toISOString() } satisfies CollaboraSaveDocumentDto
       } catch (e) {

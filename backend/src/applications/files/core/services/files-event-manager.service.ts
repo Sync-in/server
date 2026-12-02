@@ -11,6 +11,7 @@ import { CACHE_INDEXING_EVENT_TTL, INDEXABLE_EXTENSIONS } from '../../search/con
 import { indexingUpdateCacheKeysFromSpace } from '../../search/utils/indexing.js'
 import { configuration } from '../../../../configuration/config.environment.js'
 import { FilesRecents } from '../../recents/services/files-recents.service.js'
+import { FilesVersions } from '../../versions/services/files-versions.service.js'
 
 @Injectable()
 export class FilesEventManager implements OnModuleDestroy {
@@ -18,7 +19,7 @@ export class FilesEventManager implements OnModuleDestroy {
       - reconcile recents after deletions and editor saves
       - store cached events for storage usage updates
       - store indexing events for full-text index updates
-      - todo: handle versioning
+      - mark published histories for version-count retention
   */
   private readonly MAX_BUFFER_SIZE = 1_000
   private readonly MAX_BUFFER_DELAY_MS = 30_000
@@ -32,7 +33,8 @@ export class FilesEventManager implements OnModuleDestroy {
 
   constructor(
     private readonly cache: Cache,
-    private readonly filesRecents: FilesRecents
+    private readonly filesRecents: FilesRecents,
+    private readonly filesVersions: FilesVersions
   ) {
     FileEvent.on('event', this.onFileEvent)
   }
@@ -121,7 +123,7 @@ export class FilesEventManager implements OnModuleDestroy {
         this.logger.warn({ tag: this.processEvents.name, msg: `Could not process event: ${JSON.stringify(event)} - ${toErrorMessage(e)}` })
       }
     }
-    await Promise.all([this.storeEventsInCache(), this.processRecentEvents(fEvents)])
+    await Promise.all([this.storeEventsInCache(), this.processRecentEvents(fEvents), this.filesVersions.markWrites(fEvents)])
   }
 
   private async processRecentEvents(events: FileEventType[]): Promise<void> {

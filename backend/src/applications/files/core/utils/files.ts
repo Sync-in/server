@@ -18,11 +18,12 @@ import {
   regExpPreventPathTraversal,
   unicodeCaselessIdentity
 } from '../../../../common/shared.js'
+import { FILES_VERSIONS_DIRECTORY } from '../../versions/constants/versions.js'
 import { DEFAULT_CHECKSUM_ALGORITHM, DEFAULT_HIGH_WATER_MARK, EXTRA_MIMES_TYPE, TEMPORARY_FILE_PREFIX, TEMPORARY_PATH } from '../constants/files.js'
 import type { FileDBProps } from '../interfaces/file-db-props.interface.js'
 import type { FileProps } from '../interfaces/file-props.interface.js'
 import type { WriteFromStreamOptions, WriteUploadStreamOptions } from '../interfaces/write-stream.interface.js'
-import { DestinationChangedError, FileError } from '../models/file-error.js'
+import { DestinationChangedError, FileError, SourceCleanupError } from '../models/file-error.js'
 import { maxFileSizeExceededError } from './errors.js'
 
 export function sanitizePath(fPath: string): string {
@@ -48,10 +49,15 @@ export function isInternalTemporaryEntry(name: string): boolean {
   return filePathIdentity(name) === filePathIdentity(TEMPORARY_PATH.STORAGE)
 }
 
-export function isInternalTemporaryPath(basePath: string, candidatePath: string): boolean {
+export function isInternalStorageEntry(name: string): boolean {
+  const identity = filePathIdentity(name)
+  return identity === filePathIdentity(TEMPORARY_PATH.STORAGE) || identity === filePathIdentity(FILES_VERSIONS_DIRECTORY)
+}
+
+export function isInternalStoragePath(basePath: string, candidatePath: string): boolean {
   const relativePath = path.relative(path.resolve(basePath), path.resolve(candidatePath))
   if (!relativePath || path.isAbsolute(relativePath) || relativePath.startsWith(`..${path.sep}`) || relativePath === '..') return false
-  return relativePath.split(path.sep).some(isInternalTemporaryEntry)
+  return relativePath.split(path.sep).some(isInternalStorageEntry)
 }
 
 export function serverTemporaryEntryPrefix(userId: number): string {
@@ -104,7 +110,7 @@ export function isPathExists(rPath: string): Promise<boolean> {
   )
 }
 
-async function existingParentPath(rPath: string): Promise<string> {
+export async function existingParentPath(rPath: string): Promise<string> {
   let parentPath = path.dirname(rPath)
   while (!(await isPathExists(parentPath))) {
     const nextParentPath = path.dirname(parentPath)
@@ -373,7 +379,7 @@ export async function copyFiles(srcPath: string, dstPath: string, overwrite = fa
     }
   } else {
     const resolvedSrcPath = path.resolve(srcPath)
-    const filter = (entryPath: string): boolean => path.resolve(entryPath) === resolvedSrcPath || !isInternalTemporaryEntry(path.basename(entryPath))
+    const filter = (entryPath: string): boolean => path.resolve(entryPath) === resolvedSrcPath || !isInternalStorageEntry(path.basename(entryPath))
 
     await checkCopyParentPaths(srcPath, dstPath)
     try {
@@ -402,6 +408,21 @@ export function moveFiles(srcPath: string, dstPath: string, overwrite = false): 
     If src is a file, dest must be a file and when src is a directory, dest must be a directory
    */
   return fse.move(srcPath, dstPath, { overwrite })
+}
+
+export async function moveFilesWithCleanup(srcPath: string, dstPath: string, overwrite = false): Promise<SourceCleanupError | undefined> {
+  // Keep the normal rename and collision handling. Split the fallback when the caller has cleared a cross-volume destination.
+  if (!(await isCrossDevice(srcPath, dstPath)) || (await isPathExists(dstPath))) {
+    await moveFiles(srcPath, dstPath, overwrite)
+    return undefined
+  }
+  await fse.copy(srcPath, dstPath, { overwrite, errorOnExist: true, preserveTimestamps: true })
+  try {
+    await removeFiles(srcPath)
+  } catch (cause) {
+    return new SourceCleanupError(srcPath, dstPath, { cause })
+  }
+  return undefined
 }
 
 export async function checksumFile(filePath: string, alg: string): Promise<string> {

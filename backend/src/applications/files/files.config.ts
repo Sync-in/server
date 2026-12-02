@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { parseTextToBytes } from '../../common/shared.js'
 import { hydrateConfigDefaults, integerNumberSchema, nonEmptyStringSchema } from '../../configuration/config.schema.js'
 import { SAMPLE_DOCUMENT_GROUPS } from './core/constants/samples.js'
+import { FilesVersionsConfigSchema } from './versions/files-versions.config.js'
 import { CollaboraOnlineConfigSchema } from './editors/collabora-online/collabora-online.config.js'
 import { DrawioConfigSchema } from './editors/drawio/drawio.config.js'
 import { OnlyOfficeConfigSchema } from './editors/only-office/only-office.config.js'
@@ -102,6 +103,7 @@ export const FilesConfigSchema = z.looseObject({
   links: FilesLinksConfigSchema.prefault({}),
   contentIndexing: FilesContentIndexingConfigSchema.prefault({}),
   trashRetention: FilesTrashRetentionConfigSchema.prefault({}),
+  versions: FilesVersionsConfigSchema.prefault({}),
   sampleDocuments: sampleDocumentsSchema.default(() => [...SAMPLE_DOCUMENT_GROUPS]),
   editors: FilesEditorsConfigSchema.prefault({})
 })

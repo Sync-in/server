@@ -60,6 +60,7 @@ import type { FileLock } from '../../locks/interfaces/file-lock.interface.js'
 import { LockConflict } from '../../locks/models/file-lock-error.js'
 import { FilesLockManager } from '../../locks/services/files-lock-manager.service.js'
 import { FilesManager } from '../../core/services/files-manager.service.js'
+import { FilesVersions } from '../../versions/services/files-versions.service.js'
 
 @Injectable()
 export class FilesUploadSessionManager {
@@ -67,7 +68,8 @@ export class FilesUploadSessionManager {
 
   constructor(
     private readonly filesLockManager: FilesLockManager,
-    private readonly filesManager: FilesManager
+    private readonly filesManager: FilesManager,
+    private readonly filesVersions: FilesVersions
   ) {}
 
   async writeUploadSessionChunk(
@@ -500,9 +502,11 @@ export class FilesUploadSessionManager {
       if (context.manifest.mtime !== undefined) await fs.utimes(context.payload, context.manifest.mtime, context.manifest.mtime)
       const action = destinationStats && !destinationStats.isDirectory() ? ACTION.UPDATE : ACTION.ADD
 
+      let versionWrite = await this.filesVersions.prepareWrite(user, space, space.realPath, context.payload)
       try {
         await moveFiles(context.payload, space.realPath, context.manifest.method === HTTP_METHOD.PUT)
       } catch (error) {
+        if (versionWrite) await this.filesVersions.recordFailedWrite(versionWrite)
         if (this.isMoveDestinationExistsError(error, space.realPath)) {
           throw new HttpException('Resource already exists', HttpStatus.METHOD_NOT_ALLOWED)
         }
@@ -515,9 +519,12 @@ export class FilesUploadSessionManager {
         if (!stats.isFile() || stats.size !== context.manifest.expectedSize) {
           throw new HttpException('Published upload is invalid', HttpStatus.INTERNAL_SERVER_ERROR)
         }
-        FileEvent.emit('event', { user, space, action, rPath: space.realPath })
+        const versionTarget = await this.filesVersions.recordWrite(versionWrite, user)
+        versionWrite = undefined
+        FileEvent.emit('event', { user, space, action, rPath: space.realPath, ...(versionTarget && { versionTarget }) })
         return stats.ino
       } finally {
+        if (versionWrite) await this.filesVersions.recordFailedWrite(versionWrite)
         await removeFiles(context.directory).catch((error: unknown) =>
           this.logger.warn({ tag: this.publish.name, msg: `Unable to remove completed upload session: ${String(error)}` })
         )

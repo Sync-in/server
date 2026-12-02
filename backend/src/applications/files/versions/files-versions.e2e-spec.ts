@@ -1,0 +1,656 @@
+import { createMock } from '@golevelup/ts-vitest'
+import { HttpStatus, StandardSchemaValidationPipe } from '@nestjs/common'
+import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fastify'
+import { Test } from '@nestjs/testing'
+import crypto from 'node:crypto'
+import fs from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+import { configuration } from '../../../configuration/config.environment.js'
+import { Cache } from '../../../infrastructure/cache/cache.service.js'
+import type { SharesQueries } from '../../shares/services/shares-queries.service.js'
+import { SPACE_ALIAS, SPACE_OPERATION, SPACE_PERSONAL, SPACE_REPOSITORY } from '../../spaces/constants/spaces.js'
+import type { FastifySpaceRequest } from '../../spaces/interfaces/space-request.interface.js'
+import { SpaceEnv } from '../../spaces/models/space-env.model.js'
+import { SpacesManager } from '../../spaces/services/spaces-manager.service.js'
+import type { SpacesQueries } from '../../spaces/services/spaces-queries.service.js'
+import { USER_PERMISSION, USER_PERMS_SEP, USER_ROLE } from '../../users/constants/user.js'
+import { UserModel } from '../../users/models/user.model.js'
+import { XML_CONTENT_TYPE } from '../../webdav/constants/webdav.js'
+import { API_FILES_OPERATION_UPLOAD_SESSION } from '../core/constants/routes.js'
+import { FilesEventManager } from '../core/services/files-event-manager.service.js'
+import { FilesManager } from '../core/services/files-manager.service.js'
+import { FilesLockManager } from '../locks/services/files-lock-manager.service.js'
+import { FilesOperationsController } from '../operations/files-operations.controller.js'
+import { FilesMethods } from '../operations/services/files-methods.service.js'
+import { FilesUploadSessionManager } from '../operations/services/files-upload-session-manager.service.js'
+import type { FilesRecents } from '../recents/services/files-recents.service.js'
+import { FilesTasksManager } from '../tasks/services/files-tasks-manager.service.js'
+import { API_FILES_VERSIONS, API_FILES_VERSIONS_DOWNLOAD, API_FILES_VERSIONS_RESTORE } from './constants/routes.js'
+import {
+  FILE_VERSION_CACHE_PREFIX,
+  FILES_EXTERNAL_VERSIONS_HISTORY_DIRECTORY,
+  FILES_VERSIONS_DIRECTORY,
+  FILES_VERSIONS_NATIVE_DIRECTORY
+} from './constants/versions.js'
+import { FilesVersionsController } from './files-versions.controller.js'
+import type { FileVersionListItem } from './interfaces/file-version-access.interface.js'
+import type { FileVersionMarker, FileVersionNode } from './interfaces/file-version.interface.js'
+import { FilesVersionRestore } from './services/files-version-restore.service.js'
+import { FilesVersionStore } from './services/files-version-store.service.js'
+import { FilesVersionsScheduler } from './services/files-versions-scheduler.service.js'
+import { FilesVersions } from './services/files-versions.service.js'
+
+describe('File versioning (e2e)', () => {
+  const originalMaxUploadSize = configuration.applications.files.transfers.maxUploadSize
+  const { usersPath } = configuration.applications.files
+  const { enabled, minFreeSpace } = configuration.applications.files.versions
+  const user = new UserModel({
+    id: 1,
+    login: 'restorer',
+    email: 'restorer@example.test',
+    firstName: 'Test',
+    lastName: 'Restorer',
+    role: USER_ROLE.USER,
+    permissions: [USER_PERMISSION.SHARES, USER_PERMISSION.PERSONAL_SPACE].join(USER_PERMS_SEP)
+  })
+  const destinations = new Map<string, SpaceEnv>()
+  const cache = { set: vi.fn().mockResolvedValue(true), keys: vi.fn(), get: vi.fn(), compareAndSwap: vi.fn() }
+  const locks = {
+    create: vi.fn().mockResolvedValue([true, { key: 'file-lock' }]),
+    removeLock: vi.fn().mockResolvedValue(true)
+  }
+
+  let app: NestFastifyApplication
+  let storageRoot: string
+  let requestUser = user
+
+  beforeAll(async () => {
+    configuration.applications.files.transfers.maxUploadSize = 100
+    storageRoot = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'sync-in-file-versions-e2e-')))
+    configuration.applications.files.usersPath = path.join(storageRoot, 'users')
+    configuration.applications.files.versions.enabled = true
+    configuration.applications.files.versions.minFreeSpace = 0
+
+    const module = await Test.createTestingModule({
+      controllers: [FilesOperationsController, FilesVersionsController],
+      providers: [
+        FilesUploadSessionManager,
+        { provide: FilesMethods, useValue: {} },
+        { provide: FilesManager, useValue: { prepareUploadOverwriteDestination: vi.fn().mockResolvedValue(undefined) } },
+        { provide: FilesTasksManager, useValue: {} },
+        FilesVersionStore,
+        FilesVersions,
+        FilesVersionRestore,
+        { provide: Cache, useValue: cache },
+        { provide: FilesLockManager, useValue: locks },
+        {
+          provide: SpacesManager,
+          useValue: { spaceEnv: async (_user: UserModel, segments: string[]) => destinations.get(segments.join('/')) ?? null }
+        }
+      ]
+    }).compile()
+    module.useLogger(['fatal'])
+
+    const adapter = new FastifyAdapter()
+    app = module.createNestApplication<NestFastifyApplication>(adapter)
+    adapter.getInstance().addContentTypeParser('*', (_request, _payload, done) => done(null))
+    adapter.getInstance().addHook('onRequest', (request, _reply, done) => {
+      ;(request as FastifySpaceRequest).user = requestUser
+      done()
+    })
+    app.useGlobalPipes(new StandardSchemaValidationPipe())
+    await app.init()
+    await adapter.getInstance().ready()
+  })
+
+  afterAll(async () => {
+    try {
+      await app?.close()
+    } finally {
+      configuration.applications.files.transfers.maxUploadSize = originalMaxUploadSize
+      configuration.applications.files.usersPath = usersPath
+      configuration.applications.files.versions.enabled = enabled
+      configuration.applications.files.versions.minFreeSpace = minFreeSpace
+      if (storageRoot) await fs.rm(storageRoot, { force: true, recursive: true })
+    }
+  })
+
+  beforeEach(() => {
+    destinations.clear()
+    cache.set.mockClear()
+    cache.compareAndSwap.mockClear()
+    locks.create.mockClear()
+    locks.removeLock.mockClear()
+  })
+
+  async function upload(destination: SpaceEnv, method: 'POST' | 'PUT', payload: string | Buffer, length = Buffer.byteLength(payload)) {
+    const url = `${API_FILES_OPERATION_UPLOAD_SESSION}/${crypto.randomUUID()}/${destination.url}`
+    const response = await app.inject({
+      method,
+      url,
+      headers: {
+        'content-length': String(Buffer.byteLength(payload)),
+        'content-type': 'application/octet-stream',
+        'upload-length': String(length),
+        'upload-offset': '0'
+      },
+      payload
+    })
+    expect(response.statusCode, response.body).toBe(HttpStatus.CREATED)
+    return { url, state: response.headers['upload-state'] }
+  }
+
+  it('keeps one file history when replacing a file through an external share and its child', async () => {
+    const externalPath = path.join(storageRoot, 'versioned')
+    const fileName = 'versioned.bin'
+    const relativePath = path.join('documents', fileName)
+    const filePath = path.join(externalPath, relativePath)
+    const rootShare = new SpaceEnv({
+      id: 21,
+      alias: 'external',
+      permissions: 'a:m',
+      root: { id: 21, alias: 'external', name: 'External share', permissions: 'a:m', externalPath }
+    })
+    const childShare = new SpaceEnv({
+      id: 22,
+      alias: 'child',
+      permissions: 'm',
+      root: {
+        id: 23,
+        alias: 'child',
+        name: 'Child share',
+        permissions: 'm',
+        externalPath,
+        externalParentShareId: rootShare.id,
+        file: { id: 23, path: 'documents', inTrash: false }
+      }
+    })
+    rootShare.setup(user, SPACE_REPOSITORY.SHARES, 'documents', [fileName], ['shares', rootShare.alias, 'documents', fileName])
+    childShare.setup(user, SPACE_REPOSITORY.SHARES, fileName, [], ['shares', childShare.alias, fileName])
+    destinations.set(rootShare.url, rootShare)
+    destinations.set(childShare.url, childShare)
+
+    const versionsPath = path.join(externalPath, FILES_VERSIONS_DIRECTORY)
+    const shareStore = path.join(versionsPath, FILES_EXTERNAL_VERSIONS_HISTORY_DIRECTORY)
+    await fs.mkdir(path.dirname(filePath), { recursive: true })
+    await fs.writeFile(filePath, 'before overwrite')
+    await fs.mkdir(shareStore, { recursive: true })
+    await fs.writeFile(path.join(shareStore, 'settings.json'), JSON.stringify({ enabled: true }))
+
+    for (const [destination, payload] of [
+      [rootShare, Buffer.from('through root share')],
+      [childShare, Buffer.from('through child share')]
+    ] as const) {
+      expect((await upload(destination, 'PUT', payload)).state).toBe('complete')
+      await expect(fs.readFile(filePath)).resolves.toEqual(payload)
+    }
+
+    expect(await fs.readdir(versionsPath)).toEqual([FILES_EXTERNAL_VERSIONS_HISTORY_DIRECTORY])
+    const historyPath = path.join(shareStore, 'active', relativePath)
+    const { lineageId } = JSON.parse(await fs.readFile(path.join(historyPath, 'node.json'), 'utf8'))
+    const revisionsPath = path.join(historyPath, 'revisions')
+    const revisions = await fs.readdir(revisionsPath)
+    expect(revisions).toHaveLength(2)
+    const archived = await Promise.all(
+      revisions.map(async (id) => {
+        const revisionPath = path.join(revisionsPath, id)
+        const metadata = JSON.parse(await fs.readFile(path.join(revisionPath, 'revision.json'), 'utf8'))
+        expect(metadata.lineageId).toBe(lineageId)
+        return fs.readFile(path.join(revisionPath, 'content'), 'utf8')
+      })
+    )
+    expect(archived.sort()).toEqual(['before overwrite', 'through root share'])
+  })
+
+  describe('Personal upload sessions', () => {
+    let destination: SpaceEnv
+    let storeRoot: string
+
+    beforeEach(async () => {
+      const fileName = `document-${crypto.randomUUID()}.txt`
+      destination = new SpaceEnv(SPACE_PERSONAL, null, false)
+      destination.setup(user, SPACE_REPOSITORY.FILES, null, [fileName], ['files', SPACE_ALIAS.PERSONAL, fileName])
+      destinations.set(destination.url, destination)
+      storeRoot = path.join(UserModel.getHomePath(user.login), FILES_VERSIONS_NATIVE_DIRECTORY)
+      await fs.mkdir(path.dirname(destination.realPath), { recursive: true })
+      await fs.mkdir(storeRoot, { recursive: true })
+      await fs.writeFile(path.join(storeRoot, 'settings.json'), JSON.stringify({ enabled: true }))
+    })
+
+    async function listRevisions() {
+      const response = await app.inject({ method: 'GET', url: `${API_FILES_VERSIONS}/${destination.url}` })
+      expect(response.statusCode, response.body).toBe(HttpStatus.OK)
+      return response.json<FileVersionListItem[]>()
+    }
+
+    it('keeps the live file on cancellation and completes an overwrite when capture is denied', async () => {
+      expect((await upload(destination, 'POST', 'original')).state).toBe('complete')
+      expect(await listRevisions()).toEqual([])
+
+      const partial = await upload(destination, 'PUT', 'part', 12)
+      expect(partial.state).toBe('uploading')
+      const cancelled = await app.inject({ method: 'DELETE', url: partial.url })
+      expect(cancelled.statusCode, cancelled.body).toBe(HttpStatus.NO_CONTENT)
+      expect((await app.inject({ method: 'HEAD', url: partial.url })).statusCode).toBe(HttpStatus.NOT_FOUND)
+      await expect(fs.readFile(destination.realPath, 'utf8')).resolves.toBe('original')
+      expect(await listRevisions()).toEqual([])
+
+      const copyFile = fs.copyFile
+      const copy = vi.spyOn(fs, 'copyFile').mockImplementation((source, target, flags) => {
+        if (source === destination.realPath) return Promise.reject(Object.assign(new Error('Capture denied'), { code: 'EACCES' }))
+        return copyFile(source, target, flags)
+      })
+      try {
+        expect((await upload(destination, 'PUT', 'replacement')).state).toBe('complete')
+        expect(copy).toHaveBeenCalledWith(destination.realPath, expect.any(String), fs.constants.COPYFILE_FICLONE_FORCE)
+      } finally {
+        copy.mockRestore()
+      }
+      await expect(fs.readFile(destination.realPath, 'utf8')).resolves.toBe('replacement')
+      expect(await listRevisions()).toEqual([])
+      await expect(fs.readdir(path.join(storeRoot, 'pending'))).resolves.toEqual([])
+    })
+
+    it('starts a new history when an upload recreates a previously versioned path', async () => {
+      await upload(destination, 'POST', 'first contents')
+      await upload(destination, 'PUT', 'second contents')
+      const revisions = await listRevisions()
+      expect(revisions).toHaveLength(1)
+      expect(revisions[0]).toMatchObject({ author: { login: user.login }, size: Buffer.byteLength('first contents') })
+      const url = `${API_FILES_VERSIONS_DOWNLOAD}/${revisions[0].revisionId}/${destination.url}`
+      const archived = await app.inject({ method: 'GET', url })
+      expect(archived.statusCode, archived.body).toBe(HttpStatus.OK)
+      expect(archived.body).toBe('first contents')
+
+      await fs.unlink(destination.realPath)
+      await upload(destination, 'POST', 'new file')
+      expect(await listRevisions()).toEqual([])
+      expect((await app.inject({ method: 'GET', url })).statusCode).toBe(HttpStatus.NOT_FOUND)
+      await expect(fs.readFile(destination.realPath, 'utf8')).resolves.toBe('new file')
+    })
+  })
+
+  describe('Version access', () => {
+    const FILE_NAME = 'document.txt'
+    const CURRENT_CONTENT = 'current contents'
+    const AUTHOR = { fullName: 'Original Author', email: 'author@example.test', login: 'author' }
+    const WRITTEN_AT = '2025-01-01T10:00:00.000Z'
+    const OLDEST = {
+      capturedAt: '2025-01-01T12:00:00.000Z',
+      revisionId: '20250101T120000000Z-00000000-0000-4000-8000-000000000001',
+      content: 'first contents',
+      author: { fullName: 'Earlier Author', email: 'earlier-author@example.test', login: 'earlier-author' }
+    }
+    const LATEST = {
+      capturedAt: '2025-01-02T12:00:00.000Z',
+      revisionId: '20250102T120000000Z-00000000-0000-4000-8000-000000000002',
+      content: 'second contents',
+      author: AUTHOR
+    }
+
+    const readOnly = `shares/read-only/${FILE_NAME}`
+    const editable = `shares/editable/${FILE_NAME}`
+    const restoreOldest = `${API_FILES_VERSIONS_RESTORE}/${OLDEST.revisionId}`
+
+    let filePath: string
+    let settingsPath: string
+    let historyPath: string
+
+    beforeEach(async () => {
+      const externalPath = await fs.mkdtemp(path.join(storageRoot, 'share-'))
+      filePath = path.join(externalPath, FILE_NAME)
+      const storeRoot = path.join(externalPath, FILES_VERSIONS_DIRECTORY, FILES_EXTERNAL_VERSIONS_HISTORY_DIRECTORY)
+      historyPath = path.join(storeRoot, 'active', FILE_NAME)
+      settingsPath = path.join(storeRoot, 'settings.json')
+      await fs.mkdir(historyPath, { recursive: true })
+      await fs.writeFile(settingsPath, JSON.stringify({ enabled: true }))
+      await fs.writeFile(filePath, CURRENT_CONTENT)
+      const current = await fs.stat(filePath, { bigint: true })
+      const node: FileVersionNode = {
+        formatVersion: 1,
+        lineageId: '00000000-0000-4000-8000-000000000003',
+        fingerprint: { size: Number(current.size), mtime: current.mtimeNs.toString() },
+        writtenAt: WRITTEN_AT,
+        author: AUTHOR
+      }
+      await fs.writeFile(path.join(historyPath, 'node.json'), JSON.stringify(node))
+      for (const { revisionId, capturedAt, content, author } of [OLDEST, LATEST]) {
+        const directory = path.join(historyPath, 'revisions', revisionId)
+        await fs.mkdir(directory, { recursive: true })
+        await fs.writeFile(path.join(directory, 'content'), content)
+        await fs.writeFile(
+          path.join(directory, 'revision.json'),
+          JSON.stringify({ ...node, revisionId, capturedAt, author, fingerprint: { ...node.fingerprint, size: Buffer.byteLength(content) } })
+        )
+      }
+
+      for (const [id, alias, permissions] of [
+        [11, 'read-only', ''],
+        [12, 'editable', SPACE_OPERATION.MODIFY]
+      ] as const) {
+        const space = new SpaceEnv({ id, alias, permissions, root: { id, alias, name: alias, permissions, externalPath } })
+        space.setup(user, SPACE_REPOSITORY.SHARES, FILE_NAME, [], ['shares', alias, FILE_NAME])
+        destinations.set(space.url, space)
+      }
+    })
+
+    it('lists a read-only history with an exclusive cursor and supports GET and HEAD downloads', async () => {
+      const first = await app.inject({ method: 'GET', url: `${API_FILES_VERSIONS}/${readOnly}?limit=1` })
+      expect(first.statusCode, first.body).toBe(HttpStatus.OK)
+      expect(first.json()).toEqual([
+        {
+          revisionId: LATEST.revisionId,
+          capturedAt: LATEST.capturedAt,
+          writtenAt: WRITTEN_AT,
+          author: AUTHOR,
+          size: Buffer.byteLength(LATEST.content)
+        }
+      ])
+
+      const second = await app.inject({ method: 'GET', url: `${API_FILES_VERSIONS}/${readOnly}?limit=1&before=${LATEST.revisionId}` })
+      expect(second.statusCode, second.body).toBe(HttpStatus.OK)
+      expect(second.json()).toEqual([
+        {
+          revisionId: OLDEST.revisionId,
+          capturedAt: OLDEST.capturedAt,
+          writtenAt: WRITTEN_AT,
+          author: OLDEST.author,
+          size: Buffer.byteLength(OLDEST.content)
+        }
+      ])
+
+      const url = `${API_FILES_VERSIONS_DOWNLOAD}/${OLDEST.revisionId}/${readOnly}`
+      const head = await app.inject({ method: 'HEAD', url })
+      expect(head.statusCode).toBe(HttpStatus.OK)
+      expect(head.headers['content-length']).toBe(String(Buffer.byteLength(OLDEST.content)))
+      expect(head.body).toBe('')
+
+      const download = await app.inject({ method: 'GET', url })
+      expect(download.statusCode, download.body).toBe(HttpStatus.OK)
+      expect(download.headers['content-disposition']).toContain(`filename="${FILE_NAME}"`)
+      expect(download.body).toBe(OLDEST.content)
+    })
+
+    it('captures public link edits while denying access to revisions', async () => {
+      const linkUser = new UserModel({ id: 2, role: USER_ROLE.LINK, permissions: USER_PERMISSION.SHARES })
+      requestUser = linkUser
+      try {
+        expect((await upload(destinations.get(editable)!, 'PUT', 'edited through a public link')).state).toBe('complete')
+        await expect(fs.readFile(filePath, 'utf8')).resolves.toBe('edited through a public link')
+
+        const download = `${API_FILES_VERSIONS_DOWNLOAD}/${OLDEST.revisionId}/${editable}`
+        for (const [method, url] of [
+          ['GET', `${API_FILES_VERSIONS}/${editable}`],
+          ['GET', download],
+          ['HEAD', download],
+          ['POST', `${restoreOldest}/${editable}`]
+        ] as const) {
+          expect((await app.inject({ method, url })).statusCode).toBe(HttpStatus.FORBIDDEN)
+        }
+        await expect(app.get(FilesVersionStore).revisionContent(linkUser, destinations.get(editable)!, OLDEST.revisionId)).rejects.toMatchObject({
+          status: HttpStatus.FORBIDDEN
+        })
+      } finally {
+        requestUser = user
+      }
+
+      const first = await app.inject({ method: 'GET', url: `${API_FILES_VERSIONS}/${editable}?limit=1` })
+      expect(first.statusCode, first.body).toBe(HttpStatus.OK)
+      const { revisionId } = first.json<FileVersionListItem[]>()[0]
+      const archived = await app.inject({ method: 'GET', url: `${API_FILES_VERSIONS_DOWNLOAD}/${revisionId}/${editable}` })
+      expect(archived.statusCode, archived.body).toBe(HttpStatus.OK)
+      expect(archived.body).toBe(CURRENT_CONTENT)
+    })
+
+    it('treats a new file under a stale history as having no revisions', async () => {
+      const childName = 'node.json'
+      const childUrl = `${readOnly}/${childName}`
+      await fs.unlink(filePath)
+      await fs.mkdir(filePath)
+      await fs.writeFile(path.join(filePath, childName), '{}')
+
+      const child = new SpaceEnv(destinations.get(readOnly)!)
+      child.setup(user, SPACE_REPOSITORY.SHARES, FILE_NAME, [childName], childUrl.split('/'))
+      destinations.set(child.url, child)
+
+      const history = await app.inject({ method: 'GET', url: `${API_FILES_VERSIONS}/${childUrl}` })
+      expect(history.statusCode, history.body).toBe(HttpStatus.OK)
+      expect(history.json()).toEqual([])
+
+      const download = await app.inject({ method: 'GET', url: `${API_FILES_VERSIONS_DOWNLOAD}/${OLDEST.revisionId}/${childUrl}` })
+      expect(download.statusCode, download.body).toBe(HttpStatus.NOT_FOUND)
+    })
+
+    it('does not expose or restore a revision through another file in the same repository', async () => {
+      const fileName = 'another-document.txt'
+      const segments = ['shares', 'editable', fileName]
+      const another = new SpaceEnv(destinations.get(editable)!)
+      another.setup(user, SPACE_REPOSITORY.SHARES, fileName, [], segments)
+      destinations.set(another.url, another)
+      await fs.writeFile(another.realPath, 'another file')
+
+      const download = `${API_FILES_VERSIONS_DOWNLOAD}/${OLDEST.revisionId}/${another.url}`
+      for (const method of ['GET', 'HEAD'] as const) {
+        expect((await app.inject({ method, url: download })).statusCode).toBe(HttpStatus.NOT_FOUND)
+      }
+      const restored = await app.inject({ method: 'POST', url: `${restoreOldest}/${another.url}` })
+      expect(restored.statusCode).toBe(HttpStatus.NOT_FOUND)
+      expect(locks.removeLock).toHaveBeenCalledOnce()
+      await expect(fs.readFile(another.realPath, 'utf8')).resolves.toBe('another file')
+    })
+
+    it('requires modify permission and archives the replaced content after a successful restore', async () => {
+      const forbidden = await app.inject({ method: 'POST', url: `${restoreOldest}/${readOnly}` })
+      expect(forbidden.statusCode).toBe(HttpStatus.FORBIDDEN)
+      expect(locks.create).not.toHaveBeenCalled()
+      await expect(fs.readFile(filePath, 'utf8')).resolves.toBe(CURRENT_CONTENT)
+
+      const restored = await app.inject({ method: 'POST', url: `${restoreOldest}/${editable}` })
+      expect(restored.statusCode, restored.body).toBe(HttpStatus.NO_CONTENT)
+      expect(locks.removeLock).toHaveBeenCalledOnce()
+      await expect(fs.readFile(filePath, 'utf8')).resolves.toBe(OLDEST.content)
+      const node = JSON.parse(await fs.readFile(path.join(historyPath, 'node.json'), 'utf8')) as FileVersionNode
+      expect(node.author).toEqual({ fullName: user.fullName, email: user.email, login: user.login })
+
+      const history = await app.inject({ method: 'GET', url: `${API_FILES_VERSIONS}/${readOnly}` })
+      expect(history.statusCode, history.body).toBe(HttpStatus.OK)
+      const revisions = history.json<FileVersionListItem[]>()
+      expect(revisions).toHaveLength(3)
+      expect(revisions.slice(1).map(({ revisionId }) => revisionId)).toEqual([LATEST.revisionId, OLDEST.revisionId])
+      expect(revisions[0]).toMatchObject({ author: AUTHOR, size: Buffer.byteLength(CURRENT_CONTENT) })
+      const previous = await app.inject({ method: 'GET', url: `${API_FILES_VERSIONS_DOWNLOAD}/${revisions[0].revisionId}/${readOnly}` })
+      expect(previous.statusCode, previous.body).toBe(HttpStatus.OK)
+      expect(previous.body).toBe(CURRENT_CONTENT)
+    })
+
+    it('marks a restored history for retention and serves only its latest revision after pruning', async () => {
+      const { retention } = configuration.applications.files.versions
+      configuration.applications.files.versions.retention = { mode: 'limits', maxVersionsPerFile: 1, maxVersionAgeDays: 0 }
+      try {
+        const events = new FilesEventManager(app.get(Cache), createMock<FilesRecents>(), app.get(FilesVersions))
+        try {
+          const restored = await app.inject({ method: 'POST', url: `${restoreOldest}/${editable}` })
+          expect(restored.statusCode, restored.body).toBe(HttpStatus.NO_CONTENT)
+        } finally {
+          await events.onModuleDestroy()
+        }
+
+        const markerWrite = cache.set.mock.calls.find(([key]) => key.startsWith(FILE_VERSION_CACHE_PREFIX))
+        expect(markerWrite?.[1]).toMatchObject({
+          target: { type: 'external', externalPath: path.dirname(filePath), relativePath: FILE_NAME }
+        })
+        if (!markerWrite) throw new Error('Missing retention marker')
+        const [key, marker] = markerWrite as [string, FileVersionMarker, number]
+        cache.keys.mockResolvedValueOnce([key])
+        cache.get.mockResolvedValueOnce(marker)
+        cache.compareAndSwap.mockResolvedValueOnce(true)
+
+        const spacesQueries = createMock<SpacesQueries>({ spacesQuotaPaths: async () => [] })
+        const sharesQueries = createMock<SharesQueries>({
+          sharesQuotaExternalPaths: async () => [
+            { id: 12, alias: 'editable', externalPath: path.dirname(filePath), storageUsage: 0, storageQuota: 0 }
+          ]
+        })
+        const scheduler = new FilesVersionsScheduler(app.get(Cache), app.get(FilesVersionStore), createMock(), spacesQueries, sharesQueries)
+        await scheduler.pruneMarkedHistories()
+        expect(cache.compareAndSwap).toHaveBeenCalledExactlyOnceWith({ key, expectedVersion: marker.version })
+
+        const history = await app.inject({ method: 'GET', url: `${API_FILES_VERSIONS}/${readOnly}` })
+        expect(history.statusCode, history.body).toBe(HttpStatus.OK)
+        const revisions = history.json<FileVersionListItem[]>()
+        expect(revisions).toHaveLength(1)
+        expect(revisions[0].revisionId).not.toBe(OLDEST.revisionId)
+        expect(revisions[0].revisionId).not.toBe(LATEST.revisionId)
+        const kept = await app.inject({ method: 'GET', url: `${API_FILES_VERSIONS_DOWNLOAD}/${revisions[0].revisionId}/${readOnly}` })
+        expect(kept.statusCode, kept.body).toBe(HttpStatus.OK)
+        expect(kept.body).toBe(CURRENT_CONTENT)
+
+        const purged = await app.inject({ method: 'GET', url: `${API_FILES_VERSIONS_DOWNLOAD}/${LATEST.revisionId}/${readOnly}` })
+        expect(purged.statusCode).toBe(HttpStatus.NOT_FOUND)
+        await expect(fs.readFile(filePath, 'utf8')).resolves.toBe(OLDEST.content)
+      } finally {
+        configuration.applications.files.versions.retention = retention
+      }
+    })
+
+    it('leaves the live file and existing lock intact when the destination is locked', async () => {
+      locks.create.mockResolvedValueOnce([false, { key: 'existing-lock' }])
+
+      const restored = await app.inject({ method: 'POST', url: `${restoreOldest}/${editable}` })
+      expect(restored.statusCode, restored.body).toBe(HttpStatus.LOCKED)
+      expect(locks.removeLock).not.toHaveBeenCalled()
+      await expect(fs.readFile(filePath, 'utf8')).resolves.toBe(CURRENT_CONTENT)
+    })
+
+    it('preserves the live file and releases the lock when the revision exceeds the remaining quota', async () => {
+      const space = destinations.get(editable)!
+      space.storageUsage = Buffer.byteLength(CURRENT_CONTENT)
+      space.storageQuota = space.storageUsage + 1
+
+      const restored = await app.inject({ method: 'POST', url: `${restoreOldest}/${editable}` })
+      expect(restored.statusCode, restored.body).toBe(HttpStatus.INSUFFICIENT_STORAGE)
+      expect(locks.removeLock).toHaveBeenCalledOnce()
+      await expect(fs.readFile(filePath, 'utf8')).resolves.toBe(CURRENT_CONTENT)
+    })
+
+    it('preserves the live file and releases the lock when the atomic rename crosses filesystems', async () => {
+      const rename = fs.rename
+      const renameSpy = vi.spyOn(fs, 'rename').mockImplementation((from, to) => {
+        if (to === filePath) return Promise.reject(Object.assign(new Error('Cross-device rename'), { code: 'EXDEV' }))
+        return rename(from, to)
+      })
+      try {
+        const restored = await app.inject({ method: 'POST', url: `${restoreOldest}/${editable}` })
+        expect(restored.statusCode, restored.body).toBe(HttpStatus.CONFLICT)
+        expect(locks.removeLock).toHaveBeenCalledOnce()
+        await expect(fs.readFile(filePath, 'utf8')).resolves.toBe(CURRENT_CONTENT)
+      } finally {
+        renameSpy.mockRestore()
+      }
+    })
+
+    it('preserves an external write made while the restored content is staged', async () => {
+      const chmod = fs.chmod
+      const concurrentContent = 'contents written outside the server'
+      const staged = vi.spyOn(fs, 'chmod').mockImplementationOnce(async (stagedPath, mode) => {
+        await chmod(stagedPath, mode)
+        await fs.writeFile(filePath, concurrentContent)
+      })
+      try {
+        const restored = await app.inject({ method: 'POST', url: `${restoreOldest}/${editable}` })
+        expect(restored.statusCode, restored.body).toBe(HttpStatus.CONFLICT)
+      } finally {
+        staged.mockRestore()
+      }
+      expect(locks.removeLock).toHaveBeenCalledOnce()
+      await expect(fs.readFile(filePath, 'utf8')).resolves.toBe(concurrentContent)
+      const history = await app.inject({ method: 'GET', url: `${API_FILES_VERSIONS}/${readOnly}` })
+      expect(history.statusCode, history.body).toBe(HttpStatus.OK)
+      expect(history.json<FileVersionListItem[]>().map(({ revisionId }) => revisionId)).toEqual([LATEST.revisionId, OLDEST.revisionId])
+    })
+
+    it('can restore an existing revision while local capture is disabled', async () => {
+      await fs.writeFile(settingsPath, JSON.stringify({ enabled: false }))
+      const restored = await app.inject({ method: 'POST', url: `${API_FILES_VERSIONS_RESTORE}/${LATEST.revisionId}/${editable}` })
+      expect(restored.statusCode, restored.body).toBe(HttpStatus.NO_CONTENT)
+      await expect(fs.readFile(filePath, 'utf8')).resolves.toBe(LATEST.content)
+
+      const history = await app.inject({ method: 'GET', url: `${API_FILES_VERSIONS}/${readOnly}` })
+      expect(history.statusCode, history.body).toBe(HttpStatus.OK)
+      expect(history.json<FileVersionListItem[]>().map(({ revisionId }) => revisionId)).toEqual([LATEST.revisionId, OLDEST.revisionId])
+    })
+  })
+})
+
+describe('File versioning over WebDAV (e2e)', () => {
+  it('archives a full PUT overwrite without reusing the author after a WebDAV timestamp change', async () => {
+    const { usersPath, versions } = configuration.applications.files
+    const { enabled, minFreeSpace } = versions
+    const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'sync-in-webdav-versions-')))
+    let app: NestFastifyApplication | undefined
+    try {
+      const { appBootstrap } = await import('../../../app.bootstrap.js')
+      versions.enabled = true
+      app = await appBootstrap()
+      await app.init()
+      await app.getHttpAdapter().getInstance().ready()
+      configuration.applications.files.usersPath = root
+      versions.minFreeSpace = 0
+      const fileName = `versioned-${crypto.randomUUID()}.txt`
+      const filePath = path.join(UserModel.getFilesPath('jo'), fileName)
+      const storeRoot = path.join(UserModel.getHomePath('jo'), FILES_VERSIONS_NATIVE_DIRECTORY)
+      const history = path.join(storeRoot, 'active', fileName)
+      await fs.mkdir(path.dirname(filePath), { recursive: true })
+      await fs.mkdir(storeRoot, { recursive: true })
+      await fs.writeFile(path.join(storeRoot, 'settings.json'), JSON.stringify({ enabled: true }))
+
+      const url = `/webdav/personal/${fileName}`
+      const authorization = 'Basic am86cGFzc3dvcmQ='
+      const http = app.getHttpAdapter().getInstance()
+      const put = (body: string) => http.inject({ method: 'PUT', url, headers: { authorization, 'content-type': 'text/plain' }, body })
+      const created = await put('original')
+      expect(created.statusCode, created.body).toBe(201)
+      const nodePath = path.join(history, 'node.json')
+      const initialNode = await fs.readFile(nodePath, 'utf8')
+      expect(JSON.parse(initialNode).author.login).toBe('jo')
+
+      const mtime = new Date('2020-01-01T12:00:00Z')
+      const patched = await http.inject({
+        method: 'PROPPATCH',
+        url,
+        headers: { authorization, 'content-type': XML_CONTENT_TYPE },
+        body: `<D:propertyupdate xmlns:D="DAV:"><D:set><D:prop>
+          <D:getlastmodified>${mtime.toUTCString()}</D:getlastmodified>
+        </D:prop></D:set></D:propertyupdate>`
+      })
+      expect(patched.statusCode, patched.body).toBe(207)
+      expect((await fs.stat(filePath)).mtimeMs).toBe(mtime.getTime())
+      await expect(fs.readFile(nodePath, 'utf8')).resolves.toBe(initialNode)
+      const revisions = path.join(history, 'revisions')
+      await expect(fs.stat(revisions)).rejects.toMatchObject({ code: 'ENOENT' })
+
+      const overwritten = await put('replacement')
+      expect(overwritten.statusCode, overwritten.body).toBe(204)
+      const revisionIds = await fs.readdir(revisions)
+      expect(revisionIds).toHaveLength(1)
+      const revisionDir = path.join(revisions, revisionIds[0])
+      expect(JSON.parse(await fs.readFile(path.join(revisionDir, 'revision.json'), 'utf8'))).toMatchObject({
+        lineageId: JSON.parse(initialNode).lineageId,
+        author: null,
+        writtenAt: null
+      })
+      await expect(fs.readFile(path.join(revisionDir, 'content'), 'utf8')).resolves.toBe('original')
+      await expect(fs.readFile(filePath, 'utf8')).resolves.toBe('replacement')
+    } finally {
+      try {
+        await app?.close()
+      } finally {
+        configuration.applications.files.usersPath = usersPath
+        versions.enabled = enabled
+        versions.minFreeSpace = minFreeSpace
+        await fs.rm(root, { force: true, recursive: true })
+      }
+    }
+  })
+})

@@ -21,7 +21,7 @@ import { FileError } from '../../files/core/models/file-error.js'
 import type { SaveStreamTmpFileValidationContext } from '../../files/core/interfaces/save-stream.interface.js'
 import { LockConflict } from '../../files/locks/models/file-lock-error.js'
 import { FilesManager } from '../../files/core/services/files-manager.service.js'
-import { checksumFile, isInternalTemporaryEntry, isPathExists, isPathIsDir, makeDir, removeFiles, touchFile } from '../../files/core/utils/files.js'
+import { checksumFile, isInternalStorageEntry, isPathExists, isPathIsDir, makeDir, removeFiles, touchFile } from '../../files/core/utils/files.js'
 import { parseContentRange, uploadTmpFilePath } from '../../files/core/utils/upload-file.js'
 import { SendFile } from '../../files/core/utils/send-file.js'
 import { ParseDiffContext } from '../../spaces/interfaces/space-diff.interface.js'
@@ -119,10 +119,10 @@ export class SyncManager {
     try {
       if (syncMakeDto.type === 'directory') {
         await this.filesManager.mkDir(req.user, req.space, true)
+        await touchFile(req.space.realPath, syncMakeDto.mtime)
       } else {
-        await this.filesManager.mkFile(req.user, req.space, true)
+        await this.filesManager.mkFile(req.user, req.space, true, true, false, syncMakeDto.mtime)
       }
-      await touchFile(req.space.realPath, syncMakeDto.mtime)
       return { ino: (await fs.stat(req.space.realPath)).ino }
     } catch (e) {
       this.handleError(req.space, `${FILE_OPERATION.MAKE} ${syncMakeDto.type}`, e)
@@ -137,12 +137,18 @@ export class SyncManager {
       throw new HttpException('Destination space not found', HttpStatus.NOT_FOUND)
     }
     try {
-      await this.filesManager.copyMove(req.user, req.space, dstSpace, isMove, true, true)
+      await this.filesManager.copyMove(
+        req.user,
+        req.space,
+        dstSpace,
+        isMove,
+        true,
+        true,
+        undefined,
+        undefined,
+        isMove ? undefined : (syncCopyMoveDto.mtime ?? undefined)
+      )
       if (!isMove) {
-        if (syncCopyMoveDto.mtime !== undefined && syncCopyMoveDto.mtime !== null) {
-          // update mtime
-          await touchFile(dstSpace.realPath, syncCopyMoveDto.mtime)
-        }
         // return inode & mtime
         const stats = await fs.stat(dstSpace.realPath)
         return { ino: stats.ino, mtime: Math.floor(stats.mtime.getTime() / 1000) }
@@ -209,8 +215,8 @@ export class SyncManager {
     try {
       for (const entry of await fs.readdir(dir, { withFileTypes: true })) {
         const realPath = path.join(entry.parentPath, entry.name)
-        if (isInternalTemporaryEntry(entry.name)) {
-          this.logger.verbose({ tag: this.parseFiles.name, msg: `ignore internal temporary entry: ${realPath}` })
+        if (isInternalStorageEntry(entry.name)) {
+          this.logger.verbose({ tag: this.parseFiles.name, msg: `ignore internal storage entry: ${realPath}` })
           continue
         }
         if (!entry.isDirectory() && !entry.isFile()) {

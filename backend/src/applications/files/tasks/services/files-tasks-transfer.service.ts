@@ -21,7 +21,7 @@ import {
   createProgressTransform,
   fileSize,
   isCrossDevice,
-  isInternalTemporaryEntry,
+  isInternalStorageEntry,
   isPathExists,
   removeFiles,
   temporaryFilePath,
@@ -42,6 +42,7 @@ export class FilesTasksTransfer {
       onTransferStart: () => this.startTransferTaskWatch(srcSpace, dstSpace.realPath),
       operation: FILE_OPERATION.COPY,
       overwrite: options.overwrite,
+      overwriteFile: options.overwriteFile,
       recursive: options.recursive,
       signal: options.signal,
       stagingDir: await ensureTemporaryRootFromSpace(user, dstSpace),
@@ -165,6 +166,7 @@ export class FilesTasksTransfer {
       onTransferStart,
       operation,
       overwrite = false,
+      overwriteFile,
       destinationMode = 'add',
       preserveTimestamps = true,
       recursive = true,
@@ -201,7 +203,13 @@ export class FilesTasksTransfer {
       signal.throwIfAborted()
       await beforeCommit?.()
       await this.prepareDestination(dstPath, overwrite, destinationMode)
-      await this.publishTemporaryEntry(temporaryPath, dstPath, recursive, preserveTimestamps, destinationMode, signal)
+      // Capture the existing file only when the staged copy is ready to overwrite it.
+      const publish = () => this.publishTemporaryEntry(temporaryPath, dstPath, recursive, preserveTimestamps, destinationMode, signal)
+      if (destinationMode === 'update' && overwriteFile) {
+        await overwriteFile(publish, temporaryPath)
+      } else {
+        await publish()
+      }
     } catch (e) {
       await this.removeBestEffort(temporaryPath)
       throw e
@@ -300,7 +308,7 @@ export class FilesTasksTransfer {
       await fs.mkdir(dstPath)
       if (recursive) {
         for (const entry of await fs.readdir(srcPath)) {
-          if (isInternalTemporaryEntry(entry)) continue
+          if (isInternalStorageEntry(entry)) continue
           await this.copyEntry(path.join(srcPath, entry), path.join(dstPath, entry), true, preserveTimestamps, signal, onProgress)
         }
       }
