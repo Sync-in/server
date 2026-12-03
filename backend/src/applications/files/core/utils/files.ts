@@ -318,7 +318,8 @@ export async function getProps(rPath: string, fPath?: string, isDir?: boolean): 
 }
 
 export function touchFile(rPath: string, mtime?: number): Promise<void> {
-  if (!mtime) mtime = currentTimeStamp()
+  // 0 is a valid timestamp (the Unix epoch): default only when none is given
+  if (mtime === undefined || mtime === null) mtime = currentTimeStamp()
   return fs.utimes(rPath, mtime, mtime)
 }
 
