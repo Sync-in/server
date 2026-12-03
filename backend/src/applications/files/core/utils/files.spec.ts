@@ -22,6 +22,7 @@ import {
   temporaryFileName,
   temporaryFilePath,
   temporaryFilePrefix,
+  touchFile,
   truncateExistingFile,
   tryReflink,
   uniqueDatedFilePath,
@@ -33,6 +34,29 @@ import {
 } from './files.js'
 import { FILE_ERROR } from '../constants/errors.js'
 import { UploadStreamLimiter } from './upload-file.js'
+
+describe(touchFile.name, () => {
+  let tmpDir: string
+
+  beforeEach(async () => {
+    tmpDir = await mkdtemp(path.join(os.tmpdir(), 'touch-file-'))
+  })
+
+  afterEach(async () => {
+    await rm(tmpDir, { recursive: true, force: true })
+  })
+
+  it('sets the given timestamp, including the Unix epoch', async () => {
+    const filePath = path.join(tmpDir, 'file.txt')
+    await writeFile(filePath, 'content')
+
+    await touchFile(filePath, 1_700_000_000)
+    expect((await stat(filePath)).mtimeMs).toBe(1_700_000_000_000)
+
+    await touchFile(filePath, 0)
+    expect((await stat(filePath)).mtimeMs).toBe(0)
+  })
+})
 
 describe(copyFiles.name, () => {
   let tmpDir: string
