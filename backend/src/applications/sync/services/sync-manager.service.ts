@@ -139,7 +139,7 @@ export class SyncManager {
     try {
       await this.filesManager.copyMove(req.user, req.space, dstSpace, isMove, true, true)
       if (!isMove) {
-        if (syncCopyMoveDto.mtime) {
+        if (syncCopyMoveDto.mtime !== undefined && syncCopyMoveDto.mtime !== null) {
           // update mtime
           await touchFile(dstSpace.realPath, syncCopyMoveDto.mtime)
         }

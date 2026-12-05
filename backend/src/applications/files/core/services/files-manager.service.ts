@@ -770,7 +770,7 @@ export class FilesManager {
     const isTaskContext = Boolean(space.task?.cacheKey)
     this.checkNotTrashRepository(space)
     this.logger.log({ tag: this.downloadFromUrl.name, msg: `${downloadDto.url}` })
-    const dstPath = await uniqueFilePathFromDir(space.realPath)
+    const dstPath = await uniqueFilePathFromDir(space.realPath, { incrementExistingSuffix: true })
     const temporaryRoot = await ensureTemporaryRootFromSpace(user, space)
     const tmpPath = temporaryFilePath(temporaryRoot, user.id, dstPath, FILE_OPERATION.DOWNLOAD, space.task?.id)
     const dbFile = space.dbFile
@@ -819,7 +819,9 @@ export class FilesManager {
     const outputExtension = dto.extension === TAR_EXTENSION && dto.compression ? TAR_GZ_EXTENSION : dto.extension
     const archiveExt = dto.name!.endsWith(`.${outputExtension}`) ? '' : `.${outputExtension}`
     const archiveName = `${dto.name!}${archiveExt}`
-    const dstPath = dto.compressInDirectory ? await uniqueFilePathFromDir(path.join(srcPath, archiveName)) : path.join(user.tmpPath, archiveName)
+    const dstPath = dto.compressInDirectory
+      ? await uniqueFilePathFromDir(path.join(srcPath, archiveName), { incrementExistingSuffix: true })
+      : path.join(user.tmpPath, archiveName)
     const temporaryRoot = dto.compressInDirectory ? await ensureTemporaryRootFromSpace(user, space) : user.tmpPath
     const tmpPath = temporaryFilePath(temporaryRoot, user.id, archiveName, FILE_OPERATION.COMPRESS, space.task?.id)
     // create lock
@@ -879,7 +881,10 @@ export class FilesManager {
       throw new FileError(HttpStatus.BAD_REQUEST, `${extension} is not supported`)
     }
     // make temporary extraction folder
-    const dstPath = await uniqueFilePathFromDir(path.join(dirName(space.realPath), path.basename(space.realPath, extension)))
+    const dstPath = await uniqueFilePathFromDir(path.join(dirName(space.realPath), path.basename(space.realPath, extension)), {
+      isDirectory: true,
+      incrementExistingSuffix: true
+    })
     const tmpPath = await makeTemporaryDirectory(
       await ensureTemporaryRootFromSpace(user, space),
       user.id,

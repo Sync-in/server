@@ -193,7 +193,10 @@ export class FilesService {
       if (action === 'keepBoth') {
         const reservedFiles: { name: string }[] = [...dstFiles, ...files.filter((file) => !exist.includes(file))]
         for (const file of exist) {
-          const destinationName = uniqueNameFromCollection(file.name, 'name', reservedFiles, file.isDir)
+          const destinationName = uniqueNameFromCollection(file.name, 'name', reservedFiles, {
+            isDirectory: file.isDir,
+            incrementExistingSuffix: true
+          })
           renamedDestinationNames.set(file, destinationName)
           reservedFiles.push({ name: destinationName })
         }

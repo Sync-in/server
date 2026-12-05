@@ -22,9 +22,11 @@ import {
   temporaryFileName,
   temporaryFilePath,
   temporaryFilePrefix,
+  touchFile,
   truncateExistingFile,
   tryReflink,
   uniqueDatedFilePath,
+  uniqueFilePathFromDir,
   writeFromStream,
   writeFromStreamAndChecksum,
   writeUploadFromStream,
@@ -32,6 +34,29 @@ import {
 } from './files.js'
 import { FILE_ERROR } from '../constants/errors.js'
 import { UploadStreamLimiter } from './upload-file.js'
+
+describe(touchFile.name, () => {
+  let tmpDir: string
+
+  beforeEach(async () => {
+    tmpDir = await mkdtemp(path.join(os.tmpdir(), 'touch-file-'))
+  })
+
+  afterEach(async () => {
+    await rm(tmpDir, { recursive: true, force: true })
+  })
+
+  it('sets the given timestamp, including the Unix epoch', async () => {
+    const filePath = path.join(tmpDir, 'file.txt')
+    await writeFile(filePath, 'content')
+
+    await touchFile(filePath, 1_700_000_000)
+    expect((await stat(filePath)).mtimeMs).toBe(1_700_000_000_000)
+
+    await touchFile(filePath, 0)
+    expect((await stat(filePath)).mtimeMs).toBe(0)
+  })
+})
 
 describe(copyFiles.name, () => {
   let tmpDir: string
@@ -240,6 +265,33 @@ describe(moveFiles.name, () => {
 
     await expect(readFile(source, 'utf8')).resolves.toBe('new')
     await expect(readFile(destination, 'utf8')).resolves.toBe('existing')
+  })
+})
+
+describe(uniqueFilePathFromDir.name, () => {
+  let tmpDir: string
+
+  beforeEach(async () => {
+    tmpDir = await mkdtemp(path.join(os.tmpdir(), 'unique-file-path-'))
+  })
+
+  afterEach(async () => {
+    await rm(tmpDir, { recursive: true, force: true })
+  })
+
+  it('continues numbering a file past occupied names when requested', async () => {
+    const source = path.join(tmpDir, 'report-2.txt')
+    await Promise.all([writeFile(source, ''), writeFile(path.join(tmpDir, 'report-3.txt'), '')])
+
+    await expect(uniqueFilePathFromDir(source)).resolves.toBe(path.join(tmpDir, 'report-2-1.txt'))
+    await expect(uniqueFilePathFromDir(source, { incrementExistingSuffix: true })).resolves.toBe(path.join(tmpDir, 'report-4.txt'))
+  })
+
+  it('continues numbering a directory whose name contains a dot', async () => {
+    const source = path.join(tmpDir, 'docs.v1-2')
+    await fs.mkdir(source)
+
+    await expect(uniqueFilePathFromDir(source, { isDirectory: true, incrementExistingSuffix: true })).resolves.toBe(path.join(tmpDir, 'docs.v1-3'))
   })
 })
 

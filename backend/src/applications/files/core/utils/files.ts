@@ -10,7 +10,13 @@ import { Readable, Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { toErrorMessage } from '../../../../common/errors.js'
 import { formatDateISOString } from '../../../../common/functions.js'
-import { currentTimeStamp, isValidFileName, regExpPreventPathTraversal, unicodeCaselessIdentity } from '../../../../common/shared.js'
+import {
+  currentTimeStamp,
+  getFileNameNumbering,
+  isValidFileName,
+  regExpPreventPathTraversal,
+  unicodeCaselessIdentity
+} from '../../../../common/shared.js'
 import { DEFAULT_CHECKSUM_ALGORITHM, DEFAULT_HIGH_WATER_MARK, EXTRA_MIMES_TYPE, TEMPORARY_FILE_PREFIX, TEMPORARY_PATH } from '../constants/files.js'
 import type { FileDBProps } from '../interfaces/file-db-props.interface.js'
 import type { FileProps } from '../interfaces/file-props.interface.js'
@@ -312,7 +318,8 @@ export async function getProps(rPath: string, fPath?: string, isDir?: boolean): 
 }
 
 export function touchFile(rPath: string, mtime?: number): Promise<void> {
-  if (!mtime) mtime = currentTimeStamp()
+  // 0 is a valid timestamp (the Unix epoch): default only when none is given
+  if (mtime === undefined || mtime === null) mtime = currentTimeStamp()
   return fs.utimes(rPath, mtime, mtime)
 }
 
@@ -574,18 +581,17 @@ export async function dirHasChildren(rPath: string, mustContainsDirs = true): Pr
   return false
 }
 
-export async function uniqueFilePathFromDir(rPath: string): Promise<string> {
-  if (await isPathExists(rPath)) {
-    const parentDir = path.dirname(rPath)
-    const extension = path.extname(rPath)
-    const nameWithoutExtension = path.basename(rPath, extension)
-    let count = 1
-    while (await isPathExists(path.join(parentDir, `${nameWithoutExtension}-${count}${extension}`))) {
-      count++
-    }
-    return path.join(parentDir, `${nameWithoutExtension}-${count}${extension}`)
+export async function uniqueFilePathFromDir(rPath: string, { isDirectory = false, incrementExistingSuffix = false } = {}): Promise<string> {
+  const parentDir = path.dirname(rPath)
+  const extension = isDirectory ? '' : path.extname(rPath)
+  const numbering = getFileNameNumbering(path.basename(rPath, extension), incrementExistingSuffix)
+  let count = numbering.count
+  let candidate = rPath
+  while (await isPathExists(candidate)) {
+    count++
+    candidate = path.join(parentDir, `${numbering.stem}-${count}${extension}`)
   }
-  return rPath
+  return candidate
 }
 
 export async function uniqueDatedFilePath(rPath: string, knownIsDir?: boolean): Promise<{ isDir: boolean; path: string }> {

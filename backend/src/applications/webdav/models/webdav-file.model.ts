@@ -53,7 +53,8 @@ export class WebDAVFile implements Omit<FileProps, 'path' | 'mime'> {
     if (this.isDir) {
       return undefined
     } else if (this.mime) {
-      return this.mime.replaceAll('-', '/')
+      // getMimeType stores type/subtype as type-subtype: only the first hyphen is the separator
+      return this.mime.replace('-', '/')
     }
     return DEFAULT_MIME_TYPE
   }
