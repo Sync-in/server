@@ -402,6 +402,11 @@ export class SpacesManager {
     }
   }
 
+  // Check one declared alias without loading all the space roots.
+  async hasRootAlias(spaceId: number, alias: string): Promise<boolean> {
+    return !!(await this.spacesQueries.spaceRootExistsForAlias(spaceId, alias))
+  }
+
   async uniqueRootAlias(
     spaceId: number,
     alias: string,

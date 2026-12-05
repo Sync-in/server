@@ -10,6 +10,7 @@ import { configuration } from '../../../../configuration/config.environment.js'
 import { NotificationsManager } from '../../../notifications/services/notifications-manager.service.js'
 import { SpacesManager } from '../../../spaces/services/spaces-manager.service.js'
 import { SPACE_OPERATION } from '../../../spaces/constants/spaces.js'
+import { SpaceModel } from '../../../spaces/models/space.model.js'
 import * as spacesPathUtils from '../../../spaces/utils/paths.js'
 import * as spacesPermsUtils from '../../../spaces/utils/permissions.js'
 import { DEPTH } from '../../../webdav/constants/webdav.js'
@@ -44,7 +45,7 @@ describe(FilesManager.name, () => {
   let http: { axiosRef: Mock }
   const lookupMock = lookup as Mock
   let filesQueries: { moveFiles: Mock; deleteFiles: Mock }
-  let spacesManager: { spaceEnv: Mock }
+  let spacesManager: { spaceEnv: Mock; hasRootAlias: Mock }
   let notificationsManager: { create: Mock }
   let filesLockManager: {
     create: Mock
@@ -130,7 +131,8 @@ describe(FilesManager.name, () => {
       deleteFiles: vi.fn().mockResolvedValue(undefined)
     }
     spacesManager = {
-      spaceEnv: vi.fn().mockResolvedValue(makeSpace())
+      spaceEnv: vi.fn().mockResolvedValue(makeSpace()),
+      hasRootAlias: vi.fn().mockResolvedValue(false)
     }
     notificationsManager = {
       create: vi.fn().mockResolvedValue(undefined)
@@ -827,6 +829,28 @@ describe(FilesManager.name, () => {
       expect(filesUtils.isPathExists).not.toHaveBeenCalledWith(siblingFile)
       expectNoWriteOperations()
       expect(emitSpy).not.toHaveBeenCalled()
+    })
+
+    it('should reject a multipart upload under a declared root alias before writing', async () => {
+      const filesPath = SpaceModel.getFilesPath('team')
+      const parentPath = path.dirname(filesPath)
+      const space = makeSpace({ alias: 'team', realBasePath: filesPath, realPath: filesPath, inFilesRepository: true, inPersonalSpace: false })
+      setPathExists({ [parentPath]: true })
+      vi.mocked(filesUtils.isPathIsDir).mockImplementation(async (p: string) => p === parentPath)
+      spacesManager.hasRootAlias.mockResolvedValueOnce(true)
+
+      const req = {
+        method: 'POST',
+        files: async function* () {
+          yield { filename: path.join(path.basename(filesPath), 'docs', 'notes.txt'), file: Readable.from(['content']) }
+        }
+      }
+
+      await expect(service.saveMultipart(user, space, req as any)).rejects.toEqual(
+        new FileError(HttpStatus.CONFLICT, 'A space root already has this name')
+      )
+      expect(spacesManager.hasRootAlias).toHaveBeenCalledExactlyOnceWith(space.id, 'docs')
+      expectNoWriteOperations()
     })
 
     it('should reject an internal temporary multipart destination', async () => {
