@@ -84,7 +84,7 @@ export class ShareDialogComponent implements OnInit {
   protected readonly viewShare = signal<ShareModel>(undefined, { equal: () => false })
   private readonly injector = inject(Injector)
   private memberSearchService!: Pick<UserService, 'searchMembers'> | Pick<AdminService, 'searchMembers'>
-  private readonly store = inject(StoreService)
+  protected readonly store = inject(StoreService)
   private readonly sharesService = inject(SharesService)
   private readonly linksService = inject(LinksService)
   private readonly spacesService = inject(SpacesService)
@@ -167,7 +167,13 @@ export class ShareDialogComponent implements OnInit {
   }
 
   toggleFullTextSearchFromCard() {
+    if (!this.store.server().files.contentIndexingEnabled) return
     this.share.storageIndexing = !this.share.storageIndexing
+  }
+
+  toggleVersioningFromCard() {
+    if (!this.store.server().files.versionsEnabled) return
+    this.share.versionsEnabled = !this.share.versionsEnabled
   }
 
   cantSubmit() {

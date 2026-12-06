@@ -205,6 +205,7 @@ export class AdminUsersQueries {
         )
         this.logger.log({ tag: this.updateUserGroups.name, msg: `user (${userId}) groups ${JSON.stringify(groups.add)} was added` })
         void this.usersQueries.clearWhiteListCaches([userId])
+        await this.usersQueries.clearSpaceAndSharePermissions([userId])
         await this.usersQueries.clearWebDAVAuthCache(userId)
       } catch (e) {
         this.logger.error({
@@ -222,6 +223,7 @@ export class AdminUsersQueries {
         )
         this.logger.log({ tag: this.updateUserGroups.name, msg: `user (${userId}) groups ${JSON.stringify(groups.delete)} was deleted` })
         void this.usersQueries.clearWhiteListCaches([userId])
+        await this.usersQueries.clearSpaceAndSharePermissions([userId])
         await this.usersQueries.clearWebDAVAuthCache(userId)
       } catch (e) {
         this.logger.error({
@@ -282,6 +284,7 @@ export class AdminUsersQueries {
       )
       this.logger.log({ tag: this.addUsersToGroup.name, msg: `users (${userIds}) was added to group (${groupId})` })
       void this.usersQueries.clearWhiteListCaches(userIds)
+      await this.usersQueries.clearSpaceAndSharePermissions(userIds)
       await this.usersQueries.clearWebDAVAuthCache(userIds)
     } catch (e) {
       this.logger.error({ tag: this.addUsersToGroup.name, msg: `unable to add users (${userIds}) to group (${groupId}) : ${toErrorMessage(e)}` })
@@ -320,6 +323,7 @@ export class AdminUsersQueries {
       )
       this.logger.log({ tag: this.removeUserFromGroup.name, msg: `user (${userId}) was removed from group (${groupId})` })
       void this.usersQueries.clearWhiteListCaches([userId])
+      await this.usersQueries.clearSpaceAndSharePermissions([userId])
       await this.usersQueries.clearWebDAVAuthCache(userId)
     } catch (e) {
       this.logger.error({ tag: this.removeUserFromGroup.name, msg: `user (${userId}) or group (${groupId}) does not exist : ${toErrorMessage(e)}` })

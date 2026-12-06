@@ -175,15 +175,19 @@ describe('File versioning (e2e)', () => {
     const shareStore = path.join(versionsPath, FILES_EXTERNAL_VERSIONS_HISTORY_DIRECTORY)
     await fs.mkdir(path.dirname(filePath), { recursive: true })
     await fs.writeFile(filePath, 'before overwrite')
-    await fs.mkdir(shareStore, { recursive: true })
-    await fs.writeFile(path.join(shareStore, 'settings.json'), JSON.stringify({ enabled: true }))
 
-    for (const [destination, payload] of [
-      [rootShare, Buffer.from('through root share')],
-      [childShare, Buffer.from('through child share')]
-    ] as const) {
-      expect((await upload(destination, 'PUT', payload)).state).toBe('complete')
-      await expect(fs.readFile(filePath)).resolves.toEqual(payload)
+    const previousMinFreeSpace = configuration.applications.files.versions.minFreeSpace
+    configuration.applications.files.versions.minFreeSpace = 1
+    try {
+      for (const [destination, payload] of [
+        [rootShare, Buffer.from('through root share')],
+        [childShare, Buffer.from('through child share')]
+      ] as const) {
+        expect((await upload(destination, 'PUT', payload)).state).toBe('complete')
+        await expect(fs.readFile(filePath)).resolves.toEqual(payload)
+      }
+    } finally {
+      configuration.applications.files.versions.minFreeSpace = previousMinFreeSpace
     }
 
     expect(await fs.readdir(versionsPath)).toEqual([FILES_EXTERNAL_VERSIONS_HISTORY_DIRECTORY])
@@ -214,8 +218,6 @@ describe('File versioning (e2e)', () => {
       destinations.set(destination.url, destination)
       storeRoot = path.join(UserModel.getHomePath(user.login), FILES_VERSIONS_NATIVE_DIRECTORY)
       await fs.mkdir(path.dirname(destination.realPath), { recursive: true })
-      await fs.mkdir(storeRoot, { recursive: true })
-      await fs.writeFile(path.join(storeRoot, 'settings.json'), JSON.stringify({ enabled: true }))
     })
 
     async function listRevisions() {
@@ -294,7 +296,6 @@ describe('File versioning (e2e)', () => {
     const restoreOldest = `${API_FILES_VERSIONS_RESTORE}/${OLDEST.revisionId}`
 
     let filePath: string
-    let settingsPath: string
     let historyPath: string
 
     beforeEach(async () => {
@@ -302,9 +303,7 @@ describe('File versioning (e2e)', () => {
       filePath = path.join(externalPath, FILE_NAME)
       const storeRoot = path.join(externalPath, FILES_VERSIONS_DIRECTORY, FILES_EXTERNAL_VERSIONS_HISTORY_DIRECTORY)
       historyPath = path.join(storeRoot, 'active', FILE_NAME)
-      settingsPath = path.join(storeRoot, 'settings.json')
       await fs.mkdir(historyPath, { recursive: true })
-      await fs.writeFile(settingsPath, JSON.stringify({ enabled: true }))
       await fs.writeFile(filePath, CURRENT_CONTENT)
       const current = await fs.stat(filePath, { bigint: true })
       const node: FileVersionNode = {
@@ -571,7 +570,7 @@ describe('File versioning (e2e)', () => {
     })
 
     it('can restore an existing revision while local capture is disabled', async () => {
-      await fs.writeFile(settingsPath, JSON.stringify({ enabled: false }))
+      destinations.get(editable)!.versionsEnabled = false
       const restored = await app.inject({ method: 'POST', url: `${API_FILES_VERSIONS_RESTORE}/${LATEST.revisionId}/${editable}` })
       expect(restored.statusCode, restored.body).toBe(HttpStatus.NO_CONTENT)
       await expect(fs.readFile(filePath, 'utf8')).resolves.toBe(LATEST.content)
@@ -602,8 +601,6 @@ describe('File versioning over WebDAV (e2e)', () => {
       const storeRoot = path.join(UserModel.getHomePath('jo'), FILES_VERSIONS_NATIVE_DIRECTORY)
       const history = path.join(storeRoot, 'active', fileName)
       await fs.mkdir(path.dirname(filePath), { recursive: true })
-      await fs.mkdir(storeRoot, { recursive: true })
-      await fs.writeFile(path.join(storeRoot, 'settings.json'), JSON.stringify({ enabled: true }))
 
       const url = `/webdav/personal/${fileName}`
       const authorization = 'Basic am86cGFzc3dvcmQ='

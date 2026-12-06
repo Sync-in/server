@@ -298,7 +298,9 @@ export class AdminUsersManager {
       await this.checkGroupNameExists(updateGroupDto.name)
     }
     const affectedUserIds =
-      updateGroupDto.permissions !== undefined ? await this.adminQueries.usersQueries.allUserIdsFromGroupsAndSubGroups([groupId]) : []
+      updateGroupDto.permissions !== undefined || updateGroupDto.parentId !== undefined
+        ? await this.adminQueries.usersQueries.allUserIdsFromGroupsAndSubGroups([groupId])
+        : []
     if (!(await this.adminQueries.updateGroup(groupId, updateGroupDto))) {
       throw new HttpException('Unable to update group', HttpStatus.INTERNAL_SERVER_ERROR)
     }
@@ -316,6 +318,7 @@ export class AdminUsersManager {
     const affectedUserIds = await this.adminQueries.usersQueries.allUserIdsFromGroupsAndSubGroups([groupId])
     if (await this.adminQueries.deleteGroup(groupId)) {
       if (affectedUserIds.length) {
+        await this.adminQueries.usersQueries.clearSpaceAndSharePermissions(affectedUserIds)
         await this.adminQueries.usersQueries.clearWebDAVAuthCache(affectedUserIds)
       }
       this.logger.log({ tag: this.deleteGroup.name, msg: `group (${groupId}) was deleted` })

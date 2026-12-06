@@ -38,7 +38,7 @@ import { UserModel } from '../../users/models/user.model.js'
 import { groups } from '../../users/schemas/groups.schema.js'
 import { usersGroups } from '../../users/schemas/users-groups.schema.js'
 import { userFullNameSQL, users } from '../../users/schemas/users.schema.js'
-import { SPACE_ROLE } from '../constants/spaces.js'
+import { SPACE_ALIAS, SPACE_PERSONAL, SPACE_ROLE } from '../constants/spaces.js'
 import type { SpaceMemberDto } from '../dto/create-or-update-space.dto.js'
 import type { SpaceBrowserRootFile } from '../interfaces/space-browser-root-file.interface.js'
 import type { SpaceMemberUpdate } from '../interfaces/space-diff.interface.js'
@@ -149,6 +149,7 @@ export class SpacesQueries {
           storageUsage: spaces.storageUsage,
           storageQuota: spaces.storageQuota,
           storageIndexing: spaces.storageIndexing,
+          versionsEnabled: spaces.versionsEnabled,
           createdAt: spaces.createdAt,
           modifiedAt: spaces.modifiedAt,
           disabledAt: spaces.disabledAt,
@@ -682,8 +683,13 @@ export class SpacesQueries {
     return r.map((s) => new SpaceProps(s as Partial<SpaceProps>))
   }
 
-  @CacheDecorator()
-  permissions(userId: number, spaceAlias: string, rootAlias: string | null): Promise<Partial<SpaceEnv> | null> {
+  @CacheDecorator(300)
+  async permissions(userId: number, spaceAlias: string, rootAlias: string | null): Promise<Partial<SpaceEnv> | null> {
+    if (spaceAlias === SPACE_ALIAS.PERSONAL) {
+      // Cache the user's versioning setting with their personal space permissions.
+      const [user] = await this.db.select({ versionsEnabled: users.versionsEnabled }).from(users).where(eq(users.id, userId)).limit(1)
+      return { ...SPACE_PERSONAL, versionsEnabled: user?.versionsEnabled ?? SPACE_PERSONAL.versionsEnabled }
+    }
     return rootAlias ? this.spaceAndRootPermissions(userId, spaceAlias, rootAlias) : this.spacePermissions(userId, spaceAlias)
   }
 
@@ -741,6 +747,21 @@ export class SpacesQueries {
     return this.filesQueries.getOrCreateSpaceFile(fileId, file, dbFile, options)
   }
 
+  async clearPersonalSpacePermissions(userId: number): Promise<void> {
+    try {
+      await this.cache.mdel([this.cache.genSlugKey(this.constructor.name, this.permissions.name, userId, SPACE_ALIAS.PERSONAL, null)])
+    } catch (e) {
+      this.logger.warn({
+        tag: this.clearPersonalSpacePermissions.name,
+        msg: `Unable to invalidate personal space permissions for user (${userId}) : ${toErrorMessage(e)}`
+      })
+    }
+  }
+
+  clearCachePermissionEntries(spaceAlias: string): Promise<void> {
+    return this.clearCachePattern(this.cache.genSlugKey(this.constructor.name, this.permissions.name, '*', spaceAlias, '*'))
+  }
+
   async clearCachePermissions(spaceAlias: string, rootAliases?: string[], userIds?: number[]) {
     const uIds = userIds ?? ['*']
     for (const uid of uIds) {
@@ -756,15 +777,23 @@ export class SpacesQueries {
         patterns.push(this.cache.genSlugKey(this.constructor.name, this.spaces.name, uid))
         patterns.push(this.cache.genSlugKey(this.constructor.name, this.spaces.name, uid, '*'))
         // clear cache on spaces and roots
-        patterns.push(this.cache.genSlugKey(...basePattern), this.cache.genSlugKey(...basePattern, '*'))
+        patterns.push(this.cache.genSlugKey(...basePattern, '*'))
       }
       for (const p of patterns) {
-        const keys = await this.cache.keys(p)
-        if (keys.length) {
-          this.logger.verbose({ tag: this.clearCachePermissions.name, msg: `${JSON.stringify(keys)}` })
-          this.cache.mdel(keys).catch((e: Error) => this.logger.error({ tag: this.clearCachePermissions.name, msg: toErrorMessage(e) }))
-        }
+        await this.clearCachePattern(p)
       }
+    }
+  }
+
+  private async clearCachePattern(pattern: string): Promise<void> {
+    try {
+      const keys = await this.cache.keys(pattern)
+      if (keys.length) {
+        this.logger.verbose({ tag: this.clearCachePattern.name, msg: JSON.stringify(keys) })
+        await this.cache.mdel(keys)
+      }
+    } catch (e) {
+      this.logger.error({ tag: this.clearCachePattern.name, msg: toErrorMessage(e) })
     }
   }
 
@@ -786,6 +815,7 @@ export class SpacesQueries {
         alias: spaces.alias,
         name: spaces.name,
         enabled: spaces.enabled,
+        versionsEnabled: spaces.versionsEnabled,
         permissions: spacesMembers.permissions,
         role: spacesMembers.role
       } satisfies Partial<Record<keyof SpaceEnv, any>>
@@ -796,6 +826,7 @@ export class SpacesQueries {
         alias: unionAlias.alias,
         name: unionAlias.name,
         enabled: unionAlias.enabled,
+        versionsEnabled: unionAlias.versionsEnabled,
         permissions: spaceGroupConcatPermissions(unionAlias.permissions),
         role: max(unionAlias.role)
       } satisfies Partial<Record<keyof SpaceEnv, any>>
@@ -813,6 +844,7 @@ export class SpacesQueries {
         alias: spaces.alias,
         name: spaces.name,
         enabled: spaces.enabled,
+        versionsEnabled: spaces.versionsEnabled,
         permissions: spacesMembers.permissions,
         role: spacesMembers.role,
         rootId: sql`${spacesRoots.id}`.as('rootId'),
@@ -840,6 +872,7 @@ export class SpacesQueries {
         alias: unionAlias.alias,
         name: unionAlias.name,
         enabled: unionAlias.enabled,
+        versionsEnabled: unionAlias.versionsEnabled,
         permissions: spaceGroupConcatPermissions(unionAlias.permissions),
         role: sql<SPACE_ROLE>`MAX(${unionAlias.role})`,
         root: {

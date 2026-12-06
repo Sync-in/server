@@ -20,6 +20,8 @@ import { isPathExists, removeFiles, sanitizeName, temporaryFilePath } from '../.
 import { NOTIFICATION_APP, NOTIFICATION_APP_EVENT } from '../../notifications/constants/notifications.js'
 import type { NotificationContent } from '../../notifications/interfaces/notification-properties.interface.js'
 import { NotificationsManager } from '../../notifications/services/notifications-manager.service.js'
+import { SharesQueries } from '../../shares/services/shares-queries.service.js'
+import { SpacesQueries } from '../../spaces/services/spaces-queries.service.js'
 import { GROUP_TYPE } from '../constants/group.js'
 import { MEMBER_TYPE } from '../constants/member.js'
 import {
@@ -60,7 +62,9 @@ export class UsersManager {
     public readonly usersQueries: UsersQueries,
     private readonly adminUsersManager: AdminUsersManager,
     private readonly notificationsManager: NotificationsManager,
-    private readonly cache: Cache
+    private readonly cache: Cache,
+    private readonly spacesQueries: SpacesQueries,
+    private readonly sharesQueries: SharesQueries
   ) {}
 
   async fromUserId(id: number): Promise<UserModel | null> {
@@ -273,6 +277,13 @@ export class UsersManager {
     if (!(await this.usersQueries.updateUserOrGuest(user.id, userStorageIndexingDto))) {
       throw new HttpException('Unable to update full-text search preference', HttpStatus.INTERNAL_SERVER_ERROR)
     }
+  }
+
+  async updateFileVersioning(user: UserModel, versionsEnabled: boolean): Promise<void> {
+    if (!(await this.usersQueries.updateUserOrGuest(user.id, { versionsEnabled }))) {
+      throw new HttpException('Unable to update file versioning preference', HttpStatus.INTERNAL_SERVER_ERROR)
+    }
+    await Promise.all([this.spacesQueries.clearPersonalSpacePermissions(user.id), this.sharesQueries.clearPersonalSpaceSharePermissions(user.id)])
   }
 
   async updateAvatar(req: FastifyAuthenticatedRequest) {

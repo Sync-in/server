@@ -77,11 +77,10 @@ describe(FilesVersionStore.name, () => {
       realPath: filePath,
       dbFile: { shareExternalId },
       root: { externalPath: root },
+      versionsEnabled: true,
       willExceedQuota: () => false
     } as unknown as SpaceEnv
     storeRoot = path.join(root, FILES_VERSIONS_DIRECTORY, FILES_EXTERNAL_VERSIONS_HISTORY_DIRECTORY)
-    await fs.mkdir(storeRoot, { recursive: true })
-    await fs.writeFile(path.join(storeRoot, 'settings.json'), JSON.stringify({ enabled: true }))
 
     const creation = await store.prepareWrite(user, space, filePath)
     if (!creation) throw new Error('Creation was not tracked')
@@ -438,7 +437,6 @@ describe(FilesVersionStore.name, () => {
 
       expect(cache.compareAndSwap).not.toHaveBeenCalled()
       expect((await fs.readdir(revisionsPath)).sort()).toEqual(revisionNames)
-      await expect(fs.readFile(path.join(storeRoot, 'settings.json'), 'utf8')).resolves.toBe(JSON.stringify({ enabled: true }))
     } finally {
       resolvePath.mockRestore()
       now.mockRestore()
@@ -744,14 +742,13 @@ describe(FilesVersionStore.name, () => {
       const activeScope = {
         inPersonalSpace: true,
         dbFile: { ownerId: user.id, path: 'native.txt', inTrash: false },
+        versionsEnabled: true,
         willExceedQuota: () => false
       } as unknown as SpaceEnv
       const trashScope = { ownerId: user.id, path: 'native-dated.txt', inTrash: true }
       const nativeStore = path.join(UserModel.getHomePath(user.login), FILES_VERSIONS_NATIVE_DIRECTORY)
       await fs.mkdir(path.dirname(activePath), { recursive: true })
       await fs.mkdir(path.dirname(trashPath), { recursive: true })
-      await fs.mkdir(nativeStore, { recursive: true })
-      await fs.writeFile(path.join(nativeStore, 'settings.json'), JSON.stringify({ enabled: true }))
       const initialWrite = await store.prepareWrite(owner, activeScope, activePath)
       if (!initialWrite) throw new Error('Native file was not tracked')
       await fs.writeFile(activePath, 'native content')

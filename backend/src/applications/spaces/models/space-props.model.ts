@@ -14,6 +14,7 @@ export class SpaceProps implements Space {
   storageQuota!: Space['storageQuota']
   storageUsage!: Space['storageUsage']
   storageIndexing!: Space['storageIndexing']
+  versionsEnabled!: Space['versionsEnabled']
   modifiedAt!: Space['modifiedAt']
   disabledAt!: Space['disabledAt']
   createdAt!: Space['createdAt']

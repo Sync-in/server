@@ -3,7 +3,7 @@
 > V1 design. See the [French design](./versions_fr.md) and implementation status in the [implementation
 > plan](./implementation_plan_fr.md).
 
-The filesystem holds the complete history, including revision contents, metadata and local settings. Existing application services resolve
+The filesystem holds the complete history, including revision contents and metadata. Existing application services resolve
 spaces, storage bindings and current permissions. The scheduler uses those services to find storage for retention.
 
 Capture covers personal and collaborative spaces, their external roots and root external shares. The API lists, downloads and restores
@@ -19,13 +19,12 @@ revisions of active regular files. Ordinary and child shares use the history of 
 
 The table shows the default native paths. The `versions` directory always uses the configured home and moves with it when it is renamed.
 An external repository is identified by its physical path resolved through `realpath`. Space roots and external shares resolving to
-the same path share the same history and, in the current implementation, `settings.json`. Child shares use their source repository.
+the same path share the same history. Child shares use their source repository.
 
 All roots use the same sparse layout, based on the file path relative to the resolved source repository.
 
 ```text
 <versions-root>/
-├── settings.json
 ├── active/
 │   └── Documents/
 │       └── budget.xlsx/
@@ -171,13 +170,13 @@ deletes](../core/services/files-manager.service.ts) · [Trash resolution](../../
 
 ## Activation, quota and retention
 
-In the current implementation, global configuration under `applications.files.versions` defaults to disabled.
+Global configuration under `applications.files.versions` defaults to enabled.
 
 ```yaml
 applications:
   files:
     versions:
-      enabled: false
+      enabled: true
       minFreeSpace: 1073741824
       retention:
         mode: auto
@@ -185,21 +184,19 @@ applications:
         maxVersionAgeDays: 0
 ```
 
-A local `settings.json` with `"enabled": true` opts in. An absent file means disabled. Native repositories read it in their home's
-`versions/` directory. External repositories read it in `.sync-in-versions/history/` and share that setting across bindings of the same
-canonical root. Ordinary and child shares inherit from their backing source.
+MariaDB stores the local `versionsEnabled` flag on users, spaces and root external shares. The server resolves it with permissions and passes it through `SpaceEnv`. The local default is `true`.
 
-The [planned fourth batch](./implementation_plan_fr.md#4-ajouter-linterface-et-gérer-lactivation-locale) adds a switch for personal storage,
+The interface offers a switch for personal storage,
 each collaborative space, and each root external share. A space's switch covers its native storage and all of its external roots.
 Ordinary and child shares inherit their source's setting. Independent bindings to the same canonical folder still share its history,
 while each write follows the setting of the space or root external share used to access it.
 
-Once these switches are available, the global default will become `true`. An explicit global `false` takes precedence. The local default
-will also be `true` for newly created contexts and existing contexts without an explicit setting.
+An explicit global `false` takes precedence.
 
 A local opt-out stops new captures and leaves existing history accessible. Tracked files keep updating their metadata and continue to follow
-lifecycle changes and retention. Global deactivation suspends capture, retention and the version APIs. Activation applies to subsequent
-writes with no backfill.
+lifecycle changes and retention. Global deactivation suspends capture, retention and the version APIs. Sync-in continues to move or detach
+existing histories when files are moved, deleted or recreated. Re-enabling versioning resumes capture on subsequent writes. Histories
+already orphaned before this change require separate handling.
 
 Versions and metadata consume the ordinary quota at their full logical size, including reflinks. Capture checks the quota of the authorized
 write context and the target volume's free space. The authorized repository ID serves quota accounting. The external version repository is

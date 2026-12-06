@@ -10,12 +10,13 @@ import type { Space } from '../schemas/space.interface.js'
 import { dbFileFromSpace, realPathFromSpace } from '../utils/paths.js'
 import { getEnvPermissions, removePermissions } from '../utils/permissions.js'
 
-export class SpaceEnv implements Pick<Space, 'id' | 'alias' | 'name' | 'enabled'> {
+export class SpaceEnv implements Pick<Space, 'id' | 'alias' | 'name' | 'enabled' | 'versionsEnabled'> {
   /* the space environment determines the context of access, permissions and the targeted resource */
   id!: number
   alias!: string
   name!: string
   enabled: boolean = true
+  versionsEnabled = true
   // space or share permissions
   permissions!: string
   role!: SPACE_ROLE

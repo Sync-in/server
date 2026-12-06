@@ -8,6 +8,7 @@ import {
   API_USERS_ME,
   API_USERS_MY_APP_PASSWORDS,
   API_USERS_MY_AVATAR,
+  API_USERS_MY_FILE_VERSIONING,
   API_USERS_MY_GROUPS,
   API_USERS_MY_GROUPS_BROWSE,
   API_USERS_MY_GROUPS_LEAVE,
@@ -30,6 +31,7 @@ import type {
 import type { SearchMembersDto } from '@sync-in-server/backend/src/applications/users/dto/search-members.dto'
 import {
   UserAppPasswordDto,
+  UserFileVersioningDto,
   UserLanguageDto,
   UserNotificationDto,
   UserPreferencesDto,
@@ -276,6 +278,10 @@ export class UserService {
 
   changeStorageIndexing(userStorageIndexingDto: UserStorageIndexingDto): Observable<any> {
     return this.http.put(API_USERS_MY_STORAGE_INDEXING, userStorageIndexingDto)
+  }
+
+  changeFileVersioning(dto: UserFileVersioningDto): Observable<void> {
+    return this.http.put<void>(API_USERS_MY_FILE_VERSIONING, dto)
   }
 
   changeOnlineStatus(status: USER_ONLINE_STATUS, store: boolean = true) {

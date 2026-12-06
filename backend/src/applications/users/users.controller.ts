@@ -26,6 +26,8 @@ import { searchMembersSchema, type ValidatedSearchMembersDto } from './dto/searc
 import {
   type UserAppPasswordDto,
   userAppPasswordSchema,
+  type UserFileVersioningDto,
+  userFileVersioningSchema,
   type UserLanguageDto,
   userLanguageSchema,
   type UserNotificationDto,
@@ -113,6 +115,12 @@ export class UsersController {
   @UserHaveRole(USER_ROLE.USER)
   updateStorageIndexing(@GetUser() user: UserModel, @Body({ schema: userStorageIndexingSchema }) userStorageIndexingDto: UserStorageIndexingDto) {
     return this.usersManager.updateStorageIndexing(user, userStorageIndexingDto)
+  }
+
+  @Put(`${USERS_ROUTE.ME}/${USERS_ROUTE.FILE_VERSIONING}`)
+  @UserHaveRole(USER_ROLE.USER)
+  updateFileVersioning(@GetUser() user: UserModel, @Body({ schema: userFileVersioningSchema }) dto: UserFileVersioningDto): Promise<void> {
+    return this.usersManager.updateFileVersioning(user, dto.versionsEnabled)
   }
 
   @Get(`${USERS_ROUTE.AVATAR}/:login`)

@@ -35,6 +35,7 @@ const serializedUserSchema = z
     storageUsage: z.number().nullable(),
     storageQuota: z.number().nullable(),
     storageIndexing: z.boolean(),
+    versionsEnabled: z.boolean(),
     passwordAttempts: z.number(),
     currentIp: z.string().nullable(),
     lastIp: z.string().nullable(),
@@ -90,6 +91,7 @@ export class UserModel implements Omit<User, 'password' | 'permissions'> {
   storageUsage!: number | null
   storageQuota!: number | null
   storageIndexing!: boolean
+  versionsEnabled!: boolean
   passwordAttempts!: number
   currentIp!: string | null
   lastIp!: string | null

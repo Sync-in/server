@@ -59,11 +59,7 @@ export class FilesVersions {
     stagedPath?: string,
     incoming?: FileVersionIncomingFile
   ): Promise<FileVersionWrite | undefined> {
-    // Preserve the previous file before its replacement and let the upload proceed if versioning fails.
-    if (!this.store.enabled) {
-      this.logger.verbose({ tag: this.prepareWrite.name, msg: `Skipping ${publishedPath}: versioning is disabled globally` })
-      return
-    }
+    // Let the upload proceed if preparing a revision or tracking its existing history fails.
     try {
       return await this.store.prepareWrite(user, space, publishedPath, stagedPath, incoming)
     } catch (error) {
@@ -134,7 +130,6 @@ export class FilesVersions {
     move: () => Promise<T>
   ): Promise<T> {
     // Record the affected history branches before the filesystem move.
-    if (!this.store.enabled) return move()
     let from: FileVersionTarget | undefined
     let to: FileVersionTarget | undefined
     let snapshot: FileVersionMove | undefined
@@ -160,7 +155,7 @@ export class FilesVersions {
     try {
       if (snapshot && to) {
         const movedLocations = await this.store.moveHistory(snapshot, to)
-        if (movedLocations.length) {
+        if (this.store.enabled && movedLocations.length) {
           // Queue the new paths without making the file operation wait for every cache write.
           setImmediate(() => {
             void this.markHistories(movedLocations).catch((error) => {
@@ -224,10 +219,6 @@ export class FilesVersions {
     sourceMustBe?: FileVersionDetachGuard['sourceMustBe']
   ): Promise<void> {
     // Remember the branch before the filesystem operation so a different branch stays in place.
-    if (!this.store.enabled) {
-      await operation()
-      return
-    }
     let target: FileVersionTarget | undefined
     let identity: FileVersionHistoryIdentity | undefined
     try {

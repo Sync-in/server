@@ -1,3 +1,5 @@
+import { SharesQueries } from '../../shares/services/shares-queries.service.js'
+import { SpacesQueries } from '../../spaces/services/spaces-queries.service.js'
 import { HttpStatus } from '@nestjs/common'
 import { Test, TestingModule } from '@nestjs/testing'
 import bcrypt from 'bcryptjs'
@@ -114,6 +116,8 @@ describe(UsersManager.name, () => {
         AdminUsersManager,
         AdminUsersQueries,
         UsersManager,
+        { provide: SharesQueries, useValue: {} },
+        { provide: SpacesQueries, useValue: {} },
         UsersQueries,
         {
           provide: FilesQuotaManager,

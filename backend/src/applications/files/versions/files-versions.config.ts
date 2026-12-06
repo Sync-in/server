@@ -1,7 +1,7 @@
 import { z } from 'zod'
 
 export const FilesVersionsConfigSchema = z.looseObject({
-  enabled: z.boolean().default(false),
+  enabled: z.boolean().default(true),
   minFreeSpace: z.number().int().min(0).default(1073741824),
   retention: z
     .looseObject({

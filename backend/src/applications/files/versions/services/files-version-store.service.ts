@@ -200,11 +200,12 @@ export class FilesVersionStore {
       return
     }
 
-    const enabled = await this.isEnabled(target)
-    if (!enabled && !(await this.checkDirectory(target.storeAnchor, target.historyPath))) {
+    // Even when capture is suspended, a creation can supersede an existing history.
+    const captureEnabled = this.enabled && space.versionsEnabled
+    if (!captureEnabled && !(await this.checkDirectory(target.storeAnchor, target.historyPath))) {
       this.logger.verbose({
         tag: this.prepareWrite.name,
-        msg: `Skipping version tracking: repository has not opted in via ${path.join(target.storeRoot, 'settings.json')}`
+        msg: 'Skipping version tracking: capture is disabled for this context'
       })
       return
     }
@@ -216,7 +217,7 @@ export class FilesVersionStore {
 
     const previous = await this.sourceFingerprint(target)
     const write: FileVersionWrite = { target, previous, staged }
-    if (enabled && previous && !space.willExceedQuota(Math.max(previous.size, staged?.size ?? previous.size))) {
+    if (captureEnabled && previous && !space.willExceedQuota(Math.max(previous.size, staged?.size ?? previous.size))) {
       try {
         write.preparedRevision = await this.preparePreviousRevision(target, previous, incoming)
       } catch (error) {
@@ -552,7 +553,12 @@ export class FilesVersionStore {
     if (incoming) incomingSize = 'size' in incoming ? incoming.size : await fileSize(incoming.path).catch(() => 0)
     const { minFreeSpace } = configuration.applications.files.versions
     if (minFreeSpace > 0 || incomingSize > 0) {
-      const { bavail, bsize } = await fs.statfs(target.storeRoot)
+      const { bavail, bsize } = await fs.statfs(target.storeRoot).catch(async (error: NodeJS.ErrnoException) => {
+        if (error.code !== 'ENOENT') throw error
+        // The first overwrite can happen before the version store exists.
+        await this.checkDirectory(target.storeAnchor, target.storeRoot, true)
+        return fs.statfs(target.storeRoot)
+      })
       const available = bavail * bsize
       // The archived content keeps the blocks that truncating the live file would otherwise free.
       if (available < incomingSize || (minFreeSpace > 0 && available - previous.size < minFreeSpace)) {
@@ -704,12 +710,6 @@ export class FilesVersionStore {
           ? externalQuotaKey
           : genQuotaCacheKey(location.id, location.type === 'user' ? FILE_REPOSITORY.USER : FILE_REPOSITORY.SPACE, true)
     }
-  }
-
-  private async isEnabled(target: FileVersionTarget): Promise<boolean> {
-    // Reads the local opt-in from the settings of the owning repository.
-    if (!(await this.checkDirectory(target.storeAnchor, target.storeRoot))) return false
-    return (await this.readJson<{ enabled: boolean }>(path.join(target.storeRoot, 'settings.json')))?.enabled === true
   }
 
   private async sourceFingerprint(target: FileVersionTarget): Promise<FileVersionFingerprint | undefined> {

@@ -7,6 +7,8 @@ export interface ServerFilesTransfersConfig {
 }
 
 export interface ServerFilesConfig {
+  contentIndexingEnabled: boolean
+  versionsEnabled: boolean
   transfers: ServerFilesTransfersConfig
   editors: FileEditorProviders
   sampleDocuments: DocumentTypes

@@ -15,6 +15,7 @@ export class SpaceModel implements Space {
   storageQuota!: number
   storageUsage!: number
   storageIndexing!: boolean
+  versionsEnabled!: boolean
   modifiedAt!: Date
   disabledAt!: Date
   createdAt!: Date

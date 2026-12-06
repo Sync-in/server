@@ -1,3 +1,5 @@
+import { SharesQueries } from '../shares/services/shares-queries.service.js'
+import { SpacesQueries } from '../spaces/services/spaces-queries.service.js'
 import { JwtService } from '@nestjs/jwt'
 import { Test, TestingModule } from '@nestjs/testing'
 import { AuthManager } from '../../authentication/auth.service.js'
@@ -37,6 +39,8 @@ describe(AdminUsersController.name, () => {
         AdminUsersManager,
         AdminUsersQueries,
         UsersManager,
+        { provide: SharesQueries, useValue: {} },
+        { provide: SpacesQueries, useValue: {} },
         UsersQueries
       ]
     }).compile()

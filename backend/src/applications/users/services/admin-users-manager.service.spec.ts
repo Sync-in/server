@@ -60,6 +60,7 @@ describe(AdminUsersManager.name, () => {
       checkUserExists: Mock
       searchUsersOrGroups: Mock
       clearWhiteListCaches: Mock
+      clearSpaceAndSharePermissions: Mock
       clearWebDAVAuthCache: Mock
       allUserIdsFromGroupsAndSubGroups: Mock
     }
@@ -106,6 +107,7 @@ describe(AdminUsersManager.name, () => {
         checkUserExists: vi.fn(),
         searchUsersOrGroups: vi.fn(),
         clearWhiteListCaches: vi.fn(),
+        clearSpaceAndSharePermissions: vi.fn(),
         clearWebDAVAuthCache: vi.fn(),
         allUserIdsFromGroupsAndSubGroups: vi.fn().mockResolvedValue([])
       },

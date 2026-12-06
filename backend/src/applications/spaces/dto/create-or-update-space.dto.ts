@@ -48,6 +48,7 @@ export const createOrUpdateSpaceSchema = z.object({
     .transform((value) => (value === 0 ? null : value))
     .default(null),
   storageIndexing: z.boolean().nullish(),
+  versionsEnabled: z.boolean().optional(),
   roots: z.array(spaceRootSchema).nullish(),
   // contains managers (users)
   managers: membersWithRoleSchema(SPACE_ROLE.IS_MANAGER, 1),

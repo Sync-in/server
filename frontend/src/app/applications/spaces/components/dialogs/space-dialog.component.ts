@@ -69,6 +69,7 @@ export class SpaceDialogComponent implements OnInit {
     name: '',
     createdAt: new Date(),
     enabled: true,
+    versionsEnabled: true,
     storageUsage: 0,
     storageQuota: null
   } as SpaceProps)
@@ -99,7 +100,7 @@ export class SpaceDialogComponent implements OnInit {
   protected readonly viewSpace = signal<SpaceModel>(undefined, { equal: () => false })
   private readonly injector = inject(Injector)
   private memberSearchService!: Pick<UserService, 'searchMembers'> | Pick<AdminService, 'searchMembers'>
-  private readonly store = inject(StoreService)
+  protected readonly store = inject(StoreService)
   private readonly spacesService = inject(SpacesService)
   private readonly linksService = inject(LinksService)
   protected readonly user: UserType = this.store.user()
@@ -171,7 +172,13 @@ export class SpaceDialogComponent implements OnInit {
   }
 
   toggleFullTextSearchFromCard() {
+    if (!this.store.server().files.contentIndexingEnabled) return
     this.space.storageIndexing = !this.space.storageIndexing
+  }
+
+  toggleVersioningFromCard() {
+    if (!this.store.server().files.versionsEnabled) return
+    this.space.versionsEnabled = !this.space.versionsEnabled
   }
 
   onCancel() {

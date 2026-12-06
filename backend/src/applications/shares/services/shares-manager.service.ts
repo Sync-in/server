@@ -77,6 +77,10 @@ export class SharesManager {
     return this.sharesQueries.listSpaceShares(spaceId)
   }
 
+  clearSpaceSharePermissions(spaceId: number): Promise<void> {
+    return this.sharesQueries.clearSpaceSharePermissions(spaceId)
+  }
+
   listChildShares(user: UserModel, shareId: number): Promise<ShareChild[]> {
     return this.sharesQueries.listChildShares(user.id, shareId, +user.isAdmin)
   }
@@ -149,6 +153,7 @@ export class SharesManager {
         throw new HttpException(toErrorMessage(e), e instanceof FileError ? e.httpCode : HttpStatus.INTERNAL_SERVER_ERROR)
       }
       share.ownerId = null
+      share.versionsEnabled = createOrUpdateShareDto.versionsEnabled
     } else {
       /* SPACES CASE */
       share.externalPath = null
@@ -248,26 +253,33 @@ export class SharesManager {
     // asAdmin: true if the user is the owner of the parent share or if the share is requested from the administration
     const share: ShareProps = await this.getShareWithMembers(user, shareId, asAdmin)
     // check and update share info
-    let renamedShareAlias: string | undefined
     const shareDiffProps: Partial<ShareProps> = { modifiedAt: new Date() }
-    const props = ['name', 'description', 'enabled', 'storageQuota', 'storageIndexing'] as const
+    const props = ['name', 'description', 'enabled', 'storageQuota', 'storageIndexing', 'versionsEnabled'] as const
     for (const prop of props) {
       if (createOrUpdateShareDto[prop] !== share[prop]) {
-        ;(shareDiffProps as Record<string, unknown>)[prop] = createOrUpdateShareDto[prop]
         if (prop === 'name') {
-          renamedShareAlias = share.alias
-          shareDiffProps.alias = await this.uniqueShareAlias(shareDiffProps.name!, shareId)
+          shareDiffProps.alias = await this.uniqueShareAlias(createOrUpdateShareDto[prop]!, shareId)
         } else if (prop === 'enabled') {
-          shareDiffProps.disabledAt = shareDiffProps[prop] ? null : new Date()
+          shareDiffProps.disabledAt = createOrUpdateShareDto[prop] ? null : new Date()
+        } else if (prop === 'versionsEnabled') {
+          if (createOrUpdateShareDto[prop] === undefined || !share.externalPath || share.parent?.id) continue
         }
+        ;(shareDiffProps as Record<string, unknown>)[prop] = createOrUpdateShareDto[prop]
       }
     }
     // update in db
     if (!(await this.sharesQueries.updateShare(shareId, shareDiffProps))) {
       throw new HttpException('Unable to update share', HttpStatus.INTERNAL_SERVER_ERROR)
     }
-    if (renamedShareAlias) {
-      void this.sharesQueries.clearCachePermissions(renamedShareAlias)
+    if (shareDiffProps.versionsEnabled !== undefined || shareDiffProps.enabled !== undefined) {
+      const aliases = [share.alias, shareDiffProps.alias ?? share.alias]
+      if (shareDiffProps.versionsEnabled !== undefined) {
+        aliases.push(...(await this.sharesQueries.childShareAliasesForInvalidation(shareId)))
+      }
+      if (shareDiffProps.alias !== undefined) await this.sharesQueries.clearCacheIdentities()
+      await this.sharesQueries.clearCachePermissionEntries(aliases)
+    } else if (shareDiffProps.alias !== undefined) {
+      void this.sharesQueries.clearCachePermissions(share.alias)
     }
     // update quota in cache
     if ('storageQuota' in shareDiffProps) {
@@ -1036,13 +1048,16 @@ export class SharesManager {
     const where = { ...(asParent ? { parentId: shareId } : { id: shareId }), ...(ownerIds !== 'all' && { ownerId: ownerIds }) }
     for (const share of await this.sharesQueries.selectShares(where)) {
       try {
+        // An external root has no owner, so member-based invalidation misses its permission entries.
+        if (share.ownerId === null) {
+          const childAliases = await this.sharesQueries.childShareAliasesForInvalidation(share.id)
+          await this.sharesQueries.deleteShare(share.id)
+          await this.sharesQueries.clearCachePermissionEntries([share.alias, ...childAliases])
+          this.logger.log({ tag: this.removeShareFromOwners.name, msg: `external share *${share.alias}* (${share.id}) was removed` })
+          continue
+        }
         // store current child shares members before delete parent share
-        const members: ShareChildMember[] = await this.sharesQueries.membersFromChildSharesPermissions(
-          share.id,
-          [share.ownerId as number],
-          undefined,
-          false
-        )
+        const members: ShareChildMember[] = await this.sharesQueries.membersFromChildSharesPermissions(share.id, [share.ownerId], undefined, false)
         await this.sharesQueries.deleteShare(share.id)
         this.logger.log({
           tag: this.removeShareFromOwners.name,

@@ -50,6 +50,7 @@ export const SPACE_PERSONAL = {
   id: 0,
   alias: SPACE_ALIAS.PERSONAL,
   name: SPACE_ALIAS.PERSONAL,
+  versionsEnabled: true,
   permissions: '' // by default, no rights are given on the space unless a resource is targeted
 } as const
 
@@ -58,5 +59,6 @@ export const SPACE_SHARES = {
   id: 0,
   alias: SPACE_REPOSITORY.SHARES,
   name: SPACE_REPOSITORY.SHARES,
+  versionsEnabled: false,
   permissions: '' // by default, no rights are given on the share unless a resource is targeted
 } as const

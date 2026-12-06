@@ -48,6 +48,7 @@ export class UserPreferencesComponent implements OnInit {
       this.store.server().files.editors.collabora && (this.store.server().files.editors.onlyoffice || this.store.server().files.editors.eurooffice)
   )
   protected readonly updatingShowHiddenFiles = signal(false)
+  protected readonly updatingFileVersioning = signal(false)
   private readonly onlyOfficeEditorEnabled = this.store.server().files.editors.onlyoffice
   protected readonly editors: Record<string, NonNullable<UserPreferences['editor']>> = {
     [COLLABORA_APP_LOCK]: COLLABORA_EDITOR,
@@ -100,6 +101,7 @@ export class UserPreferencesComponent implements OnInit {
   }
 
   updateStorageIndexing(status: boolean) {
+    if (!this.store.server().files.contentIndexingEnabled) return
     this.userService.changeStorageIndexing({ storageIndexing: status }).subscribe({
       next: () => {
         this.updateUser({ storageIndexing: status })
@@ -107,6 +109,21 @@ export class UserPreferencesComponent implements OnInit {
       },
       error: (e: HttpErrorResponse) => this.layout.sendNotification('error', 'Configuration', 'Unable to update full-text search preference', e)
     })
+  }
+
+  updateFileVersioning(versionsEnabled: boolean) {
+    if (!this.store.server().files.versionsEnabled || this.updatingFileVersioning()) return
+    this.updatingFileVersioning.set(true)
+    this.userService
+      .changeFileVersioning({ versionsEnabled })
+      .pipe(finalize(() => this.updatingFileVersioning.set(false)))
+      .subscribe({
+        next: () => {
+          this.updateUser({ versionsEnabled })
+          this.layout.sendNotification('info', 'Configuration', 'File versioning preference updated')
+        },
+        error: (e: HttpErrorResponse) => this.layout.sendNotification('error', 'Configuration', 'Unable to update file versioning preference', e)
+      })
   }
 
   updateTheme(theme: UserPreferences['theme']) {

@@ -18,6 +18,8 @@ import {
   dbGetInsertedId,
   dbParseJson
 } from '../../../infrastructure/database/utils.js'
+import { SharesQueries } from '../../shares/services/shares-queries.service.js'
+import { SpacesQueries } from '../../spaces/services/spaces-queries.service.js'
 import { GROUP_TYPE, GROUP_VISIBILITY } from '../constants/group.js'
 import { MEMBER_TYPE } from '../constants/member.js'
 import { USER_GROUP_ROLE, USER_MAX_PASSWORD_ATTEMPTS, USER_ONLINE_STATUS, USER_PERMS_SEP, USER_ROLE } from '../constants/user.js'
@@ -542,7 +544,8 @@ export class UsersQueries {
   }
 
   async deletePersonalGroup(groupId: number): Promise<boolean> {
-    return dbCheckAffectedRows(
+    const userIds = await this.allUserIdsFromGroupsAndSubGroups([groupId])
+    const deleted = dbCheckAffectedRows(
       await this.db
         .delete(groups)
         .where(and(eq(groups.id, groupId), eq(groups.type, GROUP_TYPE.PERSONAL)))
@@ -550,6 +553,8 @@ export class UsersQueries {
       1,
       false
     )
+    if (deleted) await this.clearSpaceAndSharePermissions(userIds)
+    return deleted
   }
 
   async createPersonalGroup(managerId: number, userCreateOrUpdateGroupDto: UserCreateOrUpdateGroupDto): Promise<Group['id']> {
@@ -587,10 +592,12 @@ export class UsersQueries {
       try {
         await this.db.insert(usersGroups).values(members.add.map((m) => ({ userId: m.id, groupId: groupId, role: m.groupRole })))
         // clear cache
-        void this.clearWhiteListCaches(members.add.map((m) => m.id))
+        const userIds = members.add.map((m) => m.id)
+        void this.clearWhiteListCaches(userIds)
+        await this.clearSpaceAndSharePermissions(userIds)
         this.logger.log({
           tag: this.updateGroupMembers.name,
-          msg: `users ${JSON.stringify(members.add.map((m) => m.id))} was added to group (${groupId})`
+          msg: `users ${JSON.stringify(userIds)} was added to group (${groupId})`
         })
       } catch (e) {
         this.logger.error({
@@ -608,6 +615,7 @@ export class UsersQueries {
           .limit(members.remove.length)
         // clear cache
         void this.clearWhiteListCaches(members.remove)
+        await this.clearSpaceAndSharePermissions(members.remove)
         this.logger.log({ tag: this.updateGroupMembers.name, msg: `users ${JSON.stringify(members.remove)} was removed from group (${groupId})` })
       } catch (e) {
         this.logger.error({
@@ -838,6 +846,30 @@ export class UsersQueries {
     } catch (e) {
       this.logger.error({ tag: this.clearWhiteListCaches.name, msg: toErrorMessage(e) })
     }
+  }
+
+  async clearSpaceAndSharePermissions(userIds: readonly number[]): Promise<void> {
+    const affectedUsers = new Set(userIds.map(String))
+    if (!affectedUsers.size) return
+
+    // Permission keys start with the service name, method name and numeric user id.
+    const multipleUsers = affectedUsers.size > 1
+    const batchSize = 1000
+    const logError = (e: unknown) => this.logger.error({ tag: this.clearSpaceAndSharePermissions.name, msg: toErrorMessage(e) })
+    await Promise.all(
+      [SpacesQueries, SharesQueries].map(async (queries) => {
+        try {
+          const pattern = this.cache.genSlugKey(queries.name, queries.prototype.permissions.name, multipleUsers ? '*' : userIds[0], '*')
+          const keys = await this.cache.keys(pattern)
+          const matchingKeys = multipleUsers ? keys.filter((key) => affectedUsers.has(key.split(':', 3)[2])) : keys
+          for (let offset = 0; offset < matchingKeys.length; offset += batchSize) {
+            await this.cache.mdel(matchingKeys.slice(offset, offset + batchSize)).catch(logError)
+          }
+        } catch (e) {
+          logError(e)
+        }
+      })
+    )
   }
 
   async clearWebDAVAuthCache(userIds: number | number[]): Promise<void> {

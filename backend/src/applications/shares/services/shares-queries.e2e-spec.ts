@@ -265,6 +265,9 @@ describe('Shares queries (e2e)', () => {
       root: { externalPath, externalParentShareId: externalRootId }
     })
     expect(grandchild!.root!.externalParentShareId).not.toBe(childId)
+
+    const childAliases = await sharesQueries.childShareAliasesForInvalidation(externalRootId)
+    expect(childAliases.sort()).toEqual([aliases.child, aliases.grandchild, aliases.unauthorizedChild].sort())
   })
 
   it('uses the same external root scope without replacing each listed share permissions', async () => {
