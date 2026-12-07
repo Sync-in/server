@@ -422,8 +422,8 @@ export class WebDAVMethods {
     const errors: string[] = []
     let lastPath: string | null = null
     let lastSpaceEnv: SpaceEnv | null | undefined
-    let lastRPath: string | null | undefined = undefined
-    let lastEtag: string | null | undefined = undefined // for now, we only generate one etag type (weak)
+    let lastEtagRPath: string | undefined = undefined
+    let lastEtag: string | null = null // for now, we only generate one etag type (weak)
     let atLeastOneOk = false
 
     for (const condition of req.dav.ifHeaders) {
@@ -466,11 +466,10 @@ export class WebDAVMethods {
       }
 
       if (condition.etag) {
-        if (lastEtag === undefined) {
-          if (lastRPath === undefined) {
-            lastRPath = (await isPathExists(req.space.realPath)) ? req.space.realPath : null
-          }
-          lastEtag = lastRPath ? genEtag(null, lastRPath) : null
+        // the etag of a tagged list belongs to the tagged resource, not to the request resource
+        if (lastEtagRPath !== lastSpaceEnv.realPath) {
+          lastEtagRPath = lastSpaceEnv.realPath
+          lastEtag = (await isPathExists(lastEtagRPath)) ? genEtag(null, lastEtagRPath) : null
         }
         const match = lastEtag === condition.etag.value
         if (condition.etag.mustMatch !== match) {
