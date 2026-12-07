@@ -1,36 +1,40 @@
-import { toErrorMessage } from '../../../../common/errors.js'
+import { toErrorMessage } from '../../../common/errors.js'
 import { Inject, Injectable, Logger } from '@nestjs/common'
 import { Cron, CronExpression, Timeout } from '@nestjs/schedule'
-import { isNotNull, sql } from 'drizzle-orm'
+import { isNotNull, lte, sql } from 'drizzle-orm'
 import { unionAll } from 'drizzle-orm/mysql-core'
 import fs from 'node:fs/promises'
 import path from 'node:path'
-import { currentTimeStamp } from '../../../../common/shared.js'
-import { configuration } from '../../../../configuration/config.environment.js'
-import { Cache } from '../../../../infrastructure/cache/cache.service.js'
-import { DB_TOKEN_PROVIDER } from '../../../../infrastructure/database/constants.js'
-import { type DBSchema } from '../../../../infrastructure/database/interfaces/database.interface.js'
-import { getTablesWithFileIdColumn } from '../../../../infrastructure/database/utils.js'
-import { SharesQueries } from '../../../shares/services/shares-queries.service.js'
-import { SpaceModel } from '../../../spaces/models/space.model.js'
-import { SpacesQueries } from '../../../spaces/services/spaces-queries.service.js'
-import { existingTemporaryRootFromStorage } from '../../../spaces/utils/paths.js'
-import { USER_ROLE } from '../../../users/constants/user.js'
-import { UserModel } from '../../../users/models/user.model.js'
-import { users } from '../../../users/schemas/users.schema.js'
-import { CACHE_TASK_CANCEL_PREFIX, CACHE_TASK_PREFIX, CACHE_TASK_TTL, CACHE_TASK_USER_PREFIX } from '../constants/cache.js'
-import { FilesUploadSessionManager } from '../../operations/services/files-upload-session-manager.service.js'
-import { isFileUploadSessionDirectoryName } from '../../operations/utils/upload-session.js'
-import type { TemporaryDirectoriesByUser, TemporaryDirectorySnapshot } from '../interfaces/file-scheduler.interface.js'
-import { FileTask, FileTaskStatus } from '../../tasks/models/file-task.js'
-import { filesRecents } from '../../recents/schemas/files-recents.schema.js'
-import { files } from '../schemas/files.schema.js'
-import { isPathExists, removeFiles, serverTemporaryEntryUserId, temporaryFilePrefix } from '../utils/files.js'
-import { isActiveTaskStatus } from '../../tasks/utils/tasks.js'
-import { FilesContentIndexer } from '../../search/services/files-content-indexer.service.js'
-import { FilesTasksManager } from '../../tasks/services/files-tasks-manager.service.js'
-import { FilesQuotaManager } from '../../quota/services/files-quota-manager.service.js'
-import { FilesTrashRetention } from '../../trash/services/files-trash-retention.service.js'
+import { currentTimeStamp } from '../../../common/shared.js'
+import { configuration } from '../../../configuration/config.environment.js'
+import { Cache } from '../../../infrastructure/cache/cache.service.js'
+import { DB_TOKEN_PROVIDER } from '../../../infrastructure/database/constants.js'
+import { type DBSchema } from '../../../infrastructure/database/interfaces/database.interface.js'
+import { getTablesWithFileIdColumn } from '../../../infrastructure/database/utils.js'
+import { SharesQueries } from '../../shares/services/shares-queries.service.js'
+import { SpaceModel } from '../../spaces/models/space.model.js'
+import { SpacesQueries } from '../../spaces/services/spaces-queries.service.js'
+import { existingTemporaryRootFromStorage } from '../../spaces/utils/paths.js'
+import { USER_ROLE } from '../../users/constants/user.js'
+import { UserModel } from '../../users/models/user.model.js'
+import { users } from '../../users/schemas/users.schema.js'
+import { UsersQueries } from '../../users/services/users-queries.service.js'
+import { CACHE_QUOTA_TTL, CACHE_TASK_CANCEL_PREFIX, CACHE_TASK_PREFIX, CACHE_TASK_TTL, CACHE_TASK_USER_PREFIX } from '../core/constants/cache.js'
+import { FilesUploadSessionManager } from '../operations/services/files-upload-session-manager.service.js'
+import { isFileUploadSessionDirectoryName } from '../operations/utils/upload-session.js'
+import type { TemporaryDirectoriesByUser, TemporaryDirectorySnapshot } from './file-scheduler.interface.js'
+import { FileTask, FileTaskStatus } from '../tasks/models/file-task.js'
+import { filesRecents } from '../recents/schemas/files-recents.schema.js'
+import { files } from '../core/schemas/files.schema.js'
+import { isPathExists, removeFiles, serverTemporaryEntryUserId, temporaryFilePrefix } from '../core/utils/files.js'
+import { isActiveTaskStatus } from '../tasks/utils/tasks.js'
+import { FilesContentIndexer } from '../search/services/files-content-indexer.service.js'
+import { FilesTasksManager } from '../tasks/services/files-tasks-manager.service.js'
+import { FilesQuotaManager } from '../quota/services/files-quota-manager.service.js'
+import { FilesTrashRetention } from '../trash/services/files-trash-retention.service.js'
+import { FILE_VERSION_CACHE_PREFIX } from '../versions/constants/versions.js'
+import type { FileVersionLocation, FileVersionMarker } from '../versions/interfaces/file-version.interface.js'
+import { FilesVersionStore } from '../versions/services/files-version-store.service.js'
 
 @Injectable()
 export class FilesScheduler {
@@ -40,6 +44,7 @@ export class FilesScheduler {
   private isQuotaUpdateIsRunning = false
   private isQuotaUpdateEntriesIsRunning = false
   private isTrashCleanupRunning = false
+  private isTemporaryCleanupRunning = false
 
   constructor(
     @Inject(DB_TOKEN_PROVIDER) private readonly db: DBSchema,
@@ -49,7 +54,9 @@ export class FilesScheduler {
     private readonly filesTrashRetention: FilesTrashRetention,
     private readonly spacesQueries: SpacesQueries,
     private readonly sharesQueries: SharesQueries,
-    private readonly filesUploadSessionManager: FilesUploadSessionManager
+    private readonly filesUploadSessionManager: FilesUploadSessionManager,
+    private readonly filesVersionStore: FilesVersionStore,
+    private readonly usersQueries: UsersQueries
   ) {}
 
   @Timeout(5_000)
@@ -60,6 +67,8 @@ export class FilesScheduler {
       await this.cleanupUserTmpFiles()
       await this.clearRecentFiles()
       await this.updateQuotas()
+      // Reattach histories before startup trash cleanup can remove their files.
+      await this.forEachVersionRepository((location) => this.filesVersionStore.recoverRepositoryMoves(location))
       await this.cleanupTrashFiles()
     } catch (e) {
       this.logger.error({ tag: this.onStartup.name, msg: toErrorMessage(e) })
@@ -109,60 +118,67 @@ export class FilesScheduler {
 
   @Cron(CronExpression.EVERY_DAY_AT_MIDNIGHT)
   async cleanupUserTmpFiles(): Promise<void> {
-    this.logger.log({ tag: this.cleanupUserTmpFiles.name, msg: `START` })
-    const expiration = Date.now() - this.TMP_FILE_MAX_AGE
-    const temporaryDirectories: TemporaryDirectoriesByUser = new Map()
-    const temporaryRoots = new Set<string>()
+    // Startup and the midnight cron share this cleanup.
+    if (this.isTemporaryCleanupRunning) return
+    this.isTemporaryCleanupRunning = true
     try {
-      const appUsers = await this.db
-        .select({
-          id: users.id,
-          login: users.login,
-          role: users.role
-        })
-        .from(users)
+      this.logger.log({ tag: this.cleanupUserTmpFiles.name, msg: `START` })
+      const expiration = Date.now() - this.TMP_FILE_MAX_AGE
+      const temporaryDirectories: TemporaryDirectoriesByUser = new Map()
+      const temporaryRoots = new Set<string>()
+      try {
+        const appUsers = await this.db
+          .select({
+            id: users.id,
+            login: users.login,
+            role: users.role
+          })
+          .from(users)
 
-      for (const user of appUsers) {
-        const homeTmpPath = user.role === USER_ROLE.LINK ? UserModel.getLinkTmpPath(user.id) : UserModel.getTmpPath(user.login)
-        temporaryRoots.add(homeTmpPath)
-      }
+        for (const user of appUsers) {
+          const homeTmpPath = user.role === USER_ROLE.LINK ? UserModel.getLinkTmpPath(user.id) : UserModel.getTmpPath(user.login)
+          temporaryRoots.add(homeTmpPath)
+        }
 
-      if (await isPathExists(configuration.applications.files.spacesPath)) {
-        for (const entry of await fs.readdir(configuration.applications.files.spacesPath, { withFileTypes: true })) {
-          if (entry.isDirectory()) {
-            temporaryRoots.add(SpaceModel.getTmpPath(entry.name))
+        if (await isPathExists(configuration.applications.files.spacesPath)) {
+          for (const entry of await fs.readdir(configuration.applications.files.spacesPath, { withFileTypes: true })) {
+            if (entry.isDirectory()) {
+              temporaryRoots.add(SpaceModel.getTmpPath(entry.name))
+            }
           }
         }
-      }
 
-      const externalRoots = new Set<string>()
-      for (const space of await this.spacesQueries.spacesQuotaPaths()) {
-        for (const externalPath of space.externalPaths || []) {
-          if (typeof externalPath === 'string' && externalPath) externalRoots.add(path.resolve(externalPath))
+        const externalRoots = new Set<string>()
+        for (const space of await this.spacesQueries.spacesQuotaPaths()) {
+          for (const externalPath of space.externalPaths || []) {
+            if (typeof externalPath === 'string' && externalPath) externalRoots.add(path.resolve(externalPath))
+          }
         }
-      }
-      for (const share of await this.sharesQueries.sharesQuotaExternalPaths()) {
-        if (typeof share.externalPath === 'string' && share.externalPath) externalRoots.add(path.resolve(share.externalPath))
-      }
-      for (const externalRoot of externalRoots) {
-        try {
-          const temporaryRoot = await existingTemporaryRootFromStorage(externalRoot)
-          if (temporaryRoot) temporaryRoots.add(temporaryRoot)
-        } catch (error) {
-          this.logger.error({
-            tag: this.cleanupUserTmpFiles.name,
-            msg: `unable to validate external temporary root ${externalRoot} : ${toErrorMessage(error)}`
-          })
+        for (const share of await this.sharesQueries.sharesQuotaExternalPaths()) {
+          if (typeof share.externalPath === 'string' && share.externalPath) externalRoots.add(path.resolve(share.externalPath))
         }
+        for (const externalRoot of externalRoots) {
+          try {
+            const temporaryRoot = await existingTemporaryRootFromStorage(externalRoot)
+            if (temporaryRoot) temporaryRoots.add(temporaryRoot)
+          } catch (error) {
+            this.logger.error({
+              tag: this.cleanupUserTmpFiles.name,
+              msg: `unable to validate external temporary root ${externalRoot} : ${toErrorMessage(error)}`
+            })
+          }
+        }
+        for (const temporaryRoot of temporaryRoots) await this.discoverTemporaryRoot(temporaryRoot, temporaryDirectories)
+      } catch (e) {
+        this.logger.error({ tag: this.cleanupUserTmpFiles.name, msg: toErrorMessage(e) })
       }
-      for (const temporaryRoot of temporaryRoots) await this.discoverTemporaryRoot(temporaryRoot, temporaryDirectories)
-    } catch (e) {
-      this.logger.error({ tag: this.cleanupUserTmpFiles.name, msg: toErrorMessage(e) })
+      for (const [userId, directories] of temporaryDirectories) {
+        await this.cleanupTemporaryDirectories(userId, [...directories.values()], expiration)
+      }
+      this.logger.log({ tag: this.cleanupUserTmpFiles.name, msg: `END` })
+    } finally {
+      this.isTemporaryCleanupRunning = false
     }
-    for (const [userId, directories] of temporaryDirectories) {
-      await this.cleanupTemporaryDirectories(userId, [...directories.values()], expiration)
-    }
-    this.logger.log({ tag: this.cleanupUserTmpFiles.name, msg: `END` })
   }
 
   @Cron(CronExpression.EVERY_8_HOURS)
@@ -199,7 +215,7 @@ export class FilesScheduler {
     }
   }
 
-  @Cron(CronExpression.EVERY_DAY_AT_4AM)
+  @Cron(CronExpression.EVERY_DAY_AT_4AM, { waitForCompletion: true })
   // Remove files that are no longer referenced by any relation.
   async deleteOrphanFiles() {
     this.logger.log({ tag: this.deleteOrphanFiles.name, msg: `START` })
@@ -263,6 +279,114 @@ export class FilesScheduler {
     }
     this.logger.log({ tag: this.updateQuotas.name, msg: 'Share External Paths - END' })
     this.isQuotaUpdateIsRunning = false
+  }
+
+  @Cron(CronExpression.EVERY_5_MINUTES, { waitForCompletion: true })
+  async pruneMarkedHistories(): Promise<void> {
+    // Apply retention to changed histories without scanning their repositories.
+    if (!this.filesVersionStore.enabled) return
+    const now = Date.now()
+    let externalPaths: ReadonlySet<string> | undefined
+    try {
+      const keys = await this.cache.keys(FILE_VERSION_CACHE_PREFIX + '*')
+      if (keys.length) this.logger.verbose({ tag: this.pruneMarkedHistories.name, msg: `Processing ${keys.length} retention marker(s)` })
+      for (const key of keys) {
+        try {
+          const marker: FileVersionMarker | undefined = await this.cache.get(key)
+          if (!marker) continue
+          const target = this.filesVersionStore.resolveTarget(marker.target)
+          if (target) {
+            if (target.location.type === 'external') {
+              externalPaths ??= (await this.listExternalVersionRepositories()).resolvedPaths
+              if (!externalPaths.has(target.location.externalPath)) continue
+            }
+            const { removed, needsRetry } = await this.filesVersionStore.prune(target, now)
+            if (removed && target.quotaEventKey) await this.cache.set(target.quotaEventKey, true, CACHE_QUOTA_TTL)
+            // Retry failures that prevented the revision from reaching the daily cleanup directory.
+            if (needsRetry) continue
+          } else {
+            this.logger.verbose({ tag: this.pruneMarkedHistories.name, msg: `Dropping marker for an invalid location: ${key}` })
+          }
+          // A revision published during retention may have renewed this marker.
+          if (!(await this.cache.compareAndSwap({ key, expectedVersion: marker.version }))) {
+            this.logger.verbose({ tag: this.pruneMarkedHistories.name, msg: `Marker changed while processing ${target?.sourcePath ?? key}` })
+          }
+        } catch (error) {
+          this.logger.warn(toErrorMessage(error))
+        }
+      }
+    } catch (error) {
+      this.logger.warn(toErrorMessage(error))
+    }
+  }
+
+  @Cron(CronExpression.EVERY_DAY_AT_3AM, { waitForCompletion: true })
+  async pruneRepositories(): Promise<void> {
+    if (!this.filesVersionStore.enabled) return
+    const now = Date.now()
+    const visited = new Set<string>()
+    await this.forEachVersionRepository(async (location) => {
+      const quotaEventKey = await this.filesVersionStore.pruneRepository(location, visited, now)
+      if (quotaEventKey) await this.cache.set(quotaEventKey, true, CACHE_QUOTA_TTL)
+    })
+  }
+
+  private async forEachVersionRepository(operation: (location: FileVersionLocation) => Promise<void>): Promise<void> {
+    // Scan native repositories and the external repositories still attached.
+    try {
+      const [personal, external] = await Promise.all([
+        this.usersQueries.selectUsers(['id', 'login'], [lte(users.role, USER_ROLE.USER)]).catch((error: unknown) => {
+          this.logger.warn({ tag: this.forEachVersionRepository.name, msg: toErrorMessage(error) })
+          return []
+        }),
+        this.listExternalVersionRepositories()
+      ])
+      const locations: FileVersionLocation[] = [
+        ...personal.map(({ id, login }) => ({ type: 'user' as const, id, login, relativePath: '' })),
+        ...external.spaces.map(({ id, alias }) => ({ type: 'space' as const, id, alias, relativePath: '' })),
+        ...Array.from(external.resolvedPaths, (externalPath) => ({ type: 'external' as const, externalPath, relativePath: '' }))
+      ]
+      for (const location of locations) {
+        try {
+          await operation(location)
+        } catch (error) {
+          this.logger.warn({ tag: this.forEachVersionRepository.name, msg: toErrorMessage(error) })
+        }
+      }
+    } catch (error) {
+      this.logger.warn({ tag: this.forEachVersionRepository.name, msg: toErrorMessage(error) })
+    }
+  }
+
+  private async listExternalVersionRepositories() {
+    // Resolve currently attached paths and skip unavailable volumes.
+    const [spaces, shares] = await Promise.allSettled([this.spacesQueries.spacesQuotaPaths(), this.sharesQueries.sharesQuotaExternalPaths()])
+    const activePaths = new Set<string>()
+    if (spaces.status === 'fulfilled') {
+      for (const space of spaces.value) {
+        for (const externalPath of space.externalPaths || []) {
+          if (typeof externalPath === 'string' && externalPath) activePaths.add(path.resolve(externalPath))
+        }
+      }
+    } else {
+      this.logger.warn({ tag: this.listExternalVersionRepositories.name, msg: toErrorMessage(spaces.reason) })
+    }
+    if (shares.status === 'fulfilled') {
+      for (const { externalPath } of shares.value) {
+        if (externalPath) activePaths.add(path.resolve(externalPath))
+      }
+    } else {
+      this.logger.warn({ tag: this.listExternalVersionRepositories.name, msg: toErrorMessage(shares.reason) })
+    }
+    const resolvedPaths = new Set<string>()
+    for (const externalPath of activePaths) {
+      try {
+        resolvedPaths.add(await fs.realpath(externalPath))
+      } catch (error) {
+        this.logger.verbose({ tag: this.listExternalVersionRepositories.name, msg: toErrorMessage(error) })
+      }
+    }
+    return { spaces: spaces.status === 'fulfilled' ? spaces.value : [], resolvedPaths }
   }
 
   private registerTemporaryEntry(temporaryDirectories: TemporaryDirectoriesByUser, userId: number, temporaryPath: string, fileName: string): void {

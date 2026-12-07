@@ -30,6 +30,7 @@ import {
   SHORT_MIME,
   UNSUPPORTED_VIEW_EXTENSIONS
 } from '../files.constants'
+import type { FileRevisionPreview } from '../interfaces/file-viewer.interface'
 
 export class FileModel implements File {
   id: number
@@ -89,6 +90,7 @@ export class FileModel implements File {
   isDisabled = false
   isRoot = false
   markdownFragment?: string
+  revisionPreview?: FileRevisionPreview
   rootAlias?: string
   canBeReShared = false
   haveThumbnail = false
@@ -113,7 +115,11 @@ export class FileModel implements File {
   }
 
   get dataUrl(): string {
-    return `${API_FILES_OPERATION}/${this.encodedPath}`
+    return this.revisionPreview?.url ?? `${API_FILES_OPERATION}/${this.encodedPath}`
+  }
+
+  viewerDialogId(): string {
+    return this.revisionPreview?.url ?? this.path
   }
 
   get taskUrl(): string {

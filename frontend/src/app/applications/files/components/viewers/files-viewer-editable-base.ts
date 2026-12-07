@@ -172,8 +172,8 @@ export abstract class FilesViewerEditableBase implements AfterViewInit, OnDestro
   protected requestClose(): void {
     if (this.isModified()) {
       this.warnOnUnsavedChanges.set(true)
-      if (this.layout.windows().some((window) => window.id === this.file().path)) {
-        this.layout.restoreDialog(this.file().path)
+      if (this.layout.windows().some((window) => window.id === this.file().viewerDialogId())) {
+        this.layout.restoreDialog(this.file().viewerDialogId())
       }
     } else {
       this.onClose().catch(console.error)
@@ -185,13 +185,13 @@ export abstract class FilesViewerEditableBase implements AfterViewInit, OnDestro
   }
 
   protected isActiveDialog(): boolean {
-    return this.layout.isDialogActive(this.file().path)
+    return this.layout.isDialogActive(this.file().viewerDialogId())
   }
 
   protected async onClose() {
     if (this.isSaving()) return
     if (this.usesFileLock() && !this.isReadonly() && !(await this.unlockFile())) return
-    this.layout.closeDialog(null, this.file().path)
+    this.layout.closeDialog(null, this.file().viewerDialogId())
   }
 
   protected async loadContent() {

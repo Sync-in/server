@@ -45,6 +45,12 @@ import {
 import type { FileContent } from '@sync-in-server/backend/src/applications/files/search/schemas/file-content.interface'
 import type { FileFavorite, FileFavoriteIdentity } from '@sync-in-server/backend/src/applications/files/favorites/schemas/file-favorite.interface'
 import type { FileRecent } from '@sync-in-server/backend/src/applications/files/recents/schemas/file-recent.interface'
+import {
+  API_FILES_VERSIONS,
+  API_FILES_VERSIONS_DOWNLOAD,
+  API_FILES_VERSIONS_RESTORE
+} from '@sync-in-server/backend/src/applications/files/versions/constants/routes'
+import type { FileVersionsPage } from '@sync-in-server/backend/src/applications/files/versions/interfaces/file-version-access.interface'
 import { API_SPACES_TREE } from '@sync-in-server/backend/src/applications/spaces/constants/routes'
 import { SPACE_OPERATION, SPACE_REPOSITORY } from '@sync-in-server/backend/src/applications/spaces/constants/spaces'
 import { encodeUrl, forbiddenChars, isValidFileName, unicodeCaselessIdentity } from '@sync-in-server/backend/src/common/shared'
@@ -161,6 +167,28 @@ export class FilesService {
 
   download(file: FileModel) {
     downloadWithAnchor(file.dataUrl)
+  }
+
+  listVersions(encodedPath: string, limit: number, before?: string) {
+    return this.http.get<FileVersionsPage>(`${API_FILES_VERSIONS}/${encodedPath}`, {
+      params: { limit, ...(before && { before }) }
+    })
+  }
+
+  versionDownloadUrl(encodedPath: string, revisionId: string): string {
+    return `${API_FILES_VERSIONS_DOWNLOAD}/${revisionId}/${encodedPath}`
+  }
+
+  canOpenRevision(file: FileModel | undefined): boolean {
+    if (!file?.isViewable || !file.shortMime) return false
+    if (file.shortMime !== SHORT_MIME.DOCUMENT) return true
+
+    const { collabora, office } = this.compatibleOfficeEditors(file)
+    return collabora || office !== null
+  }
+
+  restoreVersion(encodedPath: string, revisionId: string) {
+    return this.http.post<void>(`${API_FILES_VERSIONS_RESTORE}/${revisionId}/${encodedPath}`, null)
   }
 
   offerDownload(file: FileModel, reason = 'No preview available for this file') {
@@ -352,7 +380,7 @@ export class FilesService {
     return this.http.request<void>(FILE_OPERATION.UNLOCK, `${API_FILES_OPERATION}/${FILE_OPERATION.UNLOCK_REQUEST}/${file.path}`)
   }
 
-  private getFileProps(filePath: string): Observable<FilePropsWithPermissions> {
+  getFileProps(filePath: string): Observable<FilePropsWithPermissions> {
     return this.http.get<FilePropsWithPermissions>(`${API_FILES_OPERATION_GET_PROPS}/${encodeUrl(filePath)}`)
   }
 
@@ -398,6 +426,10 @@ export class FilesService {
     this.emitFileModelChange(file, 'comments')
   }
 
+  notifyFileContentChange(file: FileModel): void {
+    this.emitFileModelChange(file, 'content')
+  }
+
   openLockDialog(file: FileModel): void {
     this.layout.openDialog(FilesLockDialogComponent, null, {
       initialState: { file }
@@ -441,7 +473,10 @@ export class FilesService {
 
   private canOpenWithPhotopea(file: FileModel): boolean {
     return (
-      !file.isDir && this.store.server().files.editors.photopea != null && (file.isImage || PHOTOPEA_OPENABLE_EXTENSIONS.has(file.getExtension()))
+      !file.revisionPreview &&
+      !file.isDir &&
+      this.store.server().files.editors.photopea != null &&
+      (file.isImage || PHOTOPEA_OPENABLE_EXTENSIONS.has(file.getExtension()))
     )
   }
 
@@ -486,6 +521,7 @@ export class FilesService {
 
     const officeEditorProvider = this.store.server().files.editors.onlyoffice ? ONLY_OFFICE_EDITOR : EURO_OFFICE_EDITOR
     const canChoosePdfViewer =
+      !file.revisionPreview &&
       hookResult?.shortMime === SHORT_MIME.PDF &&
       file.isEditable &&
       this.store.server().files.editors[officeEditorProvider] &&
@@ -495,8 +531,8 @@ export class FilesService {
     let imageViewer: ImageViewer = openDirectlyInPhotopea ? 'photopea' : 'preview'
     let hookedShortMime = hookResult?.shortMime
     if (canChoosePdfViewer || (photopeaAvailable && hookedShortMime === SHORT_MIME.IMAGE)) {
-      const existingViewer: FilesViewerDialogComponentState | undefined = this.layout.modalRefs.get(file.path)?.content
-      if (existingViewer && this.layout.restoreDialog(file.path)) {
+      const existingViewer: FilesViewerDialogComponentState | undefined = this.layout.modalRefs.get(file.viewerDialogId())?.content
+      if (existingViewer && this.layout.restoreDialog(file.viewerDialogId())) {
         existingViewer.fileChangeHandler = fileChangeHandler
         return
       }
@@ -514,44 +550,35 @@ export class FilesService {
     if (imageViewer === 'photopea') hookedShortMime = SHORT_MIME.IMAGE
     // Client-side editable viewers use this flag; office editors enforce permissions on the backend.
     const canEditViewer =
-      permissions.includes(SPACE_OPERATION.MODIFY) && (imageViewer === 'preview' || PHOTOPEA_FORMAT_BY_EXTENSION.has(file.getExtension()))
+      !file.revisionPreview &&
+      permissions.includes(SPACE_OPERATION.MODIFY) &&
+      (imageViewer === 'preview' || PHOTOPEA_FORMAT_BY_EXTENSION.has(file.getExtension()))
     const isWriteable = canEditViewer && !file.lock?.isExclusive
     const mode: FILE_MODE = isWriteable ? FILE_MODE.EDIT : FILE_MODE.VIEW
     const { FilesViewerDialogComponent } = await import('../components/dialogs/files-viewer-dialog.component')
     // Restore the existing viewer before warning about an exclusive lock.
     if (file.lock?.isExclusive) {
-      const existingViewer = this.layout.modalRefs.get(file.path)?.content
-      if (existingViewer instanceof FilesViewerDialogComponent && this.layout.restoreDialog(file.path)) {
+      const existingViewer = this.layout.modalRefs.get(file.viewerDialogId())?.content
+      if (existingViewer instanceof FilesViewerDialogComponent && this.layout.restoreDialog(file.viewerDialogId())) {
         existingViewer.fileChangeHandler = fileChangeHandler
         return
       }
     }
     if (hookResult?.shortMime === SHORT_MIME.DOCUMENT) {
-      const officeEditorEnabled = this.store.server().files.editors[officeEditorProvider]
-      if (this.store.server().files.editors.collabora && officeEditorEnabled) {
-        // Case with multiple editors
-        const collaboraHasExtension = COLLABORA_ONLINE_EXTENSIONS.has(file.getExtension())
-        const officeEditorHasExtension = ONLY_OFFICE_EXTENSIONS.has(file.getExtension())
-        if (collaboraHasExtension && officeEditorHasExtension) {
-          // Get user's saved preference
-          const userEditorPreference = this.userService.getEditorProviderPreference()
-          if (userEditorPreference === COLLABORA_EDITOR || userEditorPreference === officeEditorProvider) {
-            editorProvider[userEditorPreference] = true
-          } else {
-            // Both editors support this file extension, let the user choose
-            const choice = await this.openSelectViewerDialog(file)
-            if (choice?.kind !== 'office' || (choice.viewer !== COLLABORA_EDITOR && choice.viewer !== officeEditorProvider)) return
-            editorProvider[choice.viewer] = true
-          }
+      const { collabora, office } = this.compatibleOfficeEditors(file)
+      if (!collabora && !office) return void this.offerDownload(file)
+      if (collabora && office) {
+        const userEditorPreference = this.userService.getEditorProviderPreference()
+        if (userEditorPreference === COLLABORA_EDITOR || userEditorPreference === office) {
+          editorProvider[userEditorPreference] = true
         } else {
-          // Based on the supported extension
-          editorProvider.collabora = collaboraHasExtension
-          editorProvider[officeEditorProvider] = officeEditorHasExtension
+          const choice = await this.openSelectViewerDialog(file)
+          if (choice?.kind !== 'office' || (choice.viewer !== COLLABORA_EDITOR && choice.viewer !== office)) return
+          editorProvider[choice.viewer] = true
         }
       } else {
-        // Based on availability
-        editorProvider.collabora = this.store.server().files.editors.collabora
-        editorProvider[officeEditorProvider] = officeEditorEnabled
+        editorProvider.collabora = collabora
+        if (office) editorProvider[office] = true
       }
     }
 
@@ -567,7 +594,7 @@ export class FilesService {
     }
 
     const modalRef = this.layout.openDialog(FilesViewerDialogComponent, 'full', {
-      id: file.path,
+      id: file.viewerDialogId(),
       initialState: {
         currentFile: file,
         directoryFiles: directoryFiles,
@@ -580,6 +607,17 @@ export class FilesService {
       } satisfies Partial<FilesViewerDialogComponentState>
     })
     modalRef.content!.fileChangeHandler = fileChangeHandler
+  }
+
+  private compatibleOfficeEditors(file: FileModel) {
+    // Match enabled office editors against the file extension.
+    const editors = this.store.server().files.editors
+    const extension = file.getExtension()
+    const officeProvider = editors.onlyoffice ? ONLY_OFFICE_EDITOR : EURO_OFFICE_EDITOR
+    return {
+      collabora: editors.collabora && COLLABORA_ONLINE_EXTENSIONS.has(extension),
+      office: editors[officeProvider] && ONLY_OFFICE_EXTENSIONS.has(extension) ? officeProvider : null
+    }
   }
 
   sendOpenDocumentError(file: FileModel | string, e: HttpErrorResponse | any): void {

@@ -173,7 +173,7 @@ export async function existingTemporaryRootFromStorage(storageRoot: string): Pro
     await assertExternalTemporaryRoot(storageRoot, temporaryRoot)
     return temporaryRoot
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined
     throw error
   }
 }

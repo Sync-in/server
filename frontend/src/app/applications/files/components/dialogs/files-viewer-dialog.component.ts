@@ -6,6 +6,7 @@ import { FILE_MODE } from '@sync-in-server/backend/src/applications/files/core/c
 import type { FileEditorProviders } from '@sync-in-server/backend/src/applications/files/editors/file-editor-providers.interface'
 import { L10nTranslateDirective } from 'angular-l10n'
 import { map } from 'rxjs'
+import { dJs } from '../../../../common/utils/time'
 import { LayoutService } from '../../../../layout/layout.service'
 import { SHORT_MIME } from '../../files.constants'
 import type { FileChangeHandler, ImageViewer } from '../../interfaces/file-viewer.interface'
@@ -57,9 +58,13 @@ export class FilesViewerDialogComponent implements OnInit {
   protected readonly isReadonly = model<boolean>(true)
   protected readonly SHORT_MIME = SHORT_MIME
   protected readonly icons = { LucideEye, LucidePencil }
+  protected readonly revisionTitleSuffix = computed(() => {
+    const capturedAt = this.currentFileState()?.revisionPreview?.capturedAt
+    return capturedAt ? ` - ${dJs(capturedAt).format('LLL')}` : ''
+  })
   protected readonly directoryImages = computed(() => this.directoryFilesState().filter((file) => file.isImage))
   private readonly layout = inject(LayoutService)
-  private openedFile: { path: string; name: string; mimeUrl: string }
+  private openedFile: { dialogId: string; name: string; mimeUrl: string }
   private readonly offsetTop = 42
   protected readonly currentHeight = toSignal(this.layout.resizeEvent.pipe(map(() => window.innerHeight - this.offsetTop)), {
     initialValue: window.innerHeight - this.offsetTop
@@ -73,7 +78,7 @@ export class FilesViewerDialogComponent implements OnInit {
     this.isReadonly.set(
       this.mode === FILE_MODE.VIEW || (this.imageViewer === 'preview' && (this.hookedShortMime === SHORT_MIME.PDF || !this.currentFile.isEditable))
     )
-    this.openedFile = { path: this.currentFile.path, name: this.currentFile.name, mimeUrl: this.currentFile.mimeUrl }
+    this.openedFile = { dialogId: this.currentFile.viewerDialogId(), name: this.currentFile.name, mimeUrl: this.currentFile.mimeUrl }
   }
 
   onClose() {
@@ -88,17 +93,21 @@ export class FilesViewerDialogComponent implements OnInit {
       // Force the next state change
       setTimeout(() => this.modalClosing.set(false), 1000)
     } else {
-      this.layout.closeDialog(null, this.openedFile.path)
+      this.layout.closeDialog(null, this.openedFile.dialogId)
     }
   }
 
   onMinimize() {
-    this.layout.minimizeDialog(this.openedFile.path, { name: this.openedFile.name, mimeUrl: this.openedFile.mimeUrl })
+    this.layout.minimizeDialog(this.openedFile.dialogId, {
+      name: this.openedFile.name + this.revisionTitleSuffix(),
+      mimeUrl: this.openedFile.mimeUrl
+    })
   }
 
   @HostListener('window:beforeunload', ['$event'])
   onBeforeUnload(event: BeforeUnloadEvent) {
     if (
+      this.currentFile.revisionPreview ||
       (this.hookedShortMime === SHORT_MIME.IMAGE && (this.imageViewer === 'preview' || this.isReadonly())) ||
       this.hookedShortMime === SHORT_MIME.PDF
     ) {

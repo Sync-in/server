@@ -51,7 +51,7 @@ function buildPathsUp(basePath: string, fileName: string, levels = 4): string[] 
 function loadEnvFile(envPath: string, envFileName: string, throwIfMissing = false): any {
   const candidates = [envPath, envFileName, ...buildPathsUp(moduleDir, envPath), ...buildPathsUp(moduleDir, envFileName)]
   for (const envFilePath of candidates) {
-    if (fs.existsSync(envFilePath) && fs.lstatSync(envFilePath).isFile()) {
+    if (fs.existsSync(envFilePath) && fs.statSync(envFilePath).isFile()) {
       return yaml.load(fs.readFileSync(envFilePath, 'utf8'))
     }
   }

@@ -1,5 +1,5 @@
 import { HttpService } from '@nestjs/axios'
-import { HttpException, HttpStatus, Injectable, Logger, type StreamableFile, UnauthorizedException } from '@nestjs/common'
+import { ForbiddenException, HttpException, HttpStatus, Injectable, Logger, type StreamableFile, UnauthorizedException } from '@nestjs/common'
 import { JwtService } from '@nestjs/jwt'
 import { AxiosResponse, isAxiosError } from 'axios'
 import type { FastifyReply } from 'fastify'
@@ -8,7 +8,6 @@ import crypto from 'node:crypto'
 import os from 'node:os'
 import path from 'node:path'
 import { ExtractJwt } from 'passport-jwt'
-import type { JwtIdentityPayload } from '../../../../authentication/interfaces/jwt-payload.interface.js'
 import { TOKEN_TYPE } from '../../../../authentication/interfaces/token.interface.js'
 import { toErrorMessage } from '../../../../common/errors.js'
 import { convertHumanTimeToSeconds } from '../../../../common/functions.js'
@@ -33,7 +32,9 @@ import {
   copyFileContent,
   fileSize,
   genEtag,
+  genHash,
   genUniqHashFromFileDBProps,
+  getExtensionWithoutDot,
   isPathExists,
   isPathIsDir,
   removeFiles,
@@ -50,13 +51,23 @@ import {
   ONLY_OFFICE_TOKEN_QUERY_PARAM_NAME
 } from './only-office.constants.js'
 import { OnlyOfficeReqDto } from './only-office.dtos.js'
-import type { OnlyOfficeCallBack, OnlyOfficeConfig, OnlyOfficeConvertForm, OnlyOfficeDownloadToken } from './only-office.interfaces.js'
+import type {
+  FastifyOnlyOfficeRequest,
+  OnlyOfficeCallBack,
+  OnlyOfficeConfig,
+  OnlyOfficeConvertForm,
+  OnlyOfficeDownloadToken,
+  OnlyOfficeIdentity,
+  OnlyOfficeRevision,
+  OnlyOfficeUser
+} from './only-office.interfaces.js'
 import { API_ONLY_OFFICE_CALLBACK, API_ONLY_OFFICE_DOCUMENT } from './only-office.routes.js'
 import { FileEvent } from '../../core/events/file-events.js'
 import { ACTION } from '../../../../common/constants.js'
 import { createUploadStreamLimiter, parseContentLength } from '../../core/utils/upload-file.js'
 import { FilesMethods } from '../../operations/services/files-methods.service.js'
 import { FilesVersions } from '../../versions/services/files-versions.service.js'
+import { FilesVersionStore } from '../../versions/services/files-version-store.service.js'
 
 @Injectable()
 export class OnlyOfficeManager {
@@ -81,22 +92,24 @@ export class OnlyOfficeManager {
     private readonly jwt: JwtService,
     private readonly filesLockManager: FilesLockManager,
     private readonly filesMethods: FilesMethods,
-    private readonly filesVersions: FilesVersions
+    private readonly filesVersions: FilesVersions,
+    private readonly versionStore: FilesVersionStore
   ) {}
 
-  async getSettings(user: UserModel, space: SpaceEnv, req: FastifySpaceRequest): Promise<OnlyOfficeReqDto> {
+  async getSettings(user: UserModel, space: SpaceEnv, req: FastifySpaceRequest, revisionId?: string): Promise<OnlyOfficeReqDto> {
     if (!(await isPathExists(space.realPath))) {
       throw new HttpException('Document not found', HttpStatus.BAD_REQUEST)
     }
     if (await isPathIsDir(space.realPath)) {
       throw new HttpException('Document must be a file', HttpStatus.BAD_REQUEST)
     }
-    const fileExtension = path.extname(space.realPath).slice(1)
+    const fileExtension = getExtensionWithoutDot(space.realPath)
     if (!ONLY_OFFICE_EXTENSIONS.has(fileExtension)) {
       throw new HttpException('Document not supported', HttpStatus.BAD_REQUEST)
     }
+    if (revisionId) await this.versionStore.revisionContent(user, space, revisionId)
     let hasLock: false | FileLockProps = false
-    let mode: FILE_MODE = canModifySpaceEnv(space) ? FILE_MODE.EDIT : FILE_MODE.VIEW
+    let mode: FILE_MODE = !revisionId && canModifySpaceEnv(space) ? FILE_MODE.EDIT : FILE_MODE.VIEW
     if (mode === FILE_MODE.EDIT) {
       // Check lock conflicts
       try {
@@ -117,15 +130,16 @@ export class OnlyOfficeManager {
     }
     const userAgent = req.headers['user-agent']
     const isMobile = this.mobileRegex.test(typeof userAgent === 'string' ? userAgent : '')
-    const authToken: string = await this.genAuthToken(user)
-    const fileUrl = this.buildUrl(API_ONLY_OFFICE_DOCUMENT, encodeUrl(space.url), authToken)
-    const callBackUrl = this.buildUrl(API_ONLY_OFFICE_CALLBACK, encodeUrl(space.url), authToken)
-    const config: OnlyOfficeReqDto = await this.genConfiguration(user, space, mode, fileUrl, fileExtension, callBackUrl, isMobile, hasLock)
+    const authToken = await this.genAuthToken(user, revisionId ? { spaceUrl: space.url, revisionId } : undefined)
+    const encodedSpaceUrl = encodeUrl(space.url)
+    const fileUrl = this.buildUrl(API_ONLY_OFFICE_DOCUMENT, encodedSpaceUrl, authToken)
+    const callBackUrl = revisionId ? undefined : this.buildUrl(API_ONLY_OFFICE_CALLBACK, encodedSpaceUrl, authToken)
+    const config = await this.genConfiguration(user, space, mode, fileUrl, fileExtension, callBackUrl, isMobile, hasLock, revisionId)
     config.config.token = await this.genPayloadToken(config.config)
     return config
   }
 
-  async getDocument(req: FastifySpaceRequest, res: FastifyReply): Promise<StreamableFile> {
+  async getDocument(req: FastifyOnlyOfficeRequest, res: FastifyReply): Promise<StreamableFile> {
     // Streams the document after verifying that the document server signed the requested path and Sync-in token.
     const token = ExtractJwt.fromAuthHeaderAsBearerToken()(req)
     if (!token) {
@@ -154,10 +168,15 @@ export class OnlyOfficeManager {
     } catch {
       throw new UnauthorizedException()
     }
+    if (req.user.onlyOfficeRevision) {
+      if (req.user.onlyOfficeRevision.spaceUrl !== req.space.url) throw new ForbiddenException('Document does not match the revision session')
+      return this.filesVersions.download(req, res, req.user.onlyOfficeRevision.revisionId)
+    }
     return this.filesMethods.headOrGet(req, res)
   }
 
-  async callBack(user: UserModel, space: SpaceEnv, token: string) {
+  async callBack(user: OnlyOfficeUser, space: SpaceEnv, token: string) {
+    if (user.onlyOfficeRevision) throw new HttpException('File revisions are read-only', HttpStatus.FORBIDDEN)
     let callBackData: OnlyOfficeCallBack
     try {
       callBackData = await this.jwt.verifyAsync<OnlyOfficeCallBack>(token, { secret: this.officeConfig.secret })
@@ -218,9 +237,10 @@ export class OnlyOfficeManager {
     mode: FILE_MODE,
     fileUrl: string,
     fileExtension: string,
-    callBackUrl: string,
+    callBackUrl: string | undefined,
     isMobile: boolean,
-    hasLock: false | FileLockProps
+    hasLock: false | FileLockProps,
+    revisionId?: string
   ): Promise<OnlyOfficeReqDto> {
     const canEdit = mode === FILE_MODE.EDIT
     const documentType = ONLY_OFFICE_EXTENSIONS.get(fileExtension)
@@ -235,7 +255,8 @@ export class OnlyOfficeManager {
         document: {
           title: path.basename(space.relativeUrl),
           fileType: fileExtension,
-          key: await this.getDocumentKey(space),
+          // OnlyOffice caches content by key, so archived bytes need a key separate from the live document.
+          key: revisionId ? genHash(`${genUniqHashFromFileDBProps(space.dbFile)}:${revisionId}`, 'sha256') : await this.getDocumentKey(space),
           permissions: {
             download: true,
             edit: canEdit,
@@ -251,7 +272,7 @@ export class OnlyOfficeManager {
           mode: mode,
           lang: 'en',
           region: 'en',
-          callbackUrl: callBackUrl,
+          ...(callBackUrl && { callbackUrl: callBackUrl }),
           user: { id: user.id.toString(), name: `${user.fullName} (${user.email})`, image: await getAvatarBase64(user.login) },
           coEditing: {
             mode: 'fast',
@@ -266,7 +287,7 @@ export class OnlyOfficeManager {
           customization: {
             about: false,
             autosave: false,
-            forcesave: true,
+            forcesave: !revisionId,
             zoom: documentType === 'slide' ? 60 : 90,
             help: false,
             features: { featuresTips: false },
@@ -287,7 +308,7 @@ export class OnlyOfficeManager {
     return this.jwt.signAsync(payload, { secret: this.officeConfig.secret, expiresIn: 60 })
   }
 
-  private genAuthToken(user: UserModel): Promise<string> {
+  private genAuthToken(user: UserModel, onlyOfficeRevision?: OnlyOfficeRevision): Promise<string> {
     // use refresh expiration to allow long sessions
     return this.jwt.signAsync(
       {
@@ -299,8 +320,9 @@ export class OnlyOfficeManager {
           fullName: user.fullName,
           language: user.language,
           role: user.role,
-          applications: user.applications
-        } satisfies JwtIdentityPayload
+          applications: user.applications,
+          ...(onlyOfficeRevision && { onlyOfficeRevision })
+        } satisfies OnlyOfficeIdentity
       },
       {
         secret: configuration.auth.token.access.secret,
@@ -385,8 +407,8 @@ export class OnlyOfficeManager {
 
     try {
       // convert the remote file to the local file with the current extension if these extensions aren't equal
-      const localExtension = path.extname(space.realPath).slice(1)
-      const remoteExtension = path.extname(urlParams.get('filename') ?? '').slice(1)
+      const localExtension = getExtensionWithoutDot(space.realPath)
+      const remoteExtension = getExtensionWithoutDot(urlParams.get('filename') ?? '')
 
       let finalDownloadUrl = url
       let finalParsedDownloadUrl = callbackDownloadUrl

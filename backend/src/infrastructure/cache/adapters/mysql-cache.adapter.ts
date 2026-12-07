@@ -337,7 +337,9 @@ export class MysqlCacheAdapter implements Cache {
     // Preserve a single registration: SchedulerManager owns its pause and resume across database outages.
     if (this.internalSchedulerRegistered) return
     this.logger.warn(`Fallback to internal scheduler`)
-    this.schedulerManager.registerCron(this.scheduledJobName, `0 */${this.scheduledJobInterval} * * * *`, () => this.clearExpiredKeys())
+    this.schedulerManager.registerCron(this.scheduledJobName, `0 */${this.scheduledJobInterval} * * * *`, () => this.clearExpiredKeys(), {
+      waitForCompletion: true
+    })
     this.internalSchedulerRegistered = true
   }
 

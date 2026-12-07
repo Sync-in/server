@@ -6,6 +6,7 @@ import { GetSpace } from '../../spaces/decorators/space.decorator.js'
 import { SpaceGuard } from '../../spaces/guards/space.guard.js'
 import type { FastifySpaceRequest } from '../../spaces/interfaces/space-request.interface.js'
 import type { SpaceEnv } from '../../spaces/models/space-env.model.js'
+import { canModifySpaceEnv } from '../../spaces/utils/permissions.js'
 import { USER_ROLE } from '../../users/constants/user.js'
 import { UserHaveRole } from '../../users/decorators/roles.decorator.js'
 import { GetUser } from '../../users/decorators/user.decorator.js'
@@ -13,7 +14,7 @@ import { UserRolesGuard } from '../../users/guards/roles.guard.js'
 import type { UserModel } from '../../users/models/user.model.js'
 import { API_FILES_VERSIONS, FILES_VERSIONS_ROUTE } from './constants/routes.js'
 import { fileVersionRevisionIdSchema, fileVersionsLimitSchema } from './dto/file-versions.dto.js'
-import type { FileVersionListItem } from './interfaces/file-version-access.interface.js'
+import type { FileVersionsPage } from './interfaces/file-version-access.interface.js'
 import { FilesVersionRestore } from './services/files-version-restore.service.js'
 import { FilesVersionStore } from './services/files-version-store.service.js'
 import { FilesVersions } from './services/files-versions.service.js'
@@ -29,13 +30,16 @@ export class FilesVersionsController {
   ) {}
 
   @Get('*')
-  list(
+  async list(
     @GetUser() user: UserModel,
     @GetSpace() space: SpaceEnv,
     @Query('limit', { schema: fileVersionsLimitSchema }) limit = 25,
     @Query('before', { schema: fileVersionRevisionIdSchema.optional() }) before?: string
-  ): Promise<FileVersionListItem[]> {
-    return this.store.listRevisions(user, space, limit, before)
+  ): Promise<FileVersionsPage> {
+    return {
+      versions: await this.store.listRevisions(user, space, limit, before),
+      canRestore: canModifySpaceEnv(space)
+    }
   }
 
   @Head(`${FILES_VERSIONS_ROUTE.DOWNLOAD}/:revisionId/*`)

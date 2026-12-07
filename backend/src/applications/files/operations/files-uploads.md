@@ -64,10 +64,9 @@ Non-recoverable staged uploads, including the legacy desktop compatibility path,
 their temporary file immediately after an error. Cleanup is best-effort: if deletion fails or the process stops first, scheduled temporary-file cleanup
 removes managed `server-user-<id>-*` artifacts after expiration.
 
-`temporaryRootFromSpace()` selects a temporary root on the destination storage so normal publication uses a same-filesystem rename. If the process
-stops before that rename, the destination is absent and the scheduler later removes the managed temporary entry; after the rename, only the complete
-destination exists. `moveFiles()` retains its `EXDEV` copy-and-remove fallback for compatibility, but that exceptional cross-device path cannot offer
-rename atomicity. Storage layouts should therefore keep the selected temporary root and destination on the same filesystem.
+`temporaryRootFromSpace()` selects a temporary root on the destination storage. Uploads that allow overwriting publish the staged file
+with a same-filesystem atomic rename. The previous file stays in place until the rename succeeds. A cross-filesystem rename returns
+`409 Conflict` and preserves the previous file. Creation-only uploads keep their existing no-overwrite publication path.
 
 ## Configuration and client selection
 

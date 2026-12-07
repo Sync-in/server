@@ -1,0 +1,122 @@
+<div class="sidebar-component-title app-top-menu-tool-bar justify-content-between position-relative">
+  <div class="sidebar-component-title-side"></div>
+  <div class="sidebar-component-title-label" l10nTranslate>Versions</div>
+  <div class="sidebar-component-title-side">
+    <button (click)="refresh()" [disabled]="!file() || loading()" class="btn btn-default" type="button"
+            [attr.aria-label]="'Refresh' | translate:locale.language"
+            [attr.title]="'Refresh' | translate:locale.language">
+      <svg [lucideIcon]="icons.LucideRotateCw" [class.icon-spin]="loading()" aria-hidden="true"></svg>
+    </button>
+  </div>
+</div>
+
+@if (file(); as selectedFile) {
+  <div class="version-file-heading sidebar-title justify-content-start gap-2 pe-2 py-1">
+    <img [src]="selectedFile.mimeUrl" width="28" height="28" alt="" (error)="selectedFile.fallBackMimeUrl()">
+    <span class="text-truncate" [title]="selectedFile.name">{{ selectedFile.name }}</span>
+  </div>
+
+  <div class="selection-panel fs-sm pt-2" [resizeOffset]="125" [attr.aria-busy]="loading()" appAutoResize>
+    <ul class="list-unstyled mb-0">
+      @for (version of versions(); track version.revisionId) {
+        @let author = version.author;
+        <li class="app-small-card rounded" [class.mb-1]="!$last">
+          <div class="d-flex align-items-center gap-2 py-1 px-1">
+            <app-user-avatar class="flex-shrink-0" aria-hidden="true"
+                             [user]="author?.login ? { login: author.login, fullName: author.fullName, email: author.email, avatarUrl: avatarUrl(author.login) } : null"
+                             [width]="28" [height]="28" container="body"
+                             [fallbackIcon]="icons.LucideUserRound" fallbackLabel="Unknown author"></app-user-avatar>
+            <div class="version-details flex-grow-1">
+              <div class="fw-semibold">{{ version.capturedAt | amDateFormat:'LLL' }}</div>
+              <div class="fs-xs text-truncate">
+                {{ author?.fullName || ('Unknown author' | translate:locale.language) }} · {{ version.size | toBytes:1:true }}
+              </div>
+            </div>
+            <div dropdown container="body">
+              <button type="button" class="btn btn-xs btn-default" dropdownToggle
+                      [attr.aria-label]="'Version actions' | translate:locale.language">
+                <svg [lucideIcon]="icons.LucideEllipsis" aria-hidden="true"></svg>
+              </button>
+              <ul *dropdownMenu class="dropdown-menu dropdown-menu-right">
+                @if (canOpen()) {
+                  <li><button type="button" class="dropdown-item" (click)="openRevision(version)" l10nTranslate>Open read-only</button></li>
+                }
+                <li><a class="dropdown-item" [href]="filesService.versionDownloadUrl(selectedFile.encodedPath, version.revisionId)"
+                       download l10nTranslate>Download</a></li>
+                @if (canRestore()) {
+                  <li><button type="button" class="dropdown-item" [disabled]="restoring()"
+                              (click)="confirmRestore(version, confirmVersionRestore)" l10nTranslate>Restore this version</button></li>
+                }
+              </ul>
+            </div>
+          </div>
+        </li>
+      }
+    </ul>
+
+    <div class="text-center mt-2" aria-live="polite">
+      @if (loading()) {
+        <span class="visually-hidden" l10nTranslate>Loading...</span>
+      } @else if (loadFailed()) {
+        <p class="text-danger mb-2" l10nTranslate>Unable to load versions</p>
+        <button type="button" class="btn btn-sm btn-default" (click)="retry()" l10nTranslate>Retry</button>
+      } @else if (hasMore()) {
+        <button type="button" class="btn btn-sm btn-default" (click)="loadMore()" l10nTranslate>Load more</button>
+      } @else if (!versions().length) {
+        <span class="text-muted" l10nTranslate>No versions recorded</span>
+      }
+    </div>
+  </div>
+}
+
+<ng-template #confirmVersionRestore>
+  @if (restoreTarget(); as target) {
+    <div class="modal-header">
+      <h4 class="modal-title" l10nTranslate>Restore this version?</h4>
+      <button type="button" class="btn-close btn-close-white" [attr.aria-label]="'Close' | translate:locale.language"
+              [disabled]="restoring()" (click)="closeRestoreDialog()"></button>
+    </div>
+    <div class="modal-body">
+      <div class="d-flex align-items-center gap-2 mb-3">
+        <img class="flex-shrink-0" [src]="target.file.mimeUrl" width="28" height="28" alt="" (error)="target.file.fallBackMimeUrl()">
+        <span class="text-break">{{ target.file.name }}</span>
+      </div>
+      <div class="card dialog-check-card version-restore-card p-3">
+        <div class="fw-semibold" l10nTranslate>Current file</div>
+        <div class="fs-sm">
+          {{ target.file.mtime | amDateFormat:'lll' }} • {{ target.file.size | toBytes:1:true }}
+        </div>
+      </div>
+      <div class="d-flex justify-content-center my-2 text-muted" aria-hidden="true">
+        <svg class="version-restore-arrow" [lucideIcon]="icons.LucideArrowDown"></svg>
+      </div>
+      <div class="card dialog-check-card version-restore-card p-3">
+        <div class="fw-semibold" l10nTranslate>Version to restore</div>
+        <div class="fs-sm">
+          @if (!target.version.writtenAt) {
+            <span class="me-1" l10nTranslate>Archived</span>
+          }
+          {{ (target.version.writtenAt ?? target.version.capturedAt) | amDateFormat:'lll' }} • {{ target.version.size | toBytes:1:true }}
+        </div>
+        @let author = target.version.author;
+        <div class="d-flex align-items-center mt-1 fs-sm">
+          <app-user-avatar class="flex-shrink-0" aria-hidden="true"
+                           [user]="author?.login ? { login: author.login, fullName: author.fullName, email: author.email, avatarUrl: avatarUrl(author.login) } : null"
+                           [width]="24" [height]="24" container="body"
+                           [fallbackIcon]="icons.LucideUserRound" fallbackLabel="Unknown author"></app-user-avatar>
+          <span class="text-break ms-1">
+            {{ author?.fullName || ('Unknown author' | translate:locale.language) }}
+            @if (author?.email) {
+              <span> • {{ author.email }}</span>
+            }
+          </span>
+        </div>
+      </div>
+      <p class="mt-3 mb-0" l10nTranslate>The contents of the current file will be replaced with this version.</p>
+    </div>
+    <div class="modal-footer">
+      <button type="button" class="btn btn-secondary" [disabled]="restoring()" (click)="closeRestoreDialog()" l10nTranslate>Cancel</button>
+      <button type="button" class="btn btn-primary" [disabled]="restoring() || target.path !== file()?.path" (click)="restore()" l10nTranslate>Restore</button>
+    </div>
+  }
+</ng-template>

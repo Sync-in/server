@@ -8,3 +8,9 @@ export type FileViewerChoice =
   | { kind: 'image'; viewer: ImageViewer }
   | { kind: 'pdf'; viewer: 'preview' | 'office' }
   | { kind: 'office'; viewer: NonNullable<UserPreferences['editor']> }
+
+export interface FileRevisionPreview {
+  revisionId: string
+  url: string
+  capturedAt: string
+}

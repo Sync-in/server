@@ -2,6 +2,9 @@
   <h4 class="modal-title me-auto">
     <svg [lucideIcon]="isReadonly() ? icons.LucideEye : icons.LucidePencil"></svg>
     <span>{{ currentFileState()!.name }}</span>
+    @if (revisionTitleSuffix(); as suffix) {
+      <small class="ms-2">{{ suffix }}</small>
+    }
   </h4>
   <button
     (click)="onMinimize()"

@@ -66,13 +66,18 @@ import type { CollaboraEditorEvent } from './interfaces/files-viewer-collabora-o
   ]
 })
 export class FilesViewerCollaboraOnlineComponent implements OnInit, OnDestroy {
+  // The WOPI form must target a distinct iframe for each open revision window.
+  private static nextRevisionViewerId = 0
+  private readonly revisionViewerId = ++FilesViewerCollaboraOnlineComponent.nextRevisionViewerId
   readonly file = input.required<FileModel>()
   readonly fileChange = output<FileModel>()
   readonly fileChangeHandler = input<FileChangeHandler | undefined>()
   readonly isReadonly = model.required<boolean>()
   readonly currentHeight = input<number>()
   protected readonly documentServerUrl = signal<string | null>(null)
-  protected readonly frameName = computed(() => `collabora-frame-${this.file().id}`)
+  protected readonly frameName = computed(() =>
+    this.file().revisionPreview ? `collabora-revision-${this.revisionViewerId}` : `collabora-frame-${this.file().id}`
+  )
   protected readonly collaboraUiDefaults = signal('')
   protected readonly nextcloudThemeActive = signal(false)
   private readonly http = inject(HttpClient)
@@ -125,8 +130,11 @@ export class FilesViewerCollaboraOnlineComponent implements OnInit, OnDestroy {
   }
 
   ngOnInit() {
+    const revisionId = this.file().revisionPreview?.revisionId
     this.http
-      .get<CollaboraOnlineReqDto>(`${API_COLLABORA_ONLINE_SETTINGS}/${this.file().path}`)
+      .get<CollaboraOnlineReqDto>(`${API_COLLABORA_ONLINE_SETTINGS}/${this.file().encodedPath}`, {
+        params: revisionId ? { revisionId } : {}
+      })
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (data) => {
@@ -136,14 +144,14 @@ export class FilesViewerCollaboraOnlineComponent implements OnInit, OnDestroy {
             return
           }
           let lockChanged = false
-          if (data.hasLock) {
+          if (!revisionId && data.hasLock) {
             if (!hasSameFileLock(this.file().lock, data.hasLock)) {
               this.file().createLock(data.hasLock)
               lockChanged = true
             }
             this.layout.sendNotification('info', 'The file is locked', fileLockPropsToString(data.hasLock))
           }
-          this.isReadonly.set(data.mode === FILE_MODE.VIEW)
+          this.isReadonly.set(!!revisionId || data.mode === FILE_MODE.VIEW)
           this.shouldReconcileMetadata = !this.isReadonly()
           if (!this.isReadonly() && !this.file().lock) {
             // Set lock on file

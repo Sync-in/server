@@ -14,7 +14,7 @@ import { FilesMethods } from './operations/services/files-methods.service.js'
 import { FilesContentParser } from './search/services/files-content-parser.service.js'
 import { FilesQueries } from './core/services/files-queries.service.js'
 import { FilesRecents } from './recents/services/files-recents.service.js'
-import { FilesScheduler } from './core/services/files-scheduler.service.js'
+import { FilesScheduler } from './scheduler/files-scheduler.service.js'
 import { FilesSearchManager } from './search/services/files-search-manager.service.js'
 import { FilesTasksManager } from './tasks/services/files-tasks-manager.service.js'
 import { FilesTasksQueue } from './tasks/services/files-tasks-queue.service.js'
@@ -29,7 +29,6 @@ import { FilesUploadSessionManager } from './operations/services/files-upload-se
 import { FilesVersionsController } from './versions/files-versions.controller.js'
 import { FilesVersionRestore } from './versions/services/files-version-restore.service.js'
 import { FilesVersionStore } from './versions/services/files-version-store.service.js'
-import { FilesVersionsScheduler } from './versions/services/files-versions-scheduler.service.js'
 import { FilesVersions } from './versions/services/files-versions.service.js'
 
 @Module({
@@ -64,10 +63,19 @@ import { FilesVersions } from './versions/services/files-versions.service.js'
     FilesFavoritesQueries,
     FilesFavoritesManager,
     FilesVersions,
-    FilesVersionsScheduler,
     FilesVersionStore,
     FilesVersionRestore
   ],
-  exports: [FilesManager, FilesQueries, FilesLockManager, FilesQuotaManager, FilesMethods, FilesRecents, FilesUploadSessionManager, FilesVersions]
+  exports: [
+    FilesManager,
+    FilesQueries,
+    FilesLockManager,
+    FilesQuotaManager,
+    FilesMethods,
+    FilesRecents,
+    FilesUploadSessionManager,
+    FilesVersions,
+    FilesVersionStore
+  ]
 })
 export class FilesModule {}

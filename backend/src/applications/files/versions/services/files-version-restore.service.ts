@@ -47,7 +47,6 @@ export class FilesVersionRestore {
       await makeDir(temporaryRoot, true)
       stagedPath = temporaryFilePath(temporaryRoot, user.id, realPath, FILE_OPERATION.UPLOAD)
       await this.stageRevision(revision, stagedPath)
-      await fs.chmod(stagedPath, Number(original.mode & 0o777n))
 
       const write = await this.versions.prepareWrite(user, space, realPath, stagedPath)
       try {

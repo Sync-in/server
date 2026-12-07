@@ -6,6 +6,8 @@
 The filesystem holds the complete history, including revision contents and metadata. Existing application services resolve
 spaces, storage bindings and current permissions. The scheduler uses those services to find storage for retention.
 
+V1 is the first published version of file versioning. The on-disk history format starts at version 1 without a migration from pre-release formats.
+
 Capture covers personal and collaborative spaces, their external roots and root external shares. The API lists, downloads and restores
 revisions of active regular files. Ordinary and child shares use the history of the backing file under their current permissions.
 
@@ -50,15 +52,13 @@ resolution](../../spaces/utils/paths.ts) · [Upload session storage](../operatio
 ## Capture and author
 
 A revision is a complete, immutable copy of the replaced content. At each eligible overwrite, Sync-in checks capacity, then stages
-`content` and `revision.json` in `pending` before changing the destination. It attempts a reflink and falls back to a regular copy when
-needed. Once the write succeeds, Sync-in publishes the revision with a same-filesystem rename. If the write fails, Sync-in discards
+`content` and `revision.json` in `pending` before changing the destination. Capture streams the file contents into a new archive. Capture and restoration use the filesystem’s normal permissions for newly created files. Once the write succeeds, Sync-in publishes the revision with a same-filesystem rename. If the write fails, Sync-in discards
 the prepared capture when the destination's fingerprint is unchanged. Otherwise, it attempts to publish the revision when the file
 identity permits it. The current content then has an unknown author and write time. If the destination is missing or the revision
 cannot be published, the prepared copy stays in `pending`. The server returns the write error. Capture failures are logged and the upload proceeds.
 
 A creation detected by the store before publication starts a new branch and initializes `node.json`. If **A** becomes **B** and then
-**C**, the two overwrites can archive **A** and **B**. Each eligible overwrite waits for its revision to be staged. On a volume without
-reflink support, the cost depends on file size.
+**C**, the two overwrites can archive **A** and **B**. Each eligible overwrite waits for its revision to be staged. The cost depends on file size.
 
 After a successful write, `FilesEventManager` uses `FileEvent` to mark a published revision for retention through `FilesVersions`.
 After a failed write, `FilesVersions` marks retention directly if it publishes a revision and schedules a quota refresh if it publishes
@@ -74,15 +74,18 @@ Capture covers multipart uploads, web and Sync upload sessions, complete WebDAV 
 `Content-Range`, OnlyOffice, EuroOffice and Collabora saves, copies that overwrite an existing file, and forced file creation over an
 existing file through Sync. PUT requests with `Content-Range` and timestamp-only changes are outside capture.
 
-For editor saves and in-place copies of known size, the capacity check accounts for the bytes to be written. The write takes priority
-if the quota or free-space reserve cannot accommodate both the write and the capture.
+For editor saves and in-place copies of known size, Sync-in checks free space again after staging the revision. If the incoming
+content no longer fits, it discards the staged revision and proceeds with the write.
 
-Each complete WebDAV PUT that overwrites an eligible file triggers a capture. WebDAV clients that need to protect an editing session
+Staged upload overwrites publish the new file with an atomic rename. If the staging file and destination are on different
+filesystems, publication returns `409 Conflict` and preserves the existing file. [Upload staging and publication](../operations/files-uploads.md#staging-coverage)
+
+Each complete WebDAV PUT that overwrites an eligible file can capture a revision. WebDAV clients that need to protect an editing session
 acquire an exclusive lock and serialize their writes to the destination. Sync-in checks existing locks on PUT. If two authorized PUT
 requests overlap on the same destination, they may capture the same previous content and the intermediate version may be missing.
 This is an accepted limitation in V1.
 
-[Event buffer](../core/services/files-event-manager.service.ts) · [Retention scheduler](services/files-versions-scheduler.service.ts)
+[Event buffer](../core/services/files-event-manager.service.ts) · [Retention scheduler](../scheduler/files-scheduler.service.ts)
 
 - `node.json` holds the format version, the branch's `lineageId`, and the author, write time, size and `mtime` of the last tracked
   content write. The stored fingerprint uses the best available `mtime` precision.
@@ -95,6 +98,8 @@ This is an accepted limitation in V1.
   The ID is the full directory name, formed from a `YYYYMMDDTHHmmssSSSZ` UTC timestamp, a hyphen and a UUID. `writtenAt` and `author` refer
   to the archived bytes and are nullable. The author snapshot keeps `fullName`, `email` and `login` as they were at the time of writing,
   including after account renaming or deletion.
+  For the first published revision of a branch only, if the content author is unknown, `author` identifies the user whose successful
+  write triggered the capture. In this case, `writtenAt` remains null. For later revisions, `author` remains null when the content author is unknown.
 - If Alice writes **B** and Bob replaces it with **C**, the revision of **B** records Alice if its size and `mtime` still match.
 
 ### External changes
@@ -102,7 +107,8 @@ This is an accepted limitation in V1.
 The repository and relative path select the history branch. Copying the files and their histories together with the same layout
 preserves the association across filesystems. During capture, the store compares `dev`, `ino`, size and `mtime` before and after the
 copy and discards the capture if they change. These checks use `stat` metadata without computing a checksum. The store uses the saved
-size and `mtime` for attribution. If either differs, the revision still belongs to the branch and its author and write time are unknown.
+size and `mtime` for attribution. If either differs, the revision still belongs to the branch and its write time is unknown. Its author is
+unknown unless the first-revision exception applies.
 
 If an external tool replaces **A** with **B**, no revision is created at that point. If Sync-in then replaces **B** with **C**, it can
 archive **B** in the history already present at that path. This also applies when an external tool puts an unrelated regular file at the same path.
@@ -131,10 +137,11 @@ HEAD|GET /api/app/spaces/versions/download/:revisionId/*
 POST     /api/app/spaces/versions/restore/:revisionId/*
 ```
 
-Listing returns an array with `revisionId`, `capturedAt`, `writtenAt`, `author` and `size` for each revision. The default `limit` is 25
-with an allowed range of 1–100. The exclusive `before` cursor takes the last returned `revisionId`. Listing and downloading require read
-permission. `GET` and `HEAD` downloads use `SendFile` with the current name of the file. The server resolves requested revisions within
-the validated history and checks the manifest and regular content before serving a download or restoration.
+Listing returns `{ versions, canRestore }`. Each entry in `versions` contains `revisionId`, `capturedAt`, `writtenAt`, `author` and `size`.
+`canRestore` indicates whether the caller has modification permission. The default `limit` is 25 with an allowed range of 1–100. The
+exclusive `before` cursor takes the last returned `revisionId`. Listing and downloading require read permission. `GET` and `HEAD` downloads
+use `SendFile` with the current name of the file. The server resolves requested revisions within the validated history and checks the manifest
+and regular content before serving a download or restoration.
 
 Restoration requires modification permission and returns `204 No Content` on success. Under the destination lock, the server checks
 quota, copies the selected revision to a temporary file on the same volume and verifies the live file before replacing it with an atomic
@@ -152,6 +159,16 @@ A rename or move inside the same repository transfers the corresponding history 
 so the next capture can compare them with the current file before carrying over the author and write time. The moved histories,
 including those inside a moved folder, are queued in the background for retention.
 A write to the same destination can overlap the filesystem move and history transfer.
+
+For an internal move on the same volume, Sync-in attempts to write a journal before moving the file or folder. It finishes moving
+the history branch if the destination identity confirms the rename. Recovery runs on scheduler startup, before daily retention
+and before mutations on affected paths. If path reuse requires detaching a branch needed for recovery, Sync-in keeps it next to
+the journal in the private store. If journaling fails, the file move proceeds. An unreadable version manifest does not prevent
+other histories from moving.
+
+The journal identifies the object by its device and inode, which an atomic rename preserves. This avoids attaching history to another
+file simply because it occupies the expected path. Before moving or detaching a branch, the server verifies the identity of the
+history involved. When replay moves the branch successfully, the rename is enough to close the journal.
 
 A native trash move or restoration transfers the branch between `active` and `trash`. An existing trash entry that receives a dated
 name takes its own history with it. Permanent deletion and manual or automatic trash purge detach the branch for future cleanup if the
@@ -196,9 +213,9 @@ An explicit global `false` takes precedence.
 A local opt-out stops new captures and leaves existing history accessible. Tracked files keep updating their metadata and continue to follow
 lifecycle changes and retention. Global deactivation suspends capture, retention and the version APIs. Sync-in continues to move or detach
 existing histories when files are moved, deleted or recreated. Re-enabling versioning resumes capture on subsequent writes. Histories
-already orphaned before this change require separate handling.
+orphaned while versioning is disabled are eligible for the daily reconciliation when retention resumes.
 
-Versions and metadata consume the ordinary quota at their full logical size, including reflinks. Capture checks the quota of the authorized
+Versions and metadata consume the ordinary quota at their full logical size. Capture checks the quota of the authorized
 write context and the target volume's free space. The authorized repository ID serves quota accounting. The external version repository is
 identified by its canonical path. Publication or deletion can request a quota refresh when the quota context is available. External cleanup
 without that context relies on hourly quota reconciliation. `minFreeSpace: 0` disables the additional free-space reserve. [Current quota
@@ -210,19 +227,27 @@ the first hour, per hour up to 24 hours, per day up to 30 days, and per week the
 to `0` and takes effect when set to a positive integer. The `limits` mode applies only these limits. Both modes protect the latest valid
 revision of each active or trashed history.
 
-`FilesVersionsScheduler` applies the same policy to marked histories every five minutes and discovers repositories for the daily scan
+`FilesScheduler` applies the same policy to marked histories every five minutes and discovers repositories for the daily scan
 of active and trash trees. `FilesVersionStore` checks `node.json` before pruning a history. A revision selected for removal is moved
 atomically to `detached/purge-<uuid>` before deletion. The daily pass can finish these deletions after an interruption, including when
 the manifest has already been removed.
 
 The daily pass scans each real version root once. It removes abandoned captures in `pending` and detached histories after a 24-hour grace
-period. History branches move to `detached/<timestamp>-<uuid>`. The timestamp records detachment time in epoch milliseconds. Cleanup runs
-on a best-effort basis.
+period. History branches move to `detached/<timestamp>-<uuid>`. The timestamp records detachment time in epoch milliseconds. If the
+`moves` directory is inaccessible, the daily pass skips orphan detachment in that repository and continues retention for existing files
+and cleanup of `pending` and `detached`. The daily pass also purges revisions after a 24-hour grace period if their manifest is missing
+or invalid, or if their content is missing or does not match the manifest. Published revisions are immutable in Sync-in. The daily
+pass validates their content once before selecting revisions for removal to avoid repeated disk reads. Access and I/O errors leave the
+revision in place for a retry. Cleanup runs on a best-effort basis.
+
+The daily pass removes temporary manifests left for at least 24 hours in histories, revisions and `moves`. It attempts to replay move
+journals first. A branch held by an unresolved journal for at least 24 hours can move to `detached` once both endpoints can be checked
+on the original filesystem and neither contains the original object. The detached branch then follows the usual purge grace period.
 
 External retention runs only for accessible paths attached through an external share or a space root. Removing the last binding leaves
 the version store on the volume and stops retention for that path. A new binding to the same canonical path reuses its existing history.
 Permanently deleting a folder through a parent root also deletes any version store inside that folder, even if the folder is attached
 separately as an external root.
 
-Measure scan cost on large stores, history-listing latency on network volumes, and overwrite latency for large files without reflinks.
-[Retention scheduler](services/files-versions-scheduler.service.ts)
+Measure scan cost on large stores, history-listing latency on network volumes, and overwrite latency for large files.
+[Retention scheduler](../scheduler/files-scheduler.service.ts)

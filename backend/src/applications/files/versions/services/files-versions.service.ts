@@ -1,5 +1,6 @@
 import { HttpException, Injectable, Logger, type StreamableFile } from '@nestjs/common'
 import type { FastifyReply } from 'fastify'
+import mime from 'mime-types'
 import { randomUUID } from 'node:crypto'
 import fs from 'node:fs/promises'
 import path from 'node:path'
@@ -22,10 +23,12 @@ import type {
   FileVersionLocation,
   FileVersionMarker,
   FileVersionMove,
+  FileVersionMoveJournal,
   FileVersionMutationTarget,
   FileVersionTarget,
   FileVersionWrite
 } from '../interfaces/file-version.interface.js'
+import { isSameRepository } from '../utils/versions-storage.js'
 import { FilesVersionStore } from './files-version-store.service.js'
 
 @Injectable()
@@ -43,9 +46,14 @@ export class FilesVersions {
     // Serve the selected revision under the current file name for both GET and HEAD.
     try {
       const { path } = await this.store.revisionContent(req.user, req.space, revisionId)
-      const download = new SendFile(path, fileName(req.space.realPath))
+      const name = fileName(req.space.realPath)
+      const download = new SendFile(path, name)
       await download.checks()
-      return await download.stream(req, res)
+      const stream = await download.stream(req, res)
+      // SendFile sees an extensionless path. Viewers need the MIME type of the download name.
+      const contentType = mime.contentType(name)
+      if (contentType) res.header('content-type', contentType)
+      return stream
     } catch (error) {
       if (error instanceof FileError) throw new HttpException(error.message, error.httpCode, { cause: error })
       throw error
@@ -133,12 +141,15 @@ export class FilesVersions {
     let from: FileVersionTarget | undefined
     let to: FileVersionTarget | undefined
     let snapshot: FileVersionMove | undefined
+    let journal: FileVersionMoveJournal | undefined
     let fromIdentity: FileVersionHistoryIdentity | undefined
     let toIdentity: FileVersionHistoryIdentity | undefined
     try {
       from = await this.mutationTarget(user, source)
       to = await this.mutationTarget(user, destination)
-      const sameRepository = from && to && this.store.isSameRepository(from, to)
+      const sameRepository = from && to && isSameRepository(from, to)
+      if (from) await this.store.recoverMovesBeforeMutation(from, sameRepository ? to : undefined)
+      if (to && !sameRepository) await this.store.recoverMovesBeforeMutation(to)
       if (from && sameRepository) snapshot = await this.store.prepareMove(from)
       if (!snapshot && from?.historyPath !== to?.historyPath) {
         // A move can replace an old branch, so record what is safe to detach before publication.
@@ -150,11 +161,31 @@ export class FilesVersions {
       return move()
     }
 
-    // A transfer can return a source cleanup error after publishing the destination.
-    const result = await move()
+    if (snapshot && to) {
+      try {
+        journal = await this.store.journalMove(snapshot, to)
+      } catch (error) {
+        // Continue the file operation and attempt the history move without a durable intent.
+        this.logger.warn({ tag: this.moveWithHistory.name, msg: toErrorMessage(error) })
+      }
+    }
+
+    let result: T
+    try {
+      // A transfer can return a source cleanup error after publishing the destination.
+      result = await move()
+    } catch (error) {
+      if (journal) {
+        await this.store.finishMoveJournal(journal, true).catch((journalError: unknown) => {
+          this.logger.warn({ tag: this.moveWithHistory.name, msg: toErrorMessage(journalError) })
+        })
+      }
+      throw error
+    }
     try {
       if (snapshot && to) {
-        const movedLocations = await this.store.moveHistory(snapshot, to)
+        const movedLocations = await this.store.moveHistory(snapshot, to, journal?.intent)
+        if (journal) await this.store.finishMoveJournal(journal)
         if (this.store.enabled && movedLocations.length) {
           // Queue the new paths without making the file operation wait for every cache write.
           setImmediate(() => {
@@ -223,7 +254,10 @@ export class FilesVersions {
     let identity: FileVersionHistoryIdentity | undefined
     try {
       target = await resolveTarget()
-      if (target) identity = await this.store.historyIdentity(target)
+      if (target) {
+        await this.store.recoverMovesBeforeMutation(target)
+        identity = await this.store.historyIdentity(target)
+      }
     } catch (error) {
       this.logger.warn({ tag: this.detachAfterMutation.name, msg: toErrorMessage(error) })
     }

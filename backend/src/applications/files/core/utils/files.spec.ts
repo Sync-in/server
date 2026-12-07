@@ -17,6 +17,7 @@ import {
   isPathInside,
   moveFiles,
   moveFilesWithCleanup,
+  publishStagedUpload,
   sanitizeName,
   serverTemporaryEntryPrefix,
   serverTemporaryEntryUserId,
@@ -134,10 +135,10 @@ describe('exclusive file creation and existing-file updates', () => {
     await expect(readFile(dstPath, 'utf8')).resolves.toBe('existing content')
   })
 
-  it('updates content while preserving the destination inode', async () => {
-    await writeFile(srcPath, 'new content')
-    await writeFile(dstPath, 'existing content')
-    const inode = (await stat(dstPath)).ino
+  it('updates content while preserving the destination inode and mode', async () => {
+    await writeFile(srcPath, 'new content', { mode: 0o400 })
+    await writeFile(dstPath, 'existing content', { mode: 0o600 })
+    const destinationStats = await stat(dstPath)
     const openSpy = vi.spyOn(fs, 'open')
 
     await copyFileContentToExisting(srcPath, dstPath)
@@ -145,7 +146,7 @@ describe('exclusive file creation and existing-file updates', () => {
     expect(openSpy).toHaveBeenCalledWith(dstPath, 'r+')
     openSpy.mockRestore()
     await expect(readFile(dstPath, 'utf8')).resolves.toBe('new content')
-    await expect(stat(dstPath)).resolves.toMatchObject({ ino: inode })
+    await expect(stat(dstPath)).resolves.toMatchObject({ ino: destinationStats.ino, mode: destinationStats.mode })
   })
 })
 
@@ -235,6 +236,29 @@ describe(isCrossDevice.name, () => {
     await expect(isCrossDevice('/source.txt', dstPath)).resolves.toBe(true)
 
     expect(statSpy).toHaveBeenCalledWith(path.parse(dstPath).root)
+  })
+})
+
+describe(publishStagedUpload.name, () => {
+  it('keeps the existing file when an overwrite cannot be renamed across filesystems', async () => {
+    const directory = await mkdtemp(path.join(os.tmpdir(), 'publish-upload-'))
+    const staged = path.join(directory, 'staged')
+    const destination = path.join(directory, 'destination')
+    try {
+      await writeFile(staged, 'replacement')
+      await writeFile(destination, 'original')
+      const rename = vi.spyOn(fs, 'rename').mockRejectedValueOnce(Object.assign(new Error('Cross-device rename'), { code: 'EXDEV' }))
+      try {
+        await expect(publishStagedUpload(staged, destination, true)).rejects.toMatchObject({ httpCode: HttpStatus.CONFLICT })
+        expect(rename).toHaveBeenCalledExactlyOnceWith(staged, destination)
+        await expect(readFile(destination, 'utf8')).resolves.toBe('original')
+        await expect(readFile(staged, 'utf8')).resolves.toBe('replacement')
+      } finally {
+        rename.mockRestore()
+      }
+    } finally {
+      await rm(directory, { recursive: true, force: true })
+    }
   })
 })
 

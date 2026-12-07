@@ -22,6 +22,7 @@ import { FileError } from '../../core/models/file-error.js'
 import { LockConflict } from '../../locks/models/file-lock-error.js'
 import { FilesLockManager } from '../../locks/services/files-lock-manager.service.js'
 import * as filesUtils from '../../core/utils/files.js'
+import { FilesVersionStore } from '../../versions/services/files-version-store.service.js'
 import { FilesVersions } from '../../versions/services/files-versions.service.js'
 import { CollaboraOnlineManager } from './collabora-online-manager.service.js'
 import { COLLABORA_APP_LOCK, COLLABORA_HEADERS, COLLABORA_LOCK_ACTION } from './collabora-online.constants.js'
@@ -35,6 +36,7 @@ describe(CollaboraOnlineManager.name, () => {
   let service: CollaboraOnlineManager
   let filesLockManager: FilesLockManager
   let jwtService: JwtService
+  const revisionContent = vi.fn<FilesVersionStore['revisionContent']>()
 
   const mockUser: UserModel = {
     id: 1,
@@ -95,7 +97,8 @@ describe(CollaboraOnlineManager.name, () => {
               return versionTarget
             })
           }
-        }
+        },
+        { provide: FilesVersionStore, useValue: { revisionContent } }
       ]
     }).compile()
 
@@ -116,7 +119,9 @@ describe(CollaboraOnlineManager.name, () => {
   describe('getSettings', () => {
     const configuredLifetime = convertHumanTimeToSeconds(configuration.auth.token.refresh.expiration)
 
-    beforeEach(() => {
+    beforeEach(async () => {
+      const { getExtensionWithoutDot } = await vi.importActual<typeof filesUtils>('../../core/utils/files.js')
+      vi.mocked(filesUtils.getExtensionWithoutDot).mockImplementation(getExtensionWithoutDot)
       vi.useFakeTimers()
       vi.spyOn(filesUtils, 'isPathExists').mockResolvedValue(true)
       vi.spyOn(filesUtils, 'isPathIsDir').mockResolvedValue(false)
@@ -188,6 +193,38 @@ describe(CollaboraOnlineManager.name, () => {
 
       await expect(service.getSettings(user, mockSpace)).rejects.toMatchObject({ status: HttpStatus.UNAUTHORIZED })
       expect(jwtService.signAsync).not.toHaveBeenCalled()
+    })
+
+    it('serves revision metadata in a distinct read-only session even for users who can edit the current file', async () => {
+      const revisionId = '20250101T120000000Z-00000000-0000-4000-8000-000000000001'
+      const capturedAt = '2025-01-01T12:00:00.000Z'
+      const space = { ...mockSpace, realPath: '/path/to/document.DOCX', envPermissions: SPACE_OPERATION.MODIFY } as SpaceEnv
+      const archive = { path: '/archive/content', size: 42, capturedAt }
+      revisionContent.mockResolvedValueOnce(archive).mockResolvedValueOnce(archive)
+      vi.mocked(filesUtils.genHash).mockReturnValueOnce('revision-document-id')
+
+      const settings = await service.getSettings(mockUser, space, revisionId)
+      expect(settings).toMatchObject({ documentServerUrl: expect.stringContaining('revision-document-id'), mode: FILE_MODE.VIEW, hasLock: false })
+      expect(jwtService.signAsync).toHaveBeenCalledWith(
+        expect.objectContaining({ identity: expect.objectContaining({ revisionId, dbFileHash: 'revision-document-id' }) }),
+        expect.any(Object)
+      )
+
+      const request = {
+        user: { ...mockUser, revisionId },
+        space,
+        params: { dbFileHash: 'revision-document-id' }
+      } as FastifyCollaboraOnlineSpaceRequest
+      await expect(service.checkFileInfo(request)).resolves.toMatchObject({
+        Size: 42,
+        Version: 'revision-document-id',
+        LastModifiedTime: capturedAt,
+        ReadOnly: true,
+        UserCanWrite: false,
+        SupportsLocks: false
+      })
+      await expect(service.saveDocument(request)).rejects.toThrow('File revisions are read-only')
+      await expect(service.manageLock(request, {} as FastifyReply)).rejects.toThrow('File revisions are read-only')
     })
 
     it('should return settings with view mode when lock conflict exists', async () => {

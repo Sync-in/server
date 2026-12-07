@@ -17,9 +17,10 @@ import type { SpacesQueries } from '../../spaces/services/spaces-queries.service
 import { USER_PERMISSION, USER_PERMS_SEP, USER_ROLE } from '../../users/constants/user.js'
 import { UserModel } from '../../users/models/user.model.js'
 import { XML_CONTENT_TYPE } from '../../webdav/constants/webdav.js'
-import { API_FILES_OPERATION_UPLOAD_SESSION } from '../core/constants/routes.js'
+import { API_FILES_OPERATION, API_FILES_OPERATION_UPLOAD_SESSION } from '../core/constants/routes.js'
 import { FilesEventManager } from '../core/services/files-event-manager.service.js'
 import { FilesManager } from '../core/services/files-manager.service.js'
+import { FilesScheduler } from '../scheduler/files-scheduler.service.js'
 import { FilesLockManager } from '../locks/services/files-lock-manager.service.js'
 import { FilesOperationsController } from '../operations/files-operations.controller.js'
 import { FilesMethods } from '../operations/services/files-methods.service.js'
@@ -29,16 +30,16 @@ import { FilesTasksManager } from '../tasks/services/files-tasks-manager.service
 import { API_FILES_VERSIONS, API_FILES_VERSIONS_DOWNLOAD, API_FILES_VERSIONS_RESTORE } from './constants/routes.js'
 import {
   FILE_VERSION_CACHE_PREFIX,
+  FILE_VERSION_MOVE_DIRECTORY,
   FILES_EXTERNAL_VERSIONS_HISTORY_DIRECTORY,
   FILES_VERSIONS_DIRECTORY,
   FILES_VERSIONS_NATIVE_DIRECTORY
 } from './constants/versions.js'
 import { FilesVersionsController } from './files-versions.controller.js'
-import type { FileVersionListItem } from './interfaces/file-version-access.interface.js'
+import type { FileVersionsPage } from './interfaces/file-version-access.interface.js'
 import type { FileVersionMarker, FileVersionNode } from './interfaces/file-version.interface.js'
 import { FilesVersionRestore } from './services/files-version-restore.service.js'
 import { FilesVersionStore } from './services/files-version-store.service.js'
-import { FilesVersionsScheduler } from './services/files-versions-scheduler.service.js'
 import { FilesVersions } from './services/files-versions.service.js'
 
 describe('File versioning (e2e)', () => {
@@ -58,7 +59,9 @@ describe('File versioning (e2e)', () => {
   const cache = { set: vi.fn().mockResolvedValue(true), keys: vi.fn(), get: vi.fn(), compareAndSwap: vi.fn() }
   const locks = {
     create: vi.fn().mockResolvedValue([true, { key: 'file-lock' }]),
-    removeLock: vi.fn().mockResolvedValue(true)
+    removeLock: vi.fn().mockResolvedValue(true),
+    checkConflicts: vi.fn().mockResolvedValue(undefined),
+    prepareCleanup: vi.fn().mockResolvedValue({ remove: vi.fn().mockResolvedValue(undefined) })
   }
 
   let app: NestFastifyApplication
@@ -76,8 +79,21 @@ describe('File versioning (e2e)', () => {
       controllers: [FilesOperationsController, FilesVersionsController],
       providers: [
         FilesUploadSessionManager,
-        { provide: FilesMethods, useValue: {} },
-        { provide: FilesManager, useValue: { prepareUploadOverwriteDestination: vi.fn().mockResolvedValue(undefined) } },
+        FilesMethods,
+        {
+          provide: FilesManager,
+          inject: [SpacesManager, FilesLockManager, FilesVersions],
+          useFactory: (spacesManager: SpacesManager, locks: FilesLockManager, versions: FilesVersions) =>
+            new FilesManager(
+              {} as ConstructorParameters<typeof FilesManager>[0],
+              { moveFiles: vi.fn().mockResolvedValue(undefined) } as unknown as ConstructorParameters<typeof FilesManager>[1],
+              spacesManager,
+              {} as ConstructorParameters<typeof FilesManager>[3],
+              locks,
+              {} as ConstructorParameters<typeof FilesManager>[5],
+              versions
+            )
+        },
         { provide: FilesTasksManager, useValue: {} },
         FilesVersionStore,
         FilesVersions,
@@ -223,7 +239,7 @@ describe('File versioning (e2e)', () => {
     async function listRevisions() {
       const response = await app.inject({ method: 'GET', url: `${API_FILES_VERSIONS}/${destination.url}` })
       expect(response.statusCode, response.body).toBe(HttpStatus.OK)
-      return response.json<FileVersionListItem[]>()
+      return response.json<FileVersionsPage>().versions
     }
 
     it('keeps the live file on cancellation and completes an overwrite when capture is denied', async () => {
@@ -238,16 +254,16 @@ describe('File versioning (e2e)', () => {
       await expect(fs.readFile(destination.realPath, 'utf8')).resolves.toBe('original')
       expect(await listRevisions()).toEqual([])
 
-      const copyFile = fs.copyFile
-      const copy = vi.spyOn(fs, 'copyFile').mockImplementation((source, target, flags) => {
+      const openFile = fs.open
+      const open = vi.spyOn(fs, 'open').mockImplementation((source, flags, mode) => {
         if (source === destination.realPath) return Promise.reject(Object.assign(new Error('Capture denied'), { code: 'EACCES' }))
-        return copyFile(source, target, flags)
+        return openFile(source, flags, mode)
       })
       try {
         expect((await upload(destination, 'PUT', 'replacement')).state).toBe('complete')
-        expect(copy).toHaveBeenCalledWith(destination.realPath, expect.any(String), fs.constants.COPYFILE_FICLONE_FORCE)
+        expect(open).toHaveBeenCalledWith(destination.realPath, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK)
       } finally {
-        copy.mockRestore()
+        open.mockRestore()
       }
       await expect(fs.readFile(destination.realPath, 'utf8')).resolves.toBe('replacement')
       expect(await listRevisions()).toEqual([])
@@ -270,6 +286,132 @@ describe('File versioning (e2e)', () => {
       expect(await listRevisions()).toEqual([])
       expect((await app.inject({ method: 'GET', url })).statusCode).toBe(HttpStatus.NOT_FOUND)
       await expect(fs.readFile(destination.realPath, 'utf8')).resolves.toBe('new file')
+    })
+  })
+
+  describe('Recovering file moves', () => {
+    function personalFile(name: string, repository: SPACE_REPOSITORY = SPACE_REPOSITORY.FILES): SpaceEnv {
+      const space = new SpaceEnv(SPACE_PERSONAL, null, false)
+      space.setup(user, repository, null, [name], [repository, SPACE_ALIAS.PERSONAL, name])
+      destinations.set(space.url, space)
+      return space
+    }
+
+    async function move(source: SpaceEnv, destination: SpaceEnv) {
+      const response = await app.inject({
+        method: 'MOVE',
+        url: `${API_FILES_OPERATION}/${source.url}`,
+        payload: { dstDirectory: path.posix.dirname(destination.url), dstName: path.basename(destination.realPath) }
+      })
+      expect(response.statusCode, response.body).toBe(HttpStatus.OK)
+    }
+
+    async function trash(source: SpaceEnv) {
+      const response = await app.inject({ method: 'DELETE', url: `${API_FILES_OPERATION}/${source.url}` })
+      expect(response.statusCode, response.body).toBeLessThan(300)
+    }
+
+    async function expectRevision(space: SpaceEnv, content: string) {
+      const history = await app.inject({ method: 'GET', url: `${API_FILES_VERSIONS}/${space.url}` })
+      expect(history.statusCode, history.body).toBe(HttpStatus.OK)
+      const { versions } = history.json<FileVersionsPage>()
+      expect(versions).toHaveLength(1)
+      const download = await app.inject({
+        method: 'GET',
+        url: `${API_FILES_VERSIONS_DOWNLOAD}/${versions[0].revisionId}/${space.url}`
+      })
+      expect(download.statusCode, download.body).toBe(HttpStatus.OK)
+      expect(download.body).toBe(content)
+    }
+
+    it.each(['recreate', 'move again'])('recovers published history before a user can %s', async (action) => {
+      const id = crypto.randomUUID()
+      const source = personalFile(`${id}.txt`)
+      const destination = personalFile(`${id}-moved.txt`)
+      await fs.mkdir(path.dirname(source.realPath), { recursive: true })
+      await upload(source, 'POST', 'archived')
+      await upload(source, 'PUT', 'current')
+
+      // Simulate interruption after the live rename, leaving the journal on disk.
+      const interrupted = vi.spyOn(app.get(FilesVersionStore), 'moveHistory').mockRejectedValueOnce(new Error('Interrupted history move'))
+      try {
+        await move(source, destination)
+        expect(interrupted).toHaveBeenCalledOnce()
+      } finally {
+        interrupted.mockRestore()
+      }
+      await expect(fs.readFile(destination.realPath, 'utf8')).resolves.toBe('current')
+
+      if (action === 'recreate') {
+        await upload(source, 'POST', 'unrelated')
+        await expectRevision(destination, 'archived')
+        const history = await app.inject({ method: 'GET', url: `${API_FILES_VERSIONS}/${source.url}` })
+        expect(history.statusCode, history.body).toBe(HttpStatus.OK)
+        expect(history.json<FileVersionsPage>().versions).toEqual([])
+      } else {
+        const finalDestination = personalFile(`${id}-final.txt`)
+        await move(destination, finalDestination)
+        await expectRevision(finalDestination, 'archived')
+      }
+    })
+
+    it('preserves both histories when the dated trash history move is interrupted', async () => {
+      const id = crypto.randomUUID()
+      const name = `${id}.txt`
+      const source = personalFile(name)
+      await fs.mkdir(path.dirname(source.realPath), { recursive: true })
+      await upload(source, 'POST', 'first archived')
+      await upload(source, 'PUT', 'first current')
+      await trash(source)
+      await upload(source, 'POST', 'second archived')
+      await upload(source, 'PUT', 'second current')
+
+      const interrupted = vi.spyOn(app.get(FilesVersionStore), 'moveHistory').mockRejectedValueOnce(new Error('Interrupted dated trash history'))
+      try {
+        await trash(source)
+        expect(interrupted).toHaveBeenCalledTimes(2)
+      } finally {
+        interrupted.mockRestore()
+      }
+      const trashPath = UserModel.getTrashPath(user.login)
+      const datedNames = (await fs.readdir(trashPath)).filter((entry) => entry.startsWith(`${id}-`))
+      expect(datedNames).toHaveLength(1)
+
+      const firstRestored = personalFile(`${id}-first-restored.txt`)
+      await move(personalFile(datedNames[0], SPACE_REPOSITORY.TRASH), firstRestored)
+      await expect(fs.readFile(firstRestored.realPath, 'utf8')).resolves.toBe('first current')
+      await expectRevision(firstRestored, 'first archived')
+
+      const secondRestored = personalFile(`${id}-second-restored.txt`)
+      await move(personalFile(name, SPACE_REPOSITORY.TRASH), secondRestored)
+      await expect(fs.readFile(secondRestored.realPath, 'utf8')).resolves.toBe('second current')
+      await expectRevision(secondRestored, 'second archived')
+    })
+
+    it('moves the live file and its history when journal publication is denied', async () => {
+      const id = crypto.randomUUID()
+      const source = personalFile(`${id}.txt`)
+      const destination = personalFile(`${id}-moved.txt`)
+      await fs.mkdir(path.dirname(source.realPath), { recursive: true })
+      await upload(source, 'POST', 'archived')
+      await upload(source, 'PUT', 'current')
+
+      const journals = path.join(UserModel.getHomePath(user.login), FILES_VERSIONS_NATIVE_DIRECTORY, FILE_VERSION_MOVE_DIRECTORY)
+      const rename = fs.rename
+      const denied = vi.spyOn(fs, 'rename').mockImplementation((from, to) => {
+        if (typeof to === 'string' && path.dirname(to) === journals) {
+          return Promise.reject(Object.assign(new Error('Journal publication denied'), { code: 'EACCES' }))
+        }
+        return rename(from, to)
+      })
+      try {
+        await move(source, destination)
+        expect(denied).toHaveBeenCalledWith(expect.any(String), expect.stringContaining(journals))
+      } finally {
+        denied.mockRestore()
+      }
+      await expect(fs.readFile(destination.realPath, 'utf8')).resolves.toBe('current')
+      await expectRevision(destination, 'archived')
     })
   })
 
@@ -337,27 +479,22 @@ describe('File versioning (e2e)', () => {
     it('lists a read-only history with an exclusive cursor and supports GET and HEAD downloads', async () => {
       const first = await app.inject({ method: 'GET', url: `${API_FILES_VERSIONS}/${readOnly}?limit=1` })
       expect(first.statusCode, first.body).toBe(HttpStatus.OK)
-      expect(first.json()).toEqual([
-        {
-          revisionId: LATEST.revisionId,
-          capturedAt: LATEST.capturedAt,
-          writtenAt: WRITTEN_AT,
-          author: AUTHOR,
-          size: Buffer.byteLength(LATEST.content)
-        }
-      ])
+      expect(first.json()).toEqual({
+        versions: [
+          {
+            revisionId: LATEST.revisionId,
+            capturedAt: LATEST.capturedAt,
+            writtenAt: WRITTEN_AT,
+            author: AUTHOR,
+            size: Buffer.byteLength(LATEST.content)
+          }
+        ],
+        canRestore: false
+      })
 
       const second = await app.inject({ method: 'GET', url: `${API_FILES_VERSIONS}/${readOnly}?limit=1&before=${LATEST.revisionId}` })
       expect(second.statusCode, second.body).toBe(HttpStatus.OK)
-      expect(second.json()).toEqual([
-        {
-          revisionId: OLDEST.revisionId,
-          capturedAt: OLDEST.capturedAt,
-          writtenAt: WRITTEN_AT,
-          author: OLDEST.author,
-          size: Buffer.byteLength(OLDEST.content)
-        }
-      ])
+      expect(second.json<FileVersionsPage>().versions.map(({ revisionId }) => revisionId)).toEqual([OLDEST.revisionId])
 
       const url = `${API_FILES_VERSIONS_DOWNLOAD}/${OLDEST.revisionId}/${readOnly}`
       const head = await app.inject({ method: 'HEAD', url })
@@ -396,7 +533,7 @@ describe('File versioning (e2e)', () => {
 
       const first = await app.inject({ method: 'GET', url: `${API_FILES_VERSIONS}/${editable}?limit=1` })
       expect(first.statusCode, first.body).toBe(HttpStatus.OK)
-      const { revisionId } = first.json<FileVersionListItem[]>()[0]
+      const { revisionId } = first.json<FileVersionsPage>().versions[0]
       const archived = await app.inject({ method: 'GET', url: `${API_FILES_VERSIONS_DOWNLOAD}/${revisionId}/${editable}` })
       expect(archived.statusCode, archived.body).toBe(HttpStatus.OK)
       expect(archived.body).toBe(CURRENT_CONTENT)
@@ -415,7 +552,7 @@ describe('File versioning (e2e)', () => {
 
       const history = await app.inject({ method: 'GET', url: `${API_FILES_VERSIONS}/${childUrl}` })
       expect(history.statusCode, history.body).toBe(HttpStatus.OK)
-      expect(history.json()).toEqual([])
+      expect(history.json<FileVersionsPage>().versions).toEqual([])
 
       const download = await app.inject({ method: 'GET', url: `${API_FILES_VERSIONS_DOWNLOAD}/${OLDEST.revisionId}/${childUrl}` })
       expect(download.statusCode, download.body).toBe(HttpStatus.NOT_FOUND)
@@ -454,11 +591,11 @@ describe('File versioning (e2e)', () => {
 
       const history = await app.inject({ method: 'GET', url: `${API_FILES_VERSIONS}/${readOnly}` })
       expect(history.statusCode, history.body).toBe(HttpStatus.OK)
-      const revisions = history.json<FileVersionListItem[]>()
-      expect(revisions).toHaveLength(3)
-      expect(revisions.slice(1).map(({ revisionId }) => revisionId)).toEqual([LATEST.revisionId, OLDEST.revisionId])
-      expect(revisions[0]).toMatchObject({ author: AUTHOR, size: Buffer.byteLength(CURRENT_CONTENT) })
-      const previous = await app.inject({ method: 'GET', url: `${API_FILES_VERSIONS_DOWNLOAD}/${revisions[0].revisionId}/${readOnly}` })
+      const { versions } = history.json<FileVersionsPage>()
+      expect(versions).toHaveLength(3)
+      expect(versions.slice(1).map(({ revisionId }) => revisionId)).toEqual([LATEST.revisionId, OLDEST.revisionId])
+      expect(versions[0]).toMatchObject({ author: AUTHOR, size: Buffer.byteLength(CURRENT_CONTENT) })
+      const previous = await app.inject({ method: 'GET', url: `${API_FILES_VERSIONS_DOWNLOAD}/${versions[0].revisionId}/${readOnly}` })
       expect(previous.statusCode, previous.body).toBe(HttpStatus.OK)
       expect(previous.body).toBe(CURRENT_CONTENT)
     })
@@ -491,17 +628,28 @@ describe('File versioning (e2e)', () => {
             { id: 12, alias: 'editable', externalPath: path.dirname(filePath), storageUsage: 0, storageQuota: 0 }
           ]
         })
-        const scheduler = new FilesVersionsScheduler(app.get(Cache), app.get(FilesVersionStore), createMock(), spacesQueries, sharesQueries)
+        const scheduler = new FilesScheduler(
+          {} as ConstructorParameters<typeof FilesScheduler>[0],
+          app.get(Cache),
+          createMock(),
+          createMock(),
+          createMock(),
+          spacesQueries,
+          sharesQueries,
+          createMock(),
+          app.get(FilesVersionStore),
+          createMock()
+        )
         await scheduler.pruneMarkedHistories()
         expect(cache.compareAndSwap).toHaveBeenCalledExactlyOnceWith({ key, expectedVersion: marker.version })
 
         const history = await app.inject({ method: 'GET', url: `${API_FILES_VERSIONS}/${readOnly}` })
         expect(history.statusCode, history.body).toBe(HttpStatus.OK)
-        const revisions = history.json<FileVersionListItem[]>()
-        expect(revisions).toHaveLength(1)
-        expect(revisions[0].revisionId).not.toBe(OLDEST.revisionId)
-        expect(revisions[0].revisionId).not.toBe(LATEST.revisionId)
-        const kept = await app.inject({ method: 'GET', url: `${API_FILES_VERSIONS_DOWNLOAD}/${revisions[0].revisionId}/${readOnly}` })
+        const { versions } = history.json<FileVersionsPage>()
+        expect(versions).toHaveLength(1)
+        expect(versions[0].revisionId).not.toBe(OLDEST.revisionId)
+        expect(versions[0].revisionId).not.toBe(LATEST.revisionId)
+        const kept = await app.inject({ method: 'GET', url: `${API_FILES_VERSIONS_DOWNLOAD}/${versions[0].revisionId}/${readOnly}` })
         expect(kept.statusCode, kept.body).toBe(HttpStatus.OK)
         expect(kept.body).toBe(CURRENT_CONTENT)
 
@@ -550,11 +698,13 @@ describe('File versioning (e2e)', () => {
     })
 
     it('preserves an external write made while the restored content is staged', async () => {
-      const chmod = fs.chmod
+      const store = app.get(FilesVersionStore)
+      const prepareWrite = store.prepareWrite.bind(store)
       const concurrentContent = 'contents written outside the server'
-      const staged = vi.spyOn(fs, 'chmod').mockImplementationOnce(async (stagedPath, mode) => {
-        await chmod(stagedPath, mode)
+      const staged = vi.spyOn(store, 'prepareWrite').mockImplementationOnce(async (...args) => {
+        const write = await prepareWrite(...args)
         await fs.writeFile(filePath, concurrentContent)
+        return write
       })
       try {
         const restored = await app.inject({ method: 'POST', url: `${restoreOldest}/${editable}` })
@@ -566,7 +716,7 @@ describe('File versioning (e2e)', () => {
       await expect(fs.readFile(filePath, 'utf8')).resolves.toBe(concurrentContent)
       const history = await app.inject({ method: 'GET', url: `${API_FILES_VERSIONS}/${readOnly}` })
       expect(history.statusCode, history.body).toBe(HttpStatus.OK)
-      expect(history.json<FileVersionListItem[]>().map(({ revisionId }) => revisionId)).toEqual([LATEST.revisionId, OLDEST.revisionId])
+      expect(history.json<FileVersionsPage>().versions.map(({ revisionId }) => revisionId)).toEqual([LATEST.revisionId, OLDEST.revisionId])
     })
 
     it('can restore an existing revision while local capture is disabled', async () => {
@@ -575,15 +725,17 @@ describe('File versioning (e2e)', () => {
       expect(restored.statusCode, restored.body).toBe(HttpStatus.NO_CONTENT)
       await expect(fs.readFile(filePath, 'utf8')).resolves.toBe(LATEST.content)
 
-      const history = await app.inject({ method: 'GET', url: `${API_FILES_VERSIONS}/${readOnly}` })
+      const history = await app.inject({ method: 'GET', url: `${API_FILES_VERSIONS}/${editable}` })
       expect(history.statusCode, history.body).toBe(HttpStatus.OK)
-      expect(history.json<FileVersionListItem[]>().map(({ revisionId }) => revisionId)).toEqual([LATEST.revisionId, OLDEST.revisionId])
+      const { versions, canRestore } = history.json<FileVersionsPage>()
+      expect(canRestore).toBe(true)
+      expect(versions.map(({ revisionId }) => revisionId)).toEqual([LATEST.revisionId, OLDEST.revisionId])
     })
   })
 })
 
 describe('File versioning over WebDAV (e2e)', () => {
-  it('archives a full PUT overwrite without reusing the author after a WebDAV timestamp change', async () => {
+  it('attributes the first archived PUT overwrite to the capturing user after a WebDAV timestamp change', async () => {
     const { usersPath, versions } = configuration.applications.files
     const { enabled, minFreeSpace } = versions
     const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'sync-in-webdav-versions-')))
@@ -634,7 +786,7 @@ describe('File versioning over WebDAV (e2e)', () => {
       const revisionDir = path.join(revisions, revisionIds[0])
       expect(JSON.parse(await fs.readFile(path.join(revisionDir, 'revision.json'), 'utf8'))).toMatchObject({
         lineageId: JSON.parse(initialNode).lineageId,
-        author: null,
+        author: { login: 'jo' },
         writtenAt: null
       })
       await expect(fs.readFile(path.join(revisionDir, 'content'), 'utf8')).resolves.toBe('original')

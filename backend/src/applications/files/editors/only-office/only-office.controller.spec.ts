@@ -49,21 +49,22 @@ describe(OnlyOfficeController.name, () => {
   })
 
   describe('onlyOfficeSettings', () => {
-    it('should call manager with default mode "view" when mode is undefined', async () => {
+    it('passes the requested revision to the settings manager', async () => {
       const user: any = { id: 1 }
       const space: any = { id: 'space-1' }
       const req: any = { headers: {}, params: {}, query: {}, user, space }
+      const revisionId = '20250101T120000000Z-00000000-0000-4000-8000-000000000001'
       const expected = { config: 'ok', mode: FILE_MODE.VIEW }
       filesOnlyOfficeManagerMock.getSettings.mockResolvedValue(expected)
 
-      const result = await controller.onlyOfficeSettings(req)
+      const result = await controller.onlyOfficeSettings(req, revisionId)
 
       expect(filesOnlyOfficeManagerMock.getSettings).toHaveBeenCalledTimes(1)
-      expect(filesOnlyOfficeManagerMock.getSettings).toHaveBeenCalledWith(user, space, req)
+      expect(filesOnlyOfficeManagerMock.getSettings).toHaveBeenCalledWith(user, space, req, revisionId)
       expect(result).toBe(expected)
     })
 
-    it('should pass provided mode to manager', async () => {
+    it('passes the current document to the manager when no revision is requested', async () => {
       const user: any = { id: 2 }
       const space: any = { id: 'space-2' }
       const req: any = { headers: { 'x-test': '1' }, user, space }
@@ -72,7 +73,7 @@ describe(OnlyOfficeController.name, () => {
 
       const result = await controller.onlyOfficeSettings(req)
 
-      expect(filesOnlyOfficeManagerMock.getSettings).toHaveBeenCalledWith(user, space, req)
+      expect(filesOnlyOfficeManagerMock.getSettings).toHaveBeenCalledWith(user, space, req, undefined)
       expect(result).toBe(expected)
     })
   })

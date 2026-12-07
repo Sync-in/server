@@ -216,6 +216,13 @@
           </a>
         </li>
       }
+      @if (showVersions()) {
+        <li role="menuitem">
+          <a (click)="layout.showRSideBarTab(TAB_MENU.VERSIONS, true)" class="dropdown-item">
+            <span l10nTranslate><svg [lucideIcon]="icons.LucideRotateCcwClock"></svg>Version history</span>
+          </a>
+        </li>
+      }
       @if (selection().length === 1 && !isTrashRepo()) {
         <li role="menuitem">
           <a (click)="layout.showRSideBarTab(TAB_MENU.COMMENTS, true)" class="dropdown-item">
@@ -701,6 +708,11 @@
   @if (selection().length === 1 && !isTrashRepo() && isElectronApp() && selection()[0].isDir) {
     <ng-template (execute)="addToSync()" contextMenuItem>
       <span l10nTranslate><svg [lucideIcon]="icons.SYNC"></svg>Synchronize</span>
+    </ng-template>
+  }
+  @if (showVersions()) {
+    <ng-template (execute)="layout.showRSideBarTab(TAB_MENU.VERSIONS, true)" contextMenuItem>
+      <span l10nTranslate><svg [lucideIcon]="icons.LucideRotateCcwClock"></svg>Version history</span>
     </ng-template>
   }
   @if (selection().length === 1 && !isTrashRepo()) {

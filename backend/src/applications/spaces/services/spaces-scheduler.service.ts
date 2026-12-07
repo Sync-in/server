@@ -9,7 +9,7 @@ export class SpacesScheduler {
 
   constructor(private readonly spacesManager: SpacesManager) {}
 
-  @Cron(CronExpression.EVERY_DAY_AT_2AM)
+  @Cron(CronExpression.EVERY_DAY_AT_2AM, { waitForCompletion: true })
   async deleteExpiredSpaces() {
     /* Removes spaces that have been disabled for more than 30 days */
     this.logger.log({ tag: this.deleteExpiredSpaces.name, msg: `START` })

@@ -23,9 +23,11 @@ import { FilesLockManager } from '../../locks/services/files-lock-manager.servic
 import { maxFileSizeExceededError } from '../../core/utils/errors.js'
 import * as filesUtils from '../../core/utils/files.js'
 import { FilesMethods } from '../../operations/services/files-methods.service.js'
+import { FilesVersionStore } from '../../versions/services/files-version-store.service.js'
 import { FilesVersions } from '../../versions/services/files-versions.service.js'
 import { OnlyOfficeManager } from './only-office-manager.service.js'
 import { ONLY_OFFICE_APP_LOCK } from './only-office.constants.js'
+import type { FastifyOnlyOfficeRequest, OnlyOfficeUser } from './only-office.interfaces.js'
 import { API_ONLY_OFFICE_DOCUMENT } from './only-office.routes.js'
 
 vi.mock('../../core/utils/files.js')
@@ -41,6 +43,9 @@ describe(OnlyOfficeManager.name, () => {
   let filesLockManager: Mocked<FilesLockManager>
   let filesMethods: Mocked<FilesMethods>
   let filesVersions: FilesVersions
+  let versionStore: FilesVersionStore
+  const revisionContent = vi.fn<FilesVersionStore['revisionContent']>()
+  const downloadRevision = vi.fn<FilesVersions['download']>()
   let onlyOfficeEnabled: boolean
   let onlyOfficeExternalServer: string | null
 
@@ -76,6 +81,8 @@ describe(OnlyOfficeManager.name, () => {
   } as any
 
   beforeEach(async () => {
+    const { getExtensionWithoutDot } = await vi.importActual<typeof filesUtils>('../../core/utils/files.js')
+    vi.mocked(filesUtils.getExtensionWithoutDot).mockImplementation(getExtensionWithoutDot)
     onlyOfficeEnabled = configuration.applications.files.editors.onlyoffice.enabled
     onlyOfficeExternalServer = configuration.applications.files.editors.onlyoffice.externalServer
     configuration.applications.files.editors.onlyoffice.enabled = true
@@ -126,12 +133,14 @@ describe(OnlyOfficeManager.name, () => {
         {
           provide: FilesVersions,
           useValue: {
+            download: downloadRevision,
             writeInPlace: vi.fn<FilesVersions['writeInPlace']>(async (_user, _space, write) => {
               await write()
               return versionTarget
             })
           }
-        }
+        },
+        { provide: FilesVersionStore, useValue: { revisionContent } }
       ]
     }).compile()
 
@@ -143,6 +152,7 @@ describe(OnlyOfficeManager.name, () => {
     filesLockManager = module.get(FilesLockManager)
     filesMethods = module.get(FilesMethods)
     filesVersions = module.get(FilesVersions)
+    versionStore = module.get(FilesVersionStore)
   })
 
   afterEach(() => {
@@ -160,7 +170,8 @@ describe(OnlyOfficeManager.name, () => {
       jwtService,
       filesLockManager,
       filesMethods,
-      filesVersions
+      filesVersions,
+      versionStore
     )
 
     expect((configuredService as any).convertUrl).toBe('https://office.example.test/subpath/ConvertService.ashx')
@@ -171,8 +182,9 @@ describe(OnlyOfficeManager.name, () => {
     const req = {
       headers: { authorization: 'Bearer office-token' },
       params: { '*': 'space/lébà.docx' },
+      user: mockUser,
       url: `${API_ONLY_OFFICE_DOCUMENT}/space/l%C3%A9b%C3%A0.docx?token=sync-in-token`
-    } as unknown as FastifySpaceRequest
+    } as unknown as FastifyOnlyOfficeRequest
     const res = {} as FastifyReply
     let previousPublicUrl: typeof configuration.server.publicUrl
 
@@ -207,6 +219,24 @@ describe(OnlyOfficeManager.name, () => {
 
       await expect(service.getDocument(request, res)).resolves.toBe(stream)
       expect(filesMethods.headOrGet).toHaveBeenCalledWith(request, res)
+    })
+
+    it('serves a signed revision request only for the path bound to the session', async () => {
+      const request = {
+        ...req,
+        user: { ...req.user, onlyOfficeRevision: { spaceUrl: mockSpaceEnv.url, revisionId: 'revision-id' } } as OnlyOfficeUser,
+        space: mockSpaceEnv
+      }
+      const stream = new StreamableFile(Buffer.from('revision'))
+      jwtService.verifyAsync.mockResolvedValue({ exp: currentTimeStamp() + 60, payload: { url: `${publicUrl}${request.url}` } })
+      downloadRevision.mockResolvedValueOnce(stream)
+
+      await expect(service.getDocument(request, res)).resolves.toBe(stream)
+      await expect(
+        service.getDocument({ ...request, space: { ...mockSpaceEnv, url: 'space/other.docx' } as SpaceEnv }, res)
+      ).rejects.toThrow('Document does not match the revision session')
+      expect(downloadRevision).toHaveBeenCalledExactlyOnceWith(request, res, 'revision-id')
+      expect(filesMethods.headOrGet).not.toHaveBeenCalled()
     })
 
     it('rejects a request without an OnlyOffice bearer token', async () => {
@@ -247,6 +277,28 @@ describe(OnlyOfficeManager.name, () => {
       cache.get.mockResolvedValue(null)
       cache.set.mockResolvedValue(undefined as never)
       vi.mocked(filesUtils.genEtag).mockReturnValue('mock-etag')
+    })
+
+    it('uses a scoped token and a separate read-only document key for an archived revision', async () => {
+      const revisionId = '20250101T120000000Z-00000000-0000-4000-8000-000000000001'
+      const onlyOfficeRevision = { spaceUrl: mockSpaceEnv.url, revisionId }
+      revisionContent.mockResolvedValueOnce({ path: '/archive/content', size: 42, capturedAt: '2025-01-01T12:00:00.000Z' })
+      vi.mocked(filesUtils.genHash).mockReturnValueOnce('archived-document-key')
+
+      const { config, hasLock } = await service.getSettings(mockUser, mockSpaceEnv, mockRequest, revisionId)
+
+      expect(revisionContent).toHaveBeenCalledWith(mockUser, mockSpaceEnv, revisionId)
+      expect(config.document).toMatchObject({ key: 'archived-document-key', permissions: { edit: false } })
+      expect(config.editorConfig?.mode).toBe(FILE_MODE.VIEW)
+      expect(config.editorConfig?.callbackUrl).toBeUndefined()
+      expect(hasLock).toBe(false)
+      expect(jwtService.signAsync).toHaveBeenCalledWith(
+        expect.objectContaining({ tokenType: TOKEN_TYPE.ONLY_OFFICE, identity: expect.objectContaining({ onlyOfficeRevision }) }),
+        expect.any(Object)
+      )
+      await expect(service.callBack({ ...mockUser, onlyOfficeRevision } as OnlyOfficeUser, mockSpaceEnv, 'token')).rejects.toThrow(
+        'File revisions are read-only'
+      )
     })
 
     it('should return OnlyOffice settings for editable document', async () => {

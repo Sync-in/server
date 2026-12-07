@@ -19,6 +19,7 @@ import {
   unicodeCaselessIdentity
 } from '../../../../common/shared.js'
 import { FILES_VERSIONS_DIRECTORY } from '../../versions/constants/versions.js'
+import { REFLINK_UNAVAILABLE_ERROR_CODES } from '../constants/errors.js'
 import { DEFAULT_CHECKSUM_ALGORITHM, DEFAULT_HIGH_WATER_MARK, EXTRA_MIMES_TYPE, TEMPORARY_FILE_PREFIX, TEMPORARY_PATH } from '../constants/files.js'
 import type { FileDBProps } from '../interfaces/file-db-props.interface.js'
 import type { FileProps } from '../interfaces/file-props.interface.js'
@@ -189,7 +190,6 @@ export async function copyFileContentToExisting(srcPath: string, dstPath: string
     signal?.throwIfAborted()
     await dstHandle.truncate(0)
     await dstHandle.writeFile(createReadStream(srcPath, { highWaterMark: DEFAULT_HIGH_WATER_MARK }), signal ? { signal } : undefined)
-    await dstHandle.chmod(srcStats.mode)
     if (preserveTimestamps) {
       await dstHandle.utimes(srcStats.atime, srcStats.mtime)
     }
@@ -328,9 +328,6 @@ export function touchFile(rPath: string, mtime?: number): Promise<void> {
   return fs.utimes(rPath, mtime, mtime)
 }
 
-// EPERM: some filesystems refuse FICLONE in restricted environments (e.g. ZFS inside an unprivileged LXC container) instead of reporting EOPNOTSUPP.
-const REFLINK_UNAVAILABLE_ERROR_CODES = new Set(['EAGAIN', 'EINVAL', 'ENOSYS', 'ENOTSUP', 'ENOTTY', 'EOPNOTSUPP', 'EPERM', 'EXDEV'])
-
 export async function tryReflink(srcPath: string, dstPath: string): Promise<boolean> {
   // A reflink is a copy-on-write clone that shares data blocks and allocates new ones only for modified regions.
   try {
@@ -408,6 +405,18 @@ export function moveFiles(srcPath: string, dstPath: string, overwrite = false): 
     If src is a file, dest must be a file and when src is a directory, dest must be a directory
    */
   return fse.move(srcPath, dstPath, { overwrite })
+}
+
+export async function publishStagedUpload(stagedPath: string, destination: string, overwrite: boolean): Promise<void> {
+  if (!overwrite) return moveFiles(stagedPath, destination)
+  try {
+    await fs.rename(stagedPath, destination)
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'EXDEV') {
+      throw new FileError(HttpStatus.CONFLICT, 'Replacing a file requires temporary storage on the same filesystem')
+    }
+    throw error
+  }
 }
 
 export async function moveFilesWithCleanup(srcPath: string, dstPath: string, overwrite = false): Promise<SourceCleanupError | undefined> {

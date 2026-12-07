@@ -149,9 +149,10 @@ export class SpaceEnv implements Pick<Space, 'id' | 'alias' | 'name' | 'enabled'
   }
 
   getFileRootContext(): FileRootContext | undefined {
-    if (this.paths?.length !== 0) return
+    if (this.paths?.length !== 0) return undefined
     if (this.inSharesRepository) return { alias: this.alias, name: this.name }
     if (this.root?.id) return { alias: this.root.alias, name: this.root.name }
+    return undefined
   }
 
   willExceedQuota(contentLength: number): boolean {

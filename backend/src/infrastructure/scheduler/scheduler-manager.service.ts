@@ -32,9 +32,14 @@ export class SchedulerManager implements OnApplicationBootstrap, OnModuleDestroy
     this.unsubscribeAvailability?.()
   }
 
-  registerCron(name: string, cronTime: CronJobParams['cronTime'], callback: () => void | Promise<void>): void {
+  registerCron(
+    name: string,
+    cronTime: CronJobParams['cronTime'],
+    callback: () => void | Promise<void>,
+    options?: Pick<CronJobParams, 'waitForCompletion'>
+  ): void {
     if (!this.isSchedulerProcess) return
-    const job = CronJob.from({ cronTime, onTick: callback, start: false, name })
+    const job = CronJob.from({ cronTime, onTick: callback, start: false, name, waitForCompletion: options?.waitForCompletion })
     this.schedulerRegistry.addCronJob(name, job)
     if (this.running) {
       job.start()

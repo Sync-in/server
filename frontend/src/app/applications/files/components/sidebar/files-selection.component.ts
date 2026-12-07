@@ -3,7 +3,7 @@ import { HttpErrorResponse } from '@angular/common/http'
 import { Component, computed, inject, input, signal } from '@angular/core'
 import { FormsModule } from '@angular/forms'
 import { Router } from '@angular/router'
-import { LucideDynamicIcon, LucideLoader, LucideLock, LucideLockOpen, LucideMessageSquareMore, LucideX } from '@lucide/angular'
+import { LucideDynamicIcon, LucideLoader, LucideLock, LucideLockOpen, LucideMessageSquareMore, LucideRotateCcwClock, LucideX } from '@lucide/angular'
 import { TAR_EXTENSION } from '@sync-in-server/backend/src/applications/files/core/constants/compress'
 import type { CompressFileDto } from '@sync-in-server/backend/src/applications/files/operations/dto/file-operations.dto'
 import { L10N_LOCALE, L10nLocale, L10nTranslateDirective, L10nTranslatePipe } from 'angular-l10n'
@@ -20,6 +20,7 @@ import { SPACES_ICON, SPACES_PATH } from '../../../spaces/spaces.constants'
 import { SYNC_ICON } from '../../../sync/sync.constants'
 import { UserAvatarComponent } from '../../../users/components/utils/user-avatar.component'
 import { USER_PATH } from '../../../users/user.constants'
+import { canShowFileVersions } from '../../../versions/utils/file-versions.utils'
 import type { SelectionAction } from '../../interfaces/file-selection.interface'
 import { FileModel } from '../../models/file.model'
 import { FilesService } from '../../services/files.service'
@@ -57,12 +58,14 @@ export class FilesSelectionComponent {
   protected readonly cardImageSize = defaultCardImageSize
   protected readonly selectedAction = signal<SelectionAction>('clipboard')
   protected readonly canManageFavorite = computed(() => !this.store.user()?.isLink && this.store.repository() !== SPACES_PATH.TRASH)
+  protected readonly showVersions = computed(() => canShowFileVersions(this.store))
   protected readonly icons = {
     SPACES: SPACES_ICON.SPACES,
     SHARED: SPACES_ICON.SHARED_WITH_OTHERS,
     LINKS: SPACES_ICON.LINKS,
     SYNC: SYNC_ICON.SYNC,
     FAVORITES: FAVORITES_ICON,
+    LucideRotateCcwClock,
     LucideMessageSquareMore,
     LucideLock,
     LucideLockOpen,
@@ -82,6 +85,10 @@ export class FilesSelectionComponent {
 
   goToComments() {
     this.layout.showRSideBarTab(TAB_MENU.COMMENTS, true)
+  }
+
+  goToVersions() {
+    this.layout.showRSideBarTab(TAB_MENU.VERSIONS, true)
   }
 
   toggleFavorite(file: FileModel) {

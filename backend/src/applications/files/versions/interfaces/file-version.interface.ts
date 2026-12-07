@@ -68,12 +68,25 @@ export interface FileVersionHistoryIdentity {
 export interface FileVersionDetachGuard {
   identity: FileVersionHistoryIdentity
   sourceMustBe?: 'absent' | 'not-file'
+  protectPendingMoves?: boolean
 }
 
 export interface FileVersionMove {
   source: FileVersionTarget
   historyIdentity: FileVersionHistoryIdentity
-  relativePaths: string[]
+}
+
+export interface FileVersionMoveIntent {
+  source: FileVersionLocation
+  destination: FileVersionLocation
+  fileIdentity: Pick<FileVersionFingerprint, 'dev' | 'ino'>
+  historyIdentity: Pick<FileVersionFingerprint, 'dev' | 'ino'>
+  destinationHistoryIdentity?: Pick<FileVersionFingerprint, 'dev' | 'ino'>
+}
+
+export interface FileVersionMoveJournal {
+  path: string
+  intent: FileVersionMoveIntent
 }
 
 export interface FileVersionMarker {

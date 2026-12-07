@@ -39,12 +39,17 @@ import { OnlyOfficeComponent } from './utils/only-office.component'
   `
 })
 export class FilesViewerOnlyOfficeComponent implements OnInit, OnDestroy {
+  // OnlyOffice tracks instances by DOM ID, so each open revision window needs its own.
+  private static nextRevisionViewerId = 0
+  private readonly revisionViewerId = ++FilesViewerOnlyOfficeComponent.nextRevisionViewerId
   readonly file = input.required<FileModel>()
   readonly fileChange = output<FileModel>()
   readonly fileChangeHandler = input<FileChangeHandler | undefined>()
   readonly isReadonly = model.required<boolean>()
   readonly currentHeight = input.required<number>()
-  protected readonly docId = computed(() => `viewer-doc-${this.file().id}`)
+  protected readonly docId = computed(() =>
+    this.file().revisionPreview ? `viewer-revision-${this.revisionViewerId}` : `viewer-doc-${this.file().id}`
+  )
   protected readonly documentConfig = signal<OnlyOfficeReqDto | null>(null)
   private readonly http = inject(HttpClient)
   private readonly destroyRef = inject(DestroyRef)
@@ -55,8 +60,11 @@ export class FilesViewerOnlyOfficeComponent implements OnInit, OnDestroy {
   protected readonly officeEditorName = computed(() => (this.store.server().files.editors.onlyoffice ? ONLY_OFFICE_APP_LOCK : EURO_OFFICE_APP_LOCK))
 
   ngOnInit() {
+    const revisionId = this.file().revisionPreview?.revisionId
     this.http
-      .get<OnlyOfficeReqDto>(`${API_ONLY_OFFICE_SETTINGS}/${this.file().path}`)
+      .get<OnlyOfficeReqDto>(`${API_ONLY_OFFICE_SETTINGS}/${this.file().encodedPath}`, {
+        params: revisionId ? { revisionId } : {}
+      })
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (data) => {
@@ -66,14 +74,14 @@ export class FilesViewerOnlyOfficeComponent implements OnInit, OnDestroy {
             return
           }
           let lockChanged = false
-          if (data.hasLock) {
+          if (!revisionId && data.hasLock) {
             if (!hasSameFileLock(this.file().lock, data.hasLock)) {
               this.file().createLock(data.hasLock)
               lockChanged = true
             }
             this.layout.sendNotification('info', 'The file is locked', fileLockPropsToString(data.hasLock))
           }
-          this.isReadonly.set(data.config.editorConfig.mode === FILE_MODE.VIEW)
+          this.isReadonly.set(!!revisionId || data.config.editorConfig.mode === FILE_MODE.VIEW)
           this.shouldReconcileMetadata = !this.isReadonly()
           if (!this.isReadonly() && !this.file().lock) {
             // Set lock on file

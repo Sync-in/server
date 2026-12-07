@@ -12,13 +12,15 @@ import { isSafePathSegment } from '../../../users/utils/login.js'
 import { FILE_REPOSITORY } from '../../core/constants/operations.js'
 import type { FileDBProps } from '../../core/interfaces/file-db-props.interface.js'
 import { FileError } from '../../core/models/file-error.js'
-import { filePathIdentity, fileSize, isPathInside, removeFiles, tryReflink } from '../../core/utils/files.js'
+import { filePathIdentity, fileSize, isPathInside, removeFiles, writeFromStream } from '../../core/utils/files.js'
 import { genQuotaCacheKey, quotaCacheKeyFromSpace } from '../../quota/utils/quota.js'
 import {
   FILE_VERSION_ABANDONED_GRACE_MS,
   FILE_VERSION_DETACHED_NAME,
+  FILE_VERSION_MOVE_DIRECTORY,
   FILE_VERSION_PENDING_PREFIX,
   FILE_VERSION_REVISION_NAME,
+  FILE_VERSION_TEMP_MANIFEST_NAME,
   FILES_EXTERNAL_VERSIONS_HISTORY_DIRECTORY,
   FILES_VERSIONS_DIRECTORY,
   FILES_VERSIONS_NATIVE_DIRECTORY
@@ -32,6 +34,8 @@ import type {
   FileVersionIncomingFile,
   FileVersionLocation,
   FileVersionMove,
+  FileVersionMoveIntent,
+  FileVersionMoveJournal,
   FileVersionNode,
   FileVersionPreparedRevision,
   FileVersionPruneResult,
@@ -40,6 +44,17 @@ import type {
   FileVersionWrite
 } from '../interfaces/file-version.interface.js'
 import { expiredRevisionIds } from '../utils/versions-retention.js'
+import {
+  checkDirectory,
+  createMoveIntent,
+  fileStats,
+  isSameRepository,
+  matchesMoveIdentity,
+  pathsOverlap,
+  readJson,
+  readMoveJournal,
+  reconcileFileStats
+} from '../utils/versions-storage.js'
 
 @Injectable()
 export class FilesVersionStore {
@@ -98,13 +113,6 @@ export class FilesVersionStore {
     }
   }
 
-  isSameRepository(source: FileVersionTarget, destination: FileVersionTarget): boolean {
-    // External aliases share a canonical store. Native active and trash paths share a repository ID.
-    if (source.storeRoot !== destination.storeRoot || source.location.type !== destination.location.type) return false
-    if (source.location.type === 'external') return true
-    return destination.location.type !== 'external' && source.location.id === destination.location.id
-  }
-
   async listRevisions(user: UserModel, space: SpaceEnv, limit: number, before?: string): Promise<FileVersionListItem[]> {
     // Apply the cursor to names before reading only the manifests needed for the page.
     const history = await this.activeRevisionHistory(user, space)
@@ -140,10 +148,10 @@ export class FilesVersionStore {
     const history = await this.activeRevisionHistory(user, space)
     if (!history) throw new NotFoundException('Revision not found')
     const directory = path.join(history.revisions, revisionId)
-    if (!(await this.fileStats(directory))?.isDirectory()) throw new NotFoundException('Revision not found')
+    if (!(await fileStats(directory))?.isDirectory()) throw new NotFoundException('Revision not found')
     const revision = await this.readRevision(directory, revisionId, history.lineageId)
     if (!revision) throw new NotFoundException('Revision not found')
-    const content = await this.readRevisionContent(directory, revision.fingerprint.size)
+    const content = await this.readRevisionContent(directory, revision)
     if (!content) throw new NotFoundException('Revision not found')
     return content
   }
@@ -157,8 +165,8 @@ export class FilesVersionStore {
       target = await this.target(user, space, space.realPath)
       if (
         !target ||
-        !(await this.reconcileFileStats(target.sourcePath))?.isFile() ||
-        !(await this.checkDirectory(target.storeAnchor, path.dirname(target.sourcePath)))
+        !(await reconcileFileStats(target.sourcePath))?.isFile() ||
+        !(await checkDirectory(target.storeAnchor, path.dirname(target.sourcePath)))
       ) {
         throw new NotFoundException('File not found')
       }
@@ -171,8 +179,8 @@ export class FilesVersionStore {
 
     try {
       // An old manifest can occupy the history path after an external tool replaces a file with a directory.
-      if (!(await this.reconcileFileStats(target.historyPath))?.isDirectory()) return
-      const revisions = await this.checkDirectory(target.storeAnchor, path.join(target.historyPath, 'revisions'))
+      if (!(await reconcileFileStats(target.historyPath))?.isDirectory()) return
+      const revisions = await checkDirectory(target.storeAnchor, path.join(target.historyPath, 'revisions'))
       if (!revisions) return
       const node = await this.readHistoryNode(target.historyPath)
       if (node) return { revisions, lineageId: node.lineageId }
@@ -199,10 +207,11 @@ export class FilesVersionStore {
       this.logger.verbose({ tag: this.prepareWrite.name, msg: `No version store for destination: ${filePath}` })
       return
     }
+    await this.recoverMovesBeforeMutation(target)
 
     // Even when capture is suspended, a creation can supersede an existing history.
     const captureEnabled = this.enabled && space.versionsEnabled
-    if (!captureEnabled && !(await this.checkDirectory(target.storeAnchor, target.historyPath))) {
+    if (!captureEnabled && !(await checkDirectory(target.storeAnchor, target.historyPath))) {
       this.logger.verbose({
         tag: this.prepareWrite.name,
         msg: 'Skipping version tracking: capture is disabled for this context'
@@ -242,22 +251,22 @@ export class FilesVersionStore {
       throw new Error('Published file no longer matches the in-place write')
     }
 
-    await this.checkDirectory(target.storeAnchor, path.dirname(target.historyPath))
+    await checkDirectory(target.storeAnchor, path.dirname(target.historyPath))
     for (let ancestor = path.dirname(target.historyPath); ancestor !== target.storeRoot; ancestor = path.dirname(ancestor)) {
-      if ((await this.fileStats(path.join(ancestor, 'node.json')))?.isFile()) {
+      if ((await fileStats(path.join(ancestor, 'node.json')))?.isFile()) {
         throw new Error('An existing file history occupies a parent of the written path')
       }
     }
 
     let node: FileVersionNode | undefined
-    if (await this.checkDirectory(target.storeAnchor, target.historyPath)) {
+    if (await checkDirectory(target.storeAnchor, target.historyPath)) {
       node = previous ? await this.readHistoryNodeForWrite(target.historyPath) : undefined
       if (!node) {
         // A creation or an invalid manifest starts a separate history.
         await this.detachHistory(target)
       }
     }
-    await this.checkDirectory(target.storeAnchor, target.historyPath, true)
+    await checkDirectory(target.storeAnchor, target.historyPath, true)
 
     const metadata: FileVersionNode = {
       formatVersion: 1,
@@ -266,10 +275,11 @@ export class FilesVersionStore {
       writtenAt: user ? new Date().toISOString() : null,
       author: user ? { fullName: user.fullName, email: user.email, login: user.login } : null
     }
-    await this.writeNode(target.historyPath, metadata)
+    await this.writeManifest(target.historyPath, 'node', metadata)
     if (!preparedRevision || preparedRevision.revision.lineageId !== metadata.lineageId) return false
     const revisions = path.join(target.historyPath, 'revisions')
-    await this.checkDirectory(target.storeAnchor, revisions, true)
+    await checkDirectory(target.storeAnchor, revisions, true)
+    await this.tryAttributeFirstRevision(preparedRevision, revisions, metadata.author, target.sourcePath)
     await fs.rename(preparedRevision.directory, path.join(revisions, preparedRevision.revision.revisionId))
     this.logger.verbose({ tag: this.recordWrite.name, msg: `Archived replaced content for ${target.sourcePath}` })
     return true
@@ -281,141 +291,315 @@ export class FilesVersionStore {
   }
 
   async prepareMove(source: FileVersionTarget): Promise<FileVersionMove | undefined> {
-    // Collect only paths represented in the history before the disk move.
+    // Snapshot the branch identity without scanning its descendants before the file move.
     const historyIdentity = await this.historyIdentity(source)
     if (!historyIdentity) return
-    if (!(await this.checkDirectory(source.storeAnchor, path.dirname(source.sourcePath)))) return
-    const relativePaths: string[] = []
-    await this.collectMovePaths(source, '', relativePaths)
-    return { source, historyIdentity, relativePaths }
+    if (!(await checkDirectory(source.storeAnchor, path.dirname(source.sourcePath)))) return
+    return { source, historyIdentity }
   }
 
-  async moveHistory(move: FileVersionMove, destination: FileVersionTarget): Promise<FileVersionLocation[]> {
-    // Move the branch and return the histories to queue for retention.
-    const { source, historyIdentity, relativePaths } = move
-    if (!this.isSameRepository(source, destination)) return []
-    if (!(await this.checkDirectory(source.storeAnchor, source.historyPath))) return []
-    const currentHistory = await this.fileStats(source.historyPath)
-    if (currentHistory?.dev !== historyIdentity.dev || currentHistory.ino !== historyIdentity.ino) return []
+  async journalMove(move: FileVersionMove, destination: FileVersionTarget): Promise<FileVersionMoveJournal | undefined> {
+    const intent = await createMoveIntent(move, destination)
+    if (!intent) return
+    const directory = path.join(move.source.storeRoot, FILE_VERSION_MOVE_DIRECTORY)
+    await checkDirectory(move.source.storeAnchor, directory, true)
+    return { path: await this.writeManifest(directory, randomUUID(), intent), intent }
+  }
 
-    await this.checkDirectory(destination.storeAnchor, path.dirname(destination.historyPath))
+  async finishMoveJournal(journal: FileVersionMoveJournal, operationFailed = false): Promise<void> {
+    // Drop the journal once the branch arrives or a failed move leaves the original at its source.
+    const { intent } = journal
+    const destination = this.resolveTarget(intent.destination)
+    if (!destination) return
+    if (matchesMoveIdentity(await this.historyIdentity(destination), intent.historyIdentity)) {
+      await this.cleanup(journal.path)
+    } else if (operationFailed) {
+      const source = this.resolveTarget(intent.source)
+      if (source && matchesMoveIdentity(await fileStats(source.sourcePath), intent.fileIdentity) && !(await fileStats(journal.path + '.history'))) {
+        await this.cleanup(journal.path)
+      }
+    }
+  }
+
+  private readMoveJournal(repository: FileVersionTarget, protectOrphans = false) {
+    return readMoveJournal(
+      repository,
+      (location) => this.resolveTarget(location),
+      (error, journal) => {
+        if (protectOrphans) throw error
+        this.logger.warn({ tag: this.readMoveJournal.name, msg: `${journal}: ${toErrorMessage(error)}` })
+      }
+    )
+  }
+
+  async recoverMovesBeforeMutation(target: FileVersionTarget, destination?: FileVersionTarget): Promise<void> {
+    try {
+      const affectedPaths = destination ? [target.historyPath, destination.historyPath] : [target.historyPath]
+      await this.recoverMoves(target, affectedPaths)
+    } catch (error) {
+      this.logger.warn({ tag: this.recoverMovesBeforeMutation.name, msg: toErrorMessage(error) })
+    }
+  }
+
+  private async recoverMoves(repository: FileVersionTarget, affectedPaths?: string[], now?: number): Promise<void> {
+    // Confirm publication before moving any history. Expire abandoned moves only during daily maintenance.
+    for await (const { journal, intent, source, destination } of this.readMoveJournal(repository)) {
+      if (
+        affectedPaths &&
+        !affectedPaths.some((historyPath) => pathsOverlap(historyPath, source.historyPath) || pathsOverlap(historyPath, destination.historyPath))
+      ) {
+        continue
+      }
+      try {
+        const destinationParent = await checkDirectory(destination.storeAnchor, path.dirname(destination.sourcePath))
+        const destinationFile = destinationParent ? await reconcileFileStats(destination.sourcePath) : undefined
+        if (!matchesMoveIdentity(destinationFile, intent.fileIdentity)) {
+          if (now !== undefined) await this.pruneAbandonedMove(journal, intent, source, destination, now)
+          continue
+        }
+        const destinationHistory = await this.historyIdentity(destination)
+        if (matchesMoveIdentity(destinationHistory, intent.historyIdentity)) {
+          await this.cleanup(journal)
+          continue
+        }
+        // If both paths resolve to the original inode, only a case-only rename can be confirmed by the directory entry spelling.
+        if (matchesMoveIdentity(await reconcileFileStats(source.sourcePath), intent.fileIdentity)) {
+          if (filePathIdentity(source.sourcePath) !== filePathIdentity(destination.sourcePath)) continue
+          const names = await fs.readdir(path.dirname(destination.sourcePath))
+          if (!names.includes(path.basename(destination.sourcePath)) || names.includes(path.basename(source.sourcePath))) continue
+        }
+        if (destinationHistory && !matchesMoveIdentity(destinationHistory, intent.destinationHistoryIdentity)) {
+          this.logger.warn({ tag: this.recoverMoves.name, msg: `Destination history changed for version move journal ${journal}` })
+          continue
+        }
+        const held = { ...source, historyPath: journal + '.history' }
+        const heldIdentity = await this.historyIdentity(held)
+        const currentSource = matchesMoveIdentity(heldIdentity, intent.historyIdentity) ? held : source
+        const historyIdentity = currentSource === held ? heldIdentity : await this.historyIdentity(source)
+        if (!historyIdentity || !matchesMoveIdentity(historyIdentity, intent.historyIdentity)) continue
+        if (await this.relocateHistory({ source: currentSource, historyIdentity }, destination, intent, true)) {
+          await this.cleanup(journal)
+        }
+      } catch (error) {
+        this.logger.warn({ tag: this.recoverMoves.name, msg: toErrorMessage(error) })
+      }
+    }
+  }
+
+  private async pruneAbandonedMove(
+    journal: string,
+    intent: FileVersionMoveIntent,
+    source: FileVersionTarget,
+    destination: FileVersionTarget,
+    now: number
+  ): Promise<void> {
+    const held = journal + '.history'
+    const heldStats = await fileStats(held)
+    if (heldStats && (!heldStats.isDirectory() || !matchesMoveIdentity(heldStats, intent.historyIdentity))) return
+    const stats = heldStats ?? (await fileStats(journal))
+    if (!stats) return
+    if (Math.max(Number(stats.ctimeMs), Number(stats.mtimeMs)) > now - FILE_VERSION_ABANDONED_GRACE_MS) return
+
+    // Both endpoints must still be on the recorded volume and no longer contain the original file.
+    if (!(await this.isMoveEndpointGone(source, intent.fileIdentity)) || !(await this.isMoveEndpointGone(destination, intent.fileIdentity))) return
+
+    if (heldStats) {
+      const detached = path.join(source.storeRoot, 'detached')
+      await checkDirectory(source.storeAnchor, detached, true)
+      if (!matchesMoveIdentity(await fileStats(held), intent.historyIdentity)) return
+      await fs.rename(held, path.join(detached, `${now}-${randomUUID()}`))
+    } else {
+      // An interruption after detachment can leave only the journal behind.
+      if (matchesMoveIdentity(await this.historyIdentity(source), intent.historyIdentity) || (await fileStats(held))) return
+    }
+    await this.cleanup(journal)
+  }
+
+  private async isMoveEndpointGone(target: FileVersionTarget, identity: FileVersionMoveIntent['fileIdentity']): Promise<boolean> {
+    const repository = this.resolveTarget({ ...target.location, relativePath: '' }, true)
+    if (!repository || !(await checkDirectory(target.storeAnchor, repository.sourcePath))) return false
+
+    // Missing folders below an accessible repository are only conclusive on the original device.
+    const endpointParent = path.dirname(target.sourcePath)
+    for (let parent = endpointParent; isPathInside(repository.sourcePath, parent, true); parent = path.dirname(parent)) {
+      if (!(await checkDirectory(target.storeAnchor, parent))) continue
+      if ((await fileStats(parent))?.dev.toString() !== identity.dev) return false
+      return parent !== endpointParent || !matchesMoveIdentity(await reconcileFileStats(target.sourcePath), identity)
+    }
+    return false
+  }
+
+  private async *pendingMoveBranches(target: FileVersionTarget, protectOrphans = false) {
+    for await (const { journal, intent, source } of this.readMoveJournal(target, protectOrphans)) {
+      // Retention also checks ancestor moves, but detaching a child must never hold its entire parent.
+      const affectsBranch = protectOrphans
+        ? pathsOverlap(target.historyPath, source.historyPath)
+        : isPathInside(filePathIdentity(target.historyPath), filePathIdentity(source.historyPath), true)
+      if (affectsBranch && matchesMoveIdentity(await this.historyIdentity(source), intent.historyIdentity)) {
+        yield { journal, source }
+      }
+    }
+  }
+
+  async moveHistory(move: FileVersionMove, destination: FileVersionTarget, intent?: FileVersionMoveIntent): Promise<FileVersionLocation[]> {
+    // Move the branch and return the histories to queue for retention.
+    if (!isSameRepository(move.source, destination) || !(await this.relocateHistory(move, destination, intent))) return []
+    const movedLocations: FileVersionLocation[] = []
+    await this.collectMovedHistories(destination, '', movedLocations)
+    return movedLocations
+  }
+
+  private async relocateHistory(
+    { source, historyIdentity }: FileVersionMove,
+    destination: FileVersionTarget,
+    intent?: FileVersionMoveIntent,
+    replay = false
+  ): Promise<boolean> {
+    if (source.historyPath === destination.historyPath) return this.hasMoveSource(source, historyIdentity)
+    await checkDirectory(destination.storeAnchor, path.dirname(destination.historyPath))
     for (let ancestor = path.dirname(destination.historyPath); ancestor !== destination.storeRoot; ancestor = path.dirname(ancestor)) {
-      if ((await this.fileStats(path.join(ancestor, 'node.json')))?.isFile()) {
+      if ((await fileStats(path.join(ancestor, 'node.json')))?.isFile()) {
+        if (replay || !(await this.hasMoveSource(source, historyIdentity))) return false
         await this.detachHistory({ ...destination, historyPath: ancestor })
       }
     }
-    if (source.historyPath !== destination.historyPath) {
-      const existing = await this.fileStats(destination.historyPath)
-      // Check the inode before resolving the destination spelling on case-insensitive volumes.
-      if (existing && (existing.dev !== historyIdentity.dev || existing.ino !== historyIdentity.ino)) {
-        await this.detachHistory(destination)
-      }
-      await this.checkDirectory(destination.storeAnchor, path.dirname(destination.historyPath), true)
-      await fs.rename(source.historyPath, destination.historyPath)
+    const existing = await this.historyIdentity(destination)
+    await checkDirectory(destination.storeAnchor, path.dirname(destination.historyPath), true)
+    if (!(await this.hasMoveSource(source, historyIdentity))) return false
+    if (replay && !matchesMoveIdentity(await reconcileFileStats(destination.sourcePath), intent?.fileIdentity)) return false
+
+    // The destination may be the source under another spelling on a case-insensitive volume.
+    if (existing && (existing.dev !== historyIdentity.dev || existing.ino !== historyIdentity.ino)) {
+      // Another request may already have replayed the journal or started a new history at the destination.
+      if (intent && !matchesMoveIdentity(existing, intent.destinationHistoryIdentity)) return false
+      await this.detachHistory(destination, { identity: existing })
     }
-    const movedLocations: FileVersionLocation[] = []
-    for (const relativePath of relativePaths) {
-      const target = {
-        ...destination,
-        sourcePath: path.join(destination.sourcePath, relativePath),
-        historyPath: path.join(destination.historyPath, relativePath)
-      }
-      if (!(await this.checkDirectory(target.storeAnchor, target.historyPath))) continue
-      const current = await this.readHistoryNode(target.historyPath)
-      if (!current || !(await this.sourceFingerprint(target))) {
-        await this.detachHistory(target)
-        if (!relativePath) return []
-        continue
-      }
-      movedLocations.push({ ...destination.location, relativePath: path.join(destination.location.relativePath, relativePath) })
-    }
-    return movedLocations
+    await fs.rename(source.historyPath, destination.historyPath)
+    return true
+  }
+
+  private async hasMoveSource(source: FileVersionTarget, identity: FileVersionHistoryIdentity): Promise<boolean> {
+    const current = await this.historyIdentity(source)
+    return current?.dev === identity.dev && current.ino === identity.ino
   }
 
   async historyIdentity(target: FileVersionTarget): Promise<FileVersionHistoryIdentity | undefined> {
     // Identify the history directory itself so a reused path can be detected.
-    if (!(await this.checkDirectory(target.storeAnchor, target.historyPath))) return
-    const stats = await this.fileStats(target.historyPath)
+    if (!(await checkDirectory(target.storeAnchor, target.historyPath))) return
+    const stats = await fileStats(target.historyPath)
     if (stats?.isDirectory() && stats.ino !== 0n) return { dev: stats.dev, ino: stats.ino }
   }
 
   async detachHistory(target: FileVersionTarget, guard?: FileVersionDetachGuard): Promise<void> {
     // Keep an obsolete branch for the deferred cleanup pass.
-    if (!(await this.checkDirectory(target.storeAnchor, target.historyPath))) return
-    const detached = path.join(target.storeRoot, 'detached')
-    await this.checkDirectory(target.storeAnchor, detached, true)
+    if (!(await checkDirectory(target.storeAnchor, target.historyPath))) return
     if (guard) {
       // A recreated directory can reuse the same history container for its new children.
       if (guard.sourceMustBe) {
-        const source = await this.reconcileFileStats(target.sourcePath)
+        const source = await reconcileFileStats(target.sourcePath)
         if (source && (guard.sourceMustBe === 'absent' || source.isFile())) return
       }
-      const current = await this.fileStats(target.historyPath)
+      const current = await fileStats(target.historyPath)
       if (!current?.isDirectory() || current.dev !== guard.identity.dev || current.ino !== guard.identity.ino) return
     }
-    await fs.rename(target.historyPath, path.join(detached, `${Date.now()}-${randomUUID()}`))
-  }
-
-  private async collectMovePaths(source: FileVersionTarget, relativePath: string, paths: string[]): Promise<void> {
-    // A node marks a file history. A directory without one can contain histories for its children.
-    const historyPath = path.join(source.historyPath, relativePath)
-    const filePath = path.join(source.sourcePath, relativePath)
-    const node = await this.readHistoryNode(historyPath)
-    if (node) {
-      paths.push(relativePath)
-      return
+    // Recheck here because a move may have journaled after the repository's recovery pass.
+    for await (const { journal, source } of this.pendingMoveBranches(target, guard?.protectPendingMoves)) {
+      if (guard?.protectPendingMoves) return
+      // Path reuse may detach an unresolved branch, but replay still needs its contents.
+      const held = journal + '.history'
+      if (!(await fileStats(held))) await fs.rename(source.historyPath, held)
     }
-    if (!(await this.fileStats(filePath))?.isDirectory()) {
-      // The mirrored subtree belongs to a directory that is no longer present.
-      paths.push(relativePath)
-      return
-    }
-    for (const entry of await fs.readdir(historyPath, { withFileTypes: true })) {
-      if (entry.isDirectory()) await this.collectMovePaths(source, path.join(relativePath, entry.name), paths)
+    const detached = path.join(target.storeRoot, 'detached')
+    await checkDirectory(target.storeAnchor, detached, true)
+    const current = await reconcileFileStats(target.historyPath)
+    if (current?.isDirectory() && (!guard || (current.dev === guard.identity.dev && current.ino === guard.identity.ino))) {
+      await fs.rename(target.historyPath, path.join(detached, `${Date.now()}-${randomUUID()}`))
     }
   }
 
-  private async writeNode(historyPath: string, metadata: FileVersionNode): Promise<void> {
-    // Publish a complete node in a single rename.
-    const temporaryNode = path.join(historyPath, `.node-${randomUUID()}.json`)
+  private async collectMovedHistories(destination: FileVersionTarget, relativePath: string, locations: FileVersionLocation[]): Promise<void> {
+    // Find retention targets after the branch has moved, isolating unreadable histories from their siblings.
+    const historyPath = path.join(destination.historyPath, relativePath)
+    const sourcePath = path.join(destination.sourcePath, relativePath)
     try {
-      await fs.writeFile(temporaryNode, JSON.stringify(metadata), { flag: 'wx', mode: 0o600 })
-      await fs.rename(temporaryNode, path.join(historyPath, 'node.json'))
+      const source = await reconcileFileStats(sourcePath)
+      if (source?.isFile()) {
+        if (await this.readHistoryNodeForWrite(historyPath)) {
+          locations.push({ ...destination.location, relativePath: path.join(destination.location.relativePath, relativePath) })
+        }
+      } else if (!source || (await fileStats(path.join(historyPath, 'node.json')))?.isFile()) {
+        const target = { ...destination, historyPath, sourcePath }
+        const identity = await this.historyIdentity(target)
+        if (identity) await this.detachHistory(target, { identity, sourceMustBe: source ? 'not-file' : 'absent' })
+      } else if (source.isDirectory()) {
+        for await (const entry of await fs.opendir(historyPath)) {
+          if (entry.isDirectory()) await this.collectMovedHistories(destination, path.join(relativePath, entry.name), locations)
+        }
+      }
     } catch (error) {
-      await this.cleanup(temporaryNode)
+      this.logger.warn({ tag: this.collectMovedHistories.name, msg: toErrorMessage(error) })
+    }
+  }
+
+  private async writeManifest(directory: string, name: string, metadata: FileVersionNode | FileVersionMoveIntent): Promise<string> {
+    // Replace the manifest only after its new contents have been written.
+    const temporaryManifest = path.join(directory, `.${name}-${randomUUID()}.json`)
+    try {
+      await fs.writeFile(temporaryManifest, JSON.stringify(metadata), { flag: 'wx', mode: 0o600 })
+      const destination = path.join(directory, `${name}.json`)
+      await fs.rename(temporaryManifest, destination)
+      return destination
+    } catch (error) {
+      await this.cleanup(temporaryManifest)
       throw error
     }
   }
 
   async prune(target: FileVersionTarget, now = Date.now()): Promise<FileVersionPruneResult> {
     // A folder at a reused path can have a child named revisions in the mirrored tree.
-    if (this.hasRevisionRetention() && (await this.checkDirectory(target.storeAnchor, target.historyPath))) {
+    if (this.hasRevisionRetention() && (await checkDirectory(target.storeAnchor, target.historyPath))) {
       const node = await this.readHistoryNode(target.historyPath)
       if (node) return this.pruneRevisions(target, node, now)
     }
     return { removed: false, needsRetry: false }
   }
 
+  async recoverRepositoryMoves(location: FileVersionLocation): Promise<void> {
+    // Replay journals at startup without running the repository's retention pass.
+    const repository = this.resolveTarget(location, true)
+    if (repository) await this.recoverMoves(repository)
+  }
+
   async pruneRepository(location: FileVersionLocation, visited: Set<string>, now: number): Promise<string | undefined> {
     // Process existing version stores once, including histories that lost their cache marker.
     const target = this.resolveTarget(location, true)
     if (!target) return
-    const realStoreRoot = await this.checkDirectory(target.storeAnchor, target.storeRoot)
-    if (!realStoreRoot || visited.has(realStoreRoot)) return
+    if (!(await checkDirectory(target.storeAnchor, target.storeRoot))) return
+    const realStoreRoot = await fs.realpath(target.storeRoot)
+    if (visited.has(realStoreRoot)) return
     visited.add(realStoreRoot)
+    let canDetachOrphans = true
+    try {
+      await this.recoverMoves(target, undefined, now)
+    } catch (error) {
+      canDetachOrphans = false
+      this.logger.warn({ tag: this.pruneRepository.name, msg: `Skipping orphan detachment in ${realStoreRoot}: ${toErrorMessage(error)}` })
+    }
 
     let removed = false
     const { storeAnchor, storeRoot } = target
-    for (const tree of ['active', 'trash', 'pending', 'detached'] as const) {
+    for (const tree of ['active', 'trash', 'pending', 'detached', FILE_VERSION_MOVE_DIRECTORY] as const) {
       if (tree === 'trash' && location.type === 'external') continue
       try {
         const directory = path.join(storeRoot, tree)
-        if (!(await this.checkDirectory(storeAnchor, directory))) continue
+        if (!(await checkDirectory(storeAnchor, directory))) continue
         let changed: boolean
         if (tree === 'active' || tree === 'trash') {
           const history = tree === 'active' ? target : this.resolveTarget({ ...location, inTrash: true }, true)
-          if (!history || !(await this.checkDirectory(storeAnchor, history.sourcePath))) continue
-          changed = await this.pruneHistories(history, history.sourcePath, now)
+          if (!history || !(await checkDirectory(storeAnchor, history.sourcePath))) continue
+          changed = await this.pruneHistories(history, history.sourcePath, now, canDetachOrphans)
+        } else if (tree === FILE_VERSION_MOVE_DIRECTORY) {
+          changed = await this.pruneTemporaryManifests(directory, now)
         } else {
           changed = await this.pruneAbandoned(directory, tree, now)
         }
@@ -427,35 +611,54 @@ export class FilesVersionStore {
     if (removed) return target.quotaEventKey
   }
 
-  private async pruneHistories(target: FileVersionTarget, sourceRoot: string, now: number): Promise<boolean> {
+  private async pruneHistories(target: FileVersionTarget, sourceRoot: string, now: number, canDetachOrphans: boolean): Promise<boolean> {
     // Stream the mirror and confirm each branch still represents the corresponding source.
     const { storeAnchor, historyPath, sourcePath } = target
     let removed = false
     try {
       if (sourcePath !== sourceRoot) {
-        const source = await this.reconcileFileStats(sourcePath)
+        const source = await reconcileFileStats(sourcePath)
         // A regular node.json marks an obsolete file history here even if its JSON is malformed.
         // A child actually named node.json has a directory in the mirror.
-        if (!source || (!source.isFile() && (await this.fileStats(path.join(historyPath, 'node.json')))?.isFile())) {
+        if (!source || (!source.isFile() && (await fileStats(path.join(historyPath, 'node.json')))?.isFile())) {
+          if (!canDetachOrphans) return false
           const identity = await this.historyIdentity(target)
-          if (identity && (await this.checkDirectory(storeAnchor, sourceRoot))) {
-            await this.detachHistory(target, { identity, sourceMustBe: source ? 'not-file' : 'absent' })
+          if (identity && (await checkDirectory(storeAnchor, sourceRoot))) {
+            await this.detachHistory(target, { identity, sourceMustBe: source ? 'not-file' : 'absent', protectPendingMoves: true })
           }
           return false
         }
         if (source.isFile()) {
+          removed = await this.pruneTemporaryManifests(historyPath, now)
           const node = await this.readHistoryNode(historyPath)
-          if (node) return this.hasRevisionRetention() && (await this.pruneRevisions(target, node, now)).removed
+          if (node) return (await this.pruneRevisions(target, node, now, true)).removed || removed
         }
       }
       for await (const entry of await fs.opendir(historyPath)) {
         if (!entry.isDirectory()) continue
         const child = { ...target, historyPath: path.join(historyPath, entry.name), sourcePath: path.join(sourcePath, entry.name) }
-        removed = (await this.pruneHistories(child, sourceRoot, now)) || removed
+        removed = (await this.pruneHistories(child, sourceRoot, now, canDetachOrphans)) || removed
       }
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
         this.logger.warn({ tag: this.pruneHistories.name, msg: toErrorMessage(error) })
+      }
+    }
+    return removed
+  }
+
+  private async pruneTemporaryManifests(directory: string, now: number): Promise<boolean> {
+    let removed = false
+    for await (const entry of await fs.opendir(directory)) {
+      if (!entry.isFile() || !FILE_VERSION_TEMP_MANIFEST_NAME.test(entry.name)) continue
+      const manifest = path.join(directory, entry.name)
+      try {
+        const stats = await fileStats(manifest)
+        if (stats?.isFile() && Math.max(Number(stats.ctimeMs), Number(stats.mtimeMs)) <= now - FILE_VERSION_ABANDONED_GRACE_MS) {
+          removed = (await this.cleanup(manifest)) || removed
+        }
+      } catch (error) {
+        this.logger.warn({ tag: this.pruneTemporaryManifests.name, msg: toErrorMessage(error) })
       }
     }
     return removed
@@ -473,7 +676,7 @@ export class FilesVersionStore {
         if (detachedAt && detachedAt !== 'purge' && Number(detachedAt) > expiration) continue
         const entryPath = path.join(directory, entry.name)
         try {
-          const stats = await this.fileStats(entryPath)
+          const stats = await fileStats(entryPath)
           if (!stats?.isDirectory()) continue
           if (detachedAt || Math.max(Number(stats.ctimeMs), Number(stats.mtimeMs)) <= expiration) {
             removed = (await this.cleanup(entryPath)) || removed
@@ -490,41 +693,53 @@ export class FilesVersionStore {
     return removed
   }
 
-  private async pruneRevisions(target: FileVersionTarget, node: FileVersionNode, now: number): Promise<FileVersionPruneResult> {
+  private async pruneRevisions(target: FileVersionTarget, node: FileVersionNode, now: number, cleanInvalid = false): Promise<FileVersionPruneResult> {
     // Report disk changes separately from deletions that still need to be retried.
     const result = { removed: false, needsRetry: false }
     const { storeAnchor, storeRoot, historyPath } = target
     const revisions = path.join(historyPath, 'revisions')
-    if (!(await this.checkDirectory(storeAnchor, revisions))) return result
-    const directory = await this.fileStats(revisions)
+    if (!(await checkDirectory(storeAnchor, revisions))) return result
+    const directory = await fileStats(revisions)
     if (!directory?.isDirectory()) return result
     const names = await this.revisionNames(revisions)
     const retention = configuration.applications.files.versions.retention
-    if (names.length < 2 || (retention.mode === 'limits' && !retention.maxVersionAgeDays && names.length <= retention.maxVersionsPerFile)) {
-      return result
-    }
+    const needsRetention =
+      names.length > 1 &&
+      (retention.mode === 'auto' ||
+        retention.maxVersionAgeDays > 0 ||
+        (retention.maxVersionsPerFile > 0 && names.length > retention.maxVersionsPerFile))
+    if (!needsRetention && !cleanInvalid) return result
     const valid: FileVersionRevision[] = []
+    const invalid: string[] = []
     for (const name of names) {
       const revisionPath = path.join(revisions, name)
       try {
+        const stats = cleanInvalid ? await fileStats(revisionPath) : undefined
+        if (stats?.isDirectory()) {
+          result.removed = (await this.pruneTemporaryManifests(revisionPath, now)) || result.removed
+        }
         const revision = await this.readRevision(revisionPath, name, node.lineageId)
-        if (revision && (await this.readRevisionContent(revisionPath, revision.fingerprint.size))) valid.push(revision)
+        if (revision && (await this.readRevisionContent(revisionPath, revision))) {
+          valid.push(revision)
+        } else if (stats?.isDirectory() && Math.max(Number(stats.ctimeMs), Number(stats.mtimeMs)) <= now - FILE_VERSION_ABANDONED_GRACE_MS) {
+          invalid.push(name)
+        }
       } catch (error) {
         this.logger.warn({ tag: this.pruneRevisions.name, msg: toErrorMessage(error) })
         result.needsRetry = true
       }
     }
-    const expiredIds = expiredRevisionIds(valid, retention, now)
-    if (!expiredIds.length) return result
+    const expiredIds = needsRetention ? expiredRevisionIds(valid, retention, now) : []
+    if (!expiredIds.length && !invalid.length) return result
     const detached = path.join(storeRoot, 'detached')
-    await this.checkDirectory(storeAnchor, detached, true)
-    for (const expired of expiredIds) {
+    await checkDirectory(storeAnchor, detached, true)
+    for (const expired of expiredIds.concat(invalid)) {
       try {
-        const current = await this.fileStats(revisions)
+        const current = await fileStats(revisions)
         // Stop if a concurrent write replaced the history branch.
         if (!current?.isDirectory() || current.dev !== directory.dev || current.ino !== directory.ino) break
         const revisionPath = path.join(revisions, expired)
-        if (!(await this.fileStats(revisionPath))?.isDirectory()) continue
+        if (!(await fileStats(revisionPath))?.isDirectory()) continue
         // Move the entire revision first so a partial removal can be retried without its manifest.
         const toRemove = path.join(detached, `purge-${randomUUID()}`)
         await fs.rename(revisionPath, toRemove)
@@ -538,7 +753,7 @@ export class FilesVersionStore {
   }
 
   private hasRevisionRetention(): boolean {
-    // A limits policy of zeroes still allows the daily cleanup of abandoned data.
+    // A limits policy of zeroes still allows daily cleanup of abandoned and invalid data.
     const { mode, maxVersionsPerFile, maxVersionAgeDays } = configuration.applications.files.versions.retention
     return mode === 'auto' || maxVersionsPerFile > 0 || maxVersionAgeDays > 0
   }
@@ -556,7 +771,7 @@ export class FilesVersionStore {
       const { bavail, bsize } = await fs.statfs(target.storeRoot).catch(async (error: NodeJS.ErrnoException) => {
         if (error.code !== 'ENOENT') throw error
         // The first overwrite can happen before the version store exists.
-        await this.checkDirectory(target.storeAnchor, target.storeRoot, true)
+        await checkDirectory(target.storeAnchor, target.storeRoot, true)
         return fs.statfs(target.storeRoot)
       })
       const available = bavail * bsize
@@ -566,9 +781,7 @@ export class FilesVersionStore {
         return
       }
     }
-    const node = (await this.checkDirectory(target.storeAnchor, target.historyPath))
-      ? await this.readHistoryNodeForWrite(target.historyPath)
-      : undefined
+    const node = (await checkDirectory(target.storeAnchor, target.historyPath)) ? await this.readHistoryNodeForWrite(target.historyPath) : undefined
     // Keep the history at this path, and reuse the author only when the content metadata matches.
     const attributedNode = this.sameContentMetadata(node?.fingerprint, previous) ? node : undefined
     const prepared = await this.prepareRevision(target, {
@@ -578,12 +791,22 @@ export class FilesVersionStore {
       author: attributedNode?.author ?? null,
       writtenAt: attributedNode?.writtenAt ?? null
     })
-    let unchanged = false
+    let keepCapture = false
     try {
-      unchanged = this.sameFingerprint(await this.sourceFingerprint(target), previous)
-      if (unchanged) return prepared
+      if (incomingSize > 0) {
+        const { bavail, bsize } = await fs.statfs(target.storeRoot)
+        if (bavail * bsize < incomingSize) {
+          this.logger.verbose({
+            tag: this.preparePreviousRevision.name,
+            msg: `Skipping capture: insufficient free space after staging for ${target.sourcePath}`
+          })
+          return
+        }
+      }
+      keepCapture = this.sameFingerprint(await this.sourceFingerprint(target), previous)
+      if (keepCapture) return prepared
     } finally {
-      if (!unchanged) await this.cleanup(prepared.directory)
+      if (!keepCapture) await this.cleanup(prepared.directory)
     }
   }
 
@@ -596,11 +819,40 @@ export class FilesVersionStore {
       .reverse()
   }
 
+  private async tryAttributeFirstRevision(
+    preparedRevision: FileVersionPreparedRevision,
+    revisions: string,
+    author: FileVersionNode['author'],
+    sourcePath: string
+  ): Promise<void> {
+    // For the first unattributed revision, record who captured it and leave the original write time unknown.
+    if (!author || preparedRevision.revision.author) return
+    try {
+      if (await this.hasPublishedRevision(revisions)) return
+      // The capturing user is known, but the original write time is still unknown.
+      await this.writeManifest(preparedRevision.directory, 'revision', { ...preparedRevision.revision, author })
+    } catch (error) {
+      // The original manifest can still be published when attribution fails.
+      this.logger.warn({
+        tag: this.recordWrite.name,
+        msg: `Unable to attribute the first revision for ${sourcePath}: ${toErrorMessage(error)}`
+      })
+    }
+  }
+
+  private async hasPublishedRevision(revisions: string): Promise<boolean> {
+    // Stop at the first directory with a published revision name, without loading its manifest.
+    for await (const entry of await fs.opendir(revisions)) {
+      if (entry.isDirectory() && FILE_VERSION_REVISION_NAME.test(entry.name)) return true
+    }
+    return false
+  }
+
   private async readRevision(directory: string, revisionId: string, lineageId: string): Promise<FileVersionRevision | undefined> {
     // Accept only manifests that match the revision name and its current history.
     let revision: FileVersionRevision | undefined
     try {
-      revision = await this.readJson<FileVersionRevision>(path.join(directory, 'revision.json'))
+      revision = await readJson<FileVersionRevision>(path.join(directory, 'revision.json'))
     } catch (error) {
       if (error instanceof SyntaxError) return
       throw error
@@ -621,23 +873,32 @@ export class FilesVersionStore {
     }
   }
 
-  private async readRevisionContent(directory: string, size: number): Promise<FileVersionContent | undefined> {
+  private async readRevisionContent(directory: string, revision: FileVersionRevision): Promise<FileVersionContent | undefined> {
+    // Serve only regular archived files whose size matches the manifest.
     const content = path.join(directory, 'content')
-    const stats = await this.fileStats(content)
-    if (stats?.isFile() && Number(stats.size) === size) return { path: content, size }
+    const stats = await fileStats(content)
+    if (stats?.isFile() && Number(stats.size) === revision.fingerprint.size) {
+      return { path: content, size: revision.fingerprint.size, capturedAt: revision.capturedAt }
+    }
   }
 
   private async prepareRevision(target: FileVersionTarget, metadata: FileVersionNode): Promise<FileVersionPreparedRevision> {
     // Keep incomplete captures outside the published history.
     const pending = path.join(target.storeRoot, 'pending')
-    await this.checkDirectory(target.storeAnchor, pending, true)
+    await checkDirectory(target.storeAnchor, pending, true)
     const directory = await fs.mkdtemp(path.join(pending, FILE_VERSION_PENDING_PREFIX))
     const capturedAt = new Date().toISOString()
     const revisionId = `${capturedAt.replaceAll(/[-:.]/g, '')}-${randomUUID()}`
     const revision: FileVersionRevision = { ...metadata, revisionId, capturedAt }
     try {
       const content = path.join(directory, 'content')
-      if (!(await tryReflink(target.sourcePath, content))) await fs.copyFile(target.sourcePath, content, fs.constants.COPYFILE_EXCL)
+      const source = await fs.open(target.sourcePath, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK)
+      try {
+        if (!(await source.stat()).isFile()) throw new Error('Version source is no longer a regular file')
+        await writeFromStream(content, source.createReadStream({ autoClose: false }), { exclusive: true })
+      } finally {
+        await source.close()
+      }
       await fs.writeFile(path.join(directory, 'revision.json'), JSON.stringify(revision), { flag: 'wx', mode: 0o600 })
       return { directory, revision }
     } catch (error) {
@@ -682,7 +943,7 @@ export class FilesVersionStore {
     allowRepositoryRoot = false,
     externalQuotaKey?: string
   ): FileVersionTarget | undefined {
-    // Resolve only the requested file and keep its private history confined to the backing repository.
+    // Derive the source and history paths from a repository-relative file path.
     const { relativePath } = location
     if (path.isAbsolute(relativePath)) return
     if (relativePath.split(path.sep).some((entry) => entry === '..' || filePathIdentity(entry) === filePathIdentity(FILES_VERSIONS_DIRECTORY))) return
@@ -714,13 +975,13 @@ export class FilesVersionStore {
 
   private async sourceFingerprint(target: FileVersionTarget): Promise<FileVersionFingerprint | undefined> {
     // Checks the live file's parent directories before reading its fingerprint.
-    if (!(await this.checkDirectory(target.storeAnchor, path.dirname(target.sourcePath)))) return
+    if (!(await checkDirectory(target.storeAnchor, path.dirname(target.sourcePath)))) return
     return this.fingerprint(target.sourcePath)
   }
 
   private async fingerprint(filePath: string): Promise<FileVersionFingerprint | undefined> {
     // Builds a fingerprint from regular-file metadata at the available precision.
-    const stats = await this.fileStats(filePath)
+    const stats = await fileStats(filePath)
     if (!stats?.isFile()) return
     return {
       dev: stats.dev.toString(),
@@ -741,57 +1002,11 @@ export class FilesVersionStore {
     return !!first && first.size === second.size && first.mtime === second.mtime
   }
 
-  private async checkDirectory(anchor: string, directory: string, create = false): Promise<string | undefined> {
-    // Returns the canonical directory after validation, optionally creating missing directories.
-    if (!isPathInside(anchor, directory, true)) throw new Error('Version directory is outside its storage root')
-    const relativePath = path.relative(anchor, directory)
-    let current = anchor
-    for (const part of relativePath.split(path.sep).filter(Boolean)) {
-      current = path.join(current, part)
-      let stats = await this.fileStats(current)
-      if (!stats && create) {
-        await fs.mkdir(current, { mode: 0o700 }).catch((error: NodeJS.ErrnoException) => {
-          if (error.code !== 'EEXIST') throw error
-        })
-        stats = await this.fileStats(current)
-      }
-      if (!stats) return
-      if (!stats.isDirectory()) throw new Error('Version path contains a non-directory entry')
-    }
-    const resolvedDirectory = await fs.realpath(directory)
-    const resolvedRelativePath = path.relative(await fs.realpath(anchor), resolvedDirectory)
-    // A case-insensitive volume can return a different spelling for the same directory.
-    if (resolvedRelativePath !== relativePath && filePathIdentity(resolvedRelativePath) !== filePathIdentity(relativePath)) {
-      throw new Error('Version directory resolves outside its expected location')
-    }
-    return resolvedDirectory
-  }
-
-  private async fileStats(filePath: string) {
-    // Reads metadata without following the final symlink and treats a missing entry as absent.
-    try {
-      return await fs.lstat(filePath, { bigint: true })
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined
-      throw error
-    }
-  }
-
-  private async reconcileFileStats(filePath: string) {
-    // A non-directory ancestor also means the historical source path no longer exists.
-    try {
-      return await this.fileStats(filePath)
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOTDIR') return
-      throw error
-    }
-  }
-
   private async readHistoryNode(historyPath: string): Promise<FileVersionNode | undefined> {
     // A mirrored folder can have a child named node.json, represented by a directory.
     const nodePath = path.join(historyPath, 'node.json')
-    if (!(await this.fileStats(nodePath))?.isFile()) return
-    const node = await this.readJson<FileVersionNode>(nodePath)
+    if (!(await fileStats(nodePath))?.isFile()) return
+    const node = await readJson<FileVersionNode>(nodePath)
     if (node?.formatVersion === 1 && typeof node.lineageId === 'string' && node.lineageId) return node
   }
 
@@ -802,22 +1017,6 @@ export class FilesVersionStore {
       // An overwrite can start a new branch for malformed JSON. I/O errors leave the existing branch in place.
       if (!(error instanceof SyntaxError)) throw error
       this.logger.warn({ tag: this.readHistoryNodeForWrite.name, msg: `Invalid node.json in ${historyPath}: ${toErrorMessage(error)}` })
-    }
-  }
-
-  private async readJson<T>(filePath: string): Promise<T | undefined> {
-    // Reads JSON metadata from a regular file without following its final symlink.
-    try {
-      const file = await fs.open(filePath, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK)
-      try {
-        if (!(await file.stat()).isFile()) throw new Error('Version metadata must be a regular file')
-        return JSON.parse(await file.readFile('utf8')) as T
-      } finally {
-        await file.close()
-      }
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined
-      throw error
     }
   }
 

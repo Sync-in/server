@@ -1,4 +1,5 @@
 import { Component, computed, input } from '@angular/core'
+import type { LucideIcon } from '@lucide/angular'
 import { LucideDynamicIcon, LucideLightbulb, LucideUserRoundKey, LucideUsersRound } from '@lucide/angular'
 import { AvailableBSPositions } from 'ngx-bootstrap/positioning'
 import { TooltipModule } from 'ngx-bootstrap/tooltip'
@@ -37,12 +38,18 @@ import { UserAvatarTooltipComponent } from './user-avatar-tooltip.component'
         [style.min-height.px]="height()"
         [style.font-size.px]="effectiveFontSize()"
       >
-        <svg [lucideIcon]="userIcon()"></svg>
+        <svg [lucideIcon]="fallbackIcon() ?? userIcon()"></svg>
       </span>
     }
 
     <ng-template #userTooltip>
-      <app-user-avatar-tooltip [user]="user()" [isMember]="isMember()" [unknownUserAsInfo]="unknownUserAsInfo()"></app-user-avatar-tooltip>
+      <app-user-avatar-tooltip
+        [user]="user()"
+        [isMember]="isMember()"
+        [unknownUserAsInfo]="unknownUserAsInfo()"
+        [fallbackIcon]="fallbackIcon()"
+        [fallbackLabel]="fallbackLabel()"
+      ></app-user-avatar-tooltip>
     </ng-template>
   `
 })
@@ -50,6 +57,8 @@ export class UserAvatarComponent {
   readonly user = input<OwnerType | MemberModel | any>()
   readonly isMember = input(false)
   readonly unknownUserAsInfo = input(false)
+  readonly fallbackIcon = input<LucideIcon>()
+  readonly fallbackLabel = input<string>()
   readonly height = input(32)
   readonly width = input(32)
   readonly fontSize = input(16)

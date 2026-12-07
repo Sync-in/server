@@ -233,6 +233,7 @@ export class FilesTasksTransfer {
     let streamedBeforeCommit = beforeCommit
     if (!crossDevice) {
       signal.throwIfAborted()
+      // Commit may already move the old destination, so finish the rename once it starts.
       await beforeCommit?.()
       streamedBeforeCommit = undefined
       if (!overwrite && srcPath.toLowerCase() !== dstPath.toLowerCase() && (await isPathExists(dstPath))) {
@@ -321,7 +322,7 @@ export class FilesTasksTransfer {
         onProgress?.(stats.size)
       } else {
         const src = createReadStream(srcPath, { highWaterMark: DEFAULT_HIGH_WATER_MARK })
-        const dst = createWriteStream(dstPath, { mode: stats.mode, highWaterMark: DEFAULT_HIGH_WATER_MARK })
+        const dst = createWriteStream(dstPath, { highWaterMark: DEFAULT_HIGH_WATER_MARK })
         if (onProgress) {
           await pipeline(src, createProgressTransform(onProgress), dst, { signal })
         } else {
@@ -329,11 +330,8 @@ export class FilesTasksTransfer {
         }
       }
     }
-    if (!stats.isSymbolicLink()) {
-      await fs.chmod(dstPath, stats.mode)
-      if (preserveTimestamps) {
-        await fs.utimes(dstPath, stats.atime, stats.mtime)
-      }
+    if (preserveTimestamps && !stats.isSymbolicLink()) {
+      await fs.utimes(dstPath, stats.atime, stats.mtime)
     }
   }
 

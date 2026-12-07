@@ -4,7 +4,12 @@ export interface FileVersionListItem extends Pick<FileVersionRevision, 'revision
   size: number
 }
 
-export interface FileVersionContent {
+export interface FileVersionsPage {
+  versions: FileVersionListItem[]
+  canRestore: boolean
+}
+
+export interface FileVersionContent extends Pick<FileVersionRevision, 'capturedAt'> {
   path: string
   size: number
 }

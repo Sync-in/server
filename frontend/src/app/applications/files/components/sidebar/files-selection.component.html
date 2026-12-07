@@ -13,14 +13,14 @@
       </div>
     </div>
     <hr class="mx-0 my-1">
-    <div appAutoResize class="sidebar-item" [resizeOffset]="175">
+    <div appAutoResize class="selection-panel pt-1" [resizeOffset]="175">
       @for (f of files(); track f.id) {
-        <div class="sidebar-item-container">
-          <div class="sidebar-item-content">
-            <img [src]="f.mimeUrl" alt="" height="28" width="28" (error)="f.fallBackMimeUrl()">
+        <div class="app-small-card rounded" [class.mb-1]="!$last">
+          <div class="d-flex align-items-center gap-2 py-1 px-1">
+            <img class="flex-shrink-0" [src]="f.mimeUrl" alt="" height="28" width="28" (error)="f.fallBackMimeUrl()">
             <div class="text-truncate fs-sm">{{ f.name }}</div>
             <button (click)="removeFromSelection(f)"
-                    class="btn btn-xs btn-default ms-auto"
+                    class="btn btn-xs btn-default ms-auto flex-shrink-0"
                     type="button"
                     [attr.aria-label]="'Remove' | translate:locale.language">
               <svg class="fs-md" [lucideIcon]="icons.LucideX"></svg>
@@ -134,6 +134,17 @@
                       type="button"
                       [attr.aria-label]="(f.isFavorite ? 'Remove from favorites' : 'Add to favorites') | translate:locale.language">
                 <svg [lucideIcon]="icons.FAVORITES"></svg>
+              </button>
+            </div>
+          }
+          @if (showVersions()) {
+            <div class="selection-panel-row">
+              <div class="d-flex col-5 col-sm-5 text-bold" l10nTranslate>Versions</div>
+              <button (click)="goToVersions()"
+                      class="badge bg-default cursor-pointer"
+                      type="button"
+                      [attr.aria-label]="'Version history' | translate:locale.language">
+                <svg [lucideIcon]="icons.LucideRotateCcwClock"></svg>
               </button>
             </div>
           }

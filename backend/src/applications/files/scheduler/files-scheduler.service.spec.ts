@@ -3,12 +3,12 @@ import crypto from 'node:crypto'
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
-import { USER_ROLE } from '../../../users/constants/user.js'
-import { UserModel } from '../../../users/models/user.model.js'
-import { TEMPORARY_PATH } from '../constants/files.js'
-import { FILE_OPERATION } from '../constants/operations.js'
-import { FILE_UPLOAD_SESSION, FILE_UPLOAD_SESSION_MAX_AGE_MS } from '../../operations/constants/upload-session.js'
-import { FilesUploadSessionManager } from '../../operations/services/files-upload-session-manager.service.js'
+import { USER_ROLE } from '../../users/constants/user.js'
+import { UserModel } from '../../users/models/user.model.js'
+import { TEMPORARY_PATH } from '../core/constants/files.js'
+import { FILE_OPERATION } from '../core/constants/operations.js'
+import { FILE_UPLOAD_SESSION, FILE_UPLOAD_SESSION_MAX_AGE_MS } from '../operations/constants/upload-session.js'
+import { FilesUploadSessionManager } from '../operations/services/files-upload-session-manager.service.js'
 import { FilesScheduler } from './files-scheduler.service.js'
 
 describe(FilesScheduler.name, () => {
@@ -35,13 +35,40 @@ describe(FilesScheduler.name, () => {
       {} as any,
       {} as any,
       {} as any,
-      new FilesUploadSessionManager({} as any, {} as any, {} as any)
+      new FilesUploadSessionManager({} as any, {} as any, {} as any),
+      {} as any,
+      {} as any
     )
     temporaryPath = await fs.mkdtemp(path.join(os.tmpdir(), 'files-scheduler-'))
   })
 
   afterEach(async () => {
     await fs.rm(temporaryPath, { recursive: true, force: true })
+  })
+
+  it('skips overlapping temporary cleanup and allows the next pass', async () => {
+    let finishDiscovery!: () => void
+    const discovery = new Promise<[]>((resolve) => {
+      finishDiscovery = () => resolve([])
+    })
+    const from = vi.fn().mockReturnValueOnce(discovery).mockResolvedValue([])
+    Object.assign(service as any, {
+      db: { select: vi.fn().mockReturnValue({ from }) },
+      spacesQueries: { spacesQuotaPaths: vi.fn().mockResolvedValue([]) },
+      sharesQueries: { sharesQuotaExternalPaths: vi.fn().mockResolvedValue([]) }
+    })
+
+    const running = service.cleanupUserTmpFiles()
+    try {
+      await service.cleanupUserTmpFiles()
+      expect(from).toHaveBeenCalledTimes(1)
+    } finally {
+      finishDiscovery()
+      await running
+    }
+
+    await service.cleanupUserTmpFiles()
+    expect(from).toHaveBeenCalledTimes(2)
   })
 
   it('discovers personal and external temporary roots without actor directories', async () => {

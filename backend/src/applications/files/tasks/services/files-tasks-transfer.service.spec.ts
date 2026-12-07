@@ -103,7 +103,8 @@ describe(FilesTasksTransfer.name, () => {
     const signal = new AbortController().signal
     const temporaryPath = filesUtils.temporaryFilePath(stagingDir, userId, dstPath, FILE_OPERATION.COPY, taskId)
     let transferredBytes = 0
-    await writeFile(srcPath, 'content')
+    await writeFile(srcPath, 'content', { mode: 0o400 })
+    vi.spyOn(filesUtils, 'tryReflink').mockResolvedValueOnce(false)
 
     await copyAbortable({
       beforeCommit: async () => {
@@ -122,6 +123,7 @@ describe(FilesTasksTransfer.name, () => {
     expect(path.dirname(temporaryPath)).toBe(stagingDir)
     expect(path.basename(temporaryPath)).toBe(`${filesUtils.temporaryFilePrefix(userId, FILE_OPERATION.COPY, taskId)}destination.txt`)
     await expect(readFile(dstPath, 'utf8')).resolves.toBe('content')
+    expect((await fs.stat(dstPath)).mode & 0o777).toBe(0o666 & ~process.umask())
     await expect(access(temporaryPath)).rejects.toMatchObject({ code: 'ENOENT' })
   })
 

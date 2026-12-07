@@ -50,7 +50,7 @@ import {
   dirName,
   isPathInside,
   makeDir,
-  moveFiles,
+  publishStagedUpload,
   removeFiles,
   touchFile,
   writeFromStream
@@ -504,12 +504,13 @@ export class FilesUploadSessionManager {
 
       let versionWrite = await this.filesVersions.prepareWrite(user, space, space.realPath, context.payload)
       try {
-        await moveFiles(context.payload, space.realPath, context.manifest.method === HTTP_METHOD.PUT)
+        await publishStagedUpload(context.payload, space.realPath, context.manifest.method === HTTP_METHOD.PUT)
       } catch (error) {
         if (versionWrite) await this.filesVersions.recordFailedWrite(versionWrite)
         if (this.isMoveDestinationExistsError(error, space.realPath)) {
           throw new HttpException('Resource already exists', HttpStatus.METHOD_NOT_ALLOWED)
         }
+        if (error instanceof FileError) throw new HttpException(error.message, error.httpCode, { cause: error })
         throw error
       }
 

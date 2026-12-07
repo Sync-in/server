@@ -59,6 +59,7 @@ import {
   makeTemporaryDirectory,
   moveFiles,
   moveFilesWithCleanup,
+  publishStagedUpload,
   removeFiles,
   temporaryFilePath,
   touchFile,
@@ -207,7 +208,7 @@ export class FilesManager {
             versionWrite = await this.filesVersions.prepareWrite(user, space, space.realPath, options.tmpPath)
           }
           // move the uploaded file to destination
-          await moveFiles(options.tmpPath, space.realPath, true)
+          await publishStagedUpload(options.tmpPath, space.realPath, true)
           fileWritten = true
         } catch (e) {
           // cleanup tmp file
@@ -215,6 +216,7 @@ export class FilesManager {
             this.logger.warn({ tag: this.saveStream.name, msg: `Failed to remove temporary upload: ${toErrorMessage(error)}` })
           )
           this.logger.error({ tag: this.saveStream.name, msg: `unable to move ${options.tmpPath} -> ${space.realPath} : ${toErrorMessage(e)}` })
+          if (e instanceof FileError) throw e
           throw new FileError(HttpStatus.INTERNAL_SERVER_ERROR, 'Unable to move tmp file to dst file')
         }
       } else {
@@ -394,7 +396,7 @@ export class FilesManager {
             }
             // POST keeps creation-only semantics while PUT/PATCH replace the destination.
             versionWrite = await this.filesVersions.prepareWrite(user, space, dstFile, tmpFile)
-            await moveFiles(tmpFile, dstFile, !postMethod)
+            await publishStagedUpload(tmpFile, dstFile, !postMethod)
             fileWritten = true
             versionTarget = await this.filesVersions.recordWrite(versionWrite, user)
           } catch (e) {
