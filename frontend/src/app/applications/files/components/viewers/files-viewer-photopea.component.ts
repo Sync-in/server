@@ -6,7 +6,6 @@ import { PHOTOPEA_FORMAT_BY_EXTENSION } from '@sync-in-server/backend/src/applic
 import { L10nTranslateDirective } from 'angular-l10n'
 import { StoreService } from '../../../../store/store.service'
 import { MAX_CLIENT_EDITOR_FILE_SIZE } from '../../files.constants'
-import { FilesUploadService } from '../../services/files-upload.service'
 import { FilesViewerEditableBase } from './files-viewer-editable-base'
 
 @Component({
@@ -58,7 +57,6 @@ export class FilesViewerPhotopeaComponent extends FilesViewerEditableBase implem
   private readonly editorFrame = viewChild<ElementRef<HTMLIFrameElement>>('editorFrame')
   private readonly sanitizer = inject(DomSanitizer)
   private readonly store = inject(StoreService)
-  private readonly photopeaUpload = inject(FilesUploadService)
   private editorOrigin = ''
   private originalContent: ArrayBuffer | null = null
   private awaitingFileLoad = false
@@ -207,7 +205,7 @@ export class FilesViewerPhotopeaComponent extends FilesViewerEditableBase implem
       this.failToSave(new Error('File size limit exceeded'))
       return
     }
-    this.photopeaUpload
+    this.filesUpload
       .uploadFileContent(this.file(), content, true)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({

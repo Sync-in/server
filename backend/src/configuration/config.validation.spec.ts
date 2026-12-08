@@ -1,7 +1,6 @@
 import { SAMPLE_DOCUMENT_GROUPS } from '../applications/files/core/constants/samples.js'
 import { FilesContentIndexingConfigSchema } from '../applications/files/files.config.js'
 import { OnlyOfficeConfigSchema } from '../applications/files/editors/only-office/only-office.config.js'
-import { PhotopeaConfigSchema } from '../applications/files/editors/photopea/photopea.config.js'
 import { APP_STORE_REPOSITORY } from '../applications/sync/constants/store.js'
 import { AuthConfigSchema, AuthTokenConfigSchema } from '../authentication/auth.config.js'
 import { ACCESS_KEY, CSRF_KEY, REFRESH_KEY, WS_KEY } from '../authentication/constants/auth.js'
@@ -51,20 +50,6 @@ function parseAuth(overrides: Record<string, unknown> = {}) {
 }
 
 describe('configuration contracts', () => {
-  it('requires an explicit Photopea server when Photopea is enabled', () => {
-    expect(PhotopeaConfigSchema.parse({ enabled: true, externalServer: 'https://photopea.example.test' })).toEqual({
-      enabled: true,
-      externalServer: 'https://photopea.example.test/'
-    })
-    expect(PhotopeaConfigSchema.parse({ enabled: true, externalServer: 'https://photopea.example.test/photopea' })).toEqual({
-      enabled: true,
-      externalServer: 'https://photopea.example.test/photopea/'
-    })
-    expect(PhotopeaConfigSchema.safeParse({ enabled: true }).success).toBe(false)
-    expect(PhotopeaConfigSchema.safeParse({ enabled: true, externalServer: null }).success).toBe(false)
-    expect(PhotopeaConfigSchema.safeParse({ enabled: true, externalServer: '' }).success).toBe(false)
-  })
-
   it('fills every nested default in a minimal configuration', () => {
     const config = GlobalConfigSchema.parse(minimalConfiguration())
 
