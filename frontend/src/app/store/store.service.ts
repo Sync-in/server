@@ -31,8 +31,8 @@ export class StoreService {
     twoFaEnabled: false,
     mailServerEnabled: false,
     files: {
-      transfers: { maxChunkSize: null },
-      editors: { collabora: false, drawio: false, eurooffice: false, onlyoffice: false },
+      transfers: { maxUploadSize: null, maxChunkSize: null },
+      editors: { collabora: false, drawio: false, eurooffice: false, onlyoffice: false, photopea: null },
       sampleDocuments: ALL_DOCUMENT_TYPES
     }
   })

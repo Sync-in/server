@@ -1,8 +1,7 @@
 import { Component, computed, inject, Input, signal } from '@angular/core'
 import { FormsModule } from '@angular/forms'
-import { LucideArrowRight, LucideDynamicIcon, LucideFile, LucideFileText, LucideFileTypeCorner } from '@lucide/angular'
+import { LucideDynamicIcon, LucideFile, LucideFileText, LucideFileTypeCorner, LucideImage, LucidePencil } from '@lucide/angular'
 import { COLLABORA_EDITOR } from '@sync-in-server/backend/src/applications/files/editors/collabora-online/collabora-online.constants'
-import type { FileEditorProviders } from '@sync-in-server/backend/src/applications/files/editors/file-editor-providers.interface'
 import {
   EURO_OFFICE_APP_LOCK,
   EURO_OFFICE_EDITOR,
@@ -10,24 +9,30 @@ import {
   ONLY_OFFICE_EDITOR
 } from '@sync-in-server/backend/src/applications/files/editors/only-office/only-office.constants'
 import type { UserPreferences } from '@sync-in-server/backend/src/applications/users/interfaces/user-preferences.interface'
-import { L10N_LOCALE, L10nLocale, L10nTranslateDirective } from 'angular-l10n'
+import { L10N_LOCALE, L10nLocale, L10nTranslateDirective, L10nTranslatePipe } from 'angular-l10n'
 import { LayoutService } from '../../../../layout/layout.service'
 import { StoreService } from '../../../../store/store.service'
 import { UserService } from '../../../users/user.service'
+import type { FileViewerChoice, ImageViewer } from '../../interfaces/file-viewer.interface'
 import { FileModel } from '../../models/file.model'
 
 @Component({
   selector: 'app-files-viewer-select-dialog',
-  imports: [LucideDynamicIcon, L10nTranslateDirective, FormsModule],
+  imports: [LucideDynamicIcon, L10nTranslateDirective, L10nTranslatePipe, FormsModule],
   templateUrl: 'files-viewer-select-dialog.component.html',
   styleUrls: ['./files-viewer-select-dialog.scss']
 })
 export class FilesViewerSelectDialog {
   @Input({ required: true }) file: FileModel = null
-  @Input({ required: true }) editorProvider: FileEditorProviders
+  @Input() viewerKind: FileViewerChoice['kind'] = 'office'
+  selectedViewer: FileViewerChoice | null = null
   protected readonly rememberChoice = signal(false)
   protected readonly collaboraEditor = COLLABORA_EDITOR
-  protected readonly icons = { LucideFile, LucideFileTypeCorner, LucideArrowRight, LucideFileText }
+  protected readonly icons = { LucideFile, LucideFileTypeCorner, LucideFileText }
+  protected readonly imageViewerChoices = [
+    { viewer: 'preview', label: 'Preview', description: 'Browse your images in the gallery.', icon: LucideImage },
+    { viewer: 'photopea', label: 'Open in Photopea', description: 'Layers and retouching tools.', icon: LucidePencil }
+  ] as const
   protected readonly locale = inject<L10nLocale>(L10N_LOCALE)
   protected layout = inject(LayoutService)
   private readonly store = inject(StoreService)
@@ -40,11 +45,16 @@ export class FilesViewerSelectDialog {
     this.officeEditorProvider() === EURO_OFFICE_EDITOR ? EURO_OFFICE_APP_LOCK : ONLY_OFFICE_APP_LOCK
   )
 
-  selectEditor(editor: NonNullable<UserPreferences['editor']>) {
+  selectImageViewer(viewer: ImageViewer) {
+    this.selectedViewer = { kind: 'image', viewer }
+    this.layout.closeDialog()
+  }
+
+  selectOfficeViewer(viewer: NonNullable<UserPreferences['editor']>) {
     if (this.rememberChoice() && this.canRememberChoice()) {
-      this.userService.setEditorProviderPreference(editor)
+      this.userService.setEditorProviderPreference(viewer)
     }
-    this.editorProvider[editor] = true
+    this.selectedViewer = { kind: 'office', viewer }
     this.layout.closeDialog()
   }
 }

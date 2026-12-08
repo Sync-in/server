@@ -84,7 +84,8 @@ describe('configuration contracts', () => {
             onlyoffice: { enabled: false, externalServer: null, verifySSL: false },
             eurooffice: { enabled: false, externalServer: null, verifySSL: false },
             collabora: { enabled: false, externalServer: null },
-            drawio: { enabled: false, externalServer: null }
+            drawio: { enabled: false, externalServer: null },
+            photopea: { enabled: false, externalServer: null }
           }
         }
       }

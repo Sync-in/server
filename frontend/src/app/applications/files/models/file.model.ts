@@ -19,6 +19,7 @@ import { SPACES_PERMISSIONS_TEXT } from '../../spaces/spaces.constants'
 import { setTextIconPermissions } from '../../spaces/spaces.functions'
 import type { OwnerType } from '../../users/interfaces/owner.interface'
 import { userAvatarUrl } from '../../users/user.functions'
+import { PHOTOPEA_FORMAT_BY_EXTENSION, PHOTOPEA_OPENABLE_EXTENSIONS } from '../constants/photopea.constants'
 import {
   COMPRESSIBLE_MIMES,
   defaultMimeUrl,
@@ -210,6 +211,13 @@ export class FileModel implements File {
       this.shortMime = SHORT_MIME.DOCUMENT
       this.isEditable = true
       this.isViewable = true
+      return mime || mimeFile
+    }
+
+    if (temporaryMime !== SHORT_MIME.IMAGE && editorConfig.photopea != null && PHOTOPEA_OPENABLE_EXTENSIONS.has(extension)) {
+      this.isViewable = true
+      this.isEditable = PHOTOPEA_FORMAT_BY_EXTENSION.has(extension)
+      this.isCompressible = !COMPRESSIBLE_MIMES.has(mime)
       return mime || mimeFile
     }
 

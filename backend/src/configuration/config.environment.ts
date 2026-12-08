@@ -16,13 +16,15 @@ export const serverConfig: ServerConfig = {
   mailServerEnabled: !!configuration.mail?.host,
   files: {
     transfers: {
+      maxUploadSize: configuration.applications.files.transfers.maxUploadSize,
       maxChunkSize: configuration.applications.files.transfers.maxChunkSize
     },
     editors: {
       collabora: configuration.applications.files.editors.collabora.enabled,
       drawio: configuration.applications.files.editors.drawio.enabled,
       eurooffice: configuration.applications.files.editors.eurooffice.enabled,
-      onlyoffice: configuration.applications.files.editors.onlyoffice.enabled
+      onlyoffice: configuration.applications.files.editors.onlyoffice.enabled,
+      photopea: configuration.applications.files.editors.photopea.enabled ? configuration.applications.files.editors.photopea.externalServer : null
     },
     sampleDocuments: getDocumentTypes(configuration.applications.files.sampleDocuments)
   }

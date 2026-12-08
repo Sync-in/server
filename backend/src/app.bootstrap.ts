@@ -68,7 +68,8 @@ export async function appBootstrap(): Promise<NestFastifyApplication> {
         : configuration.applications.files.editors.eurooffice
       ).externalServer,
       configuration.applications.files.editors.collabora.externalServer,
-      configuration.applications.files.editors.drawio.externalServer
+      configuration.applications.files.editors.drawio.externalServer,
+      configuration.applications.files.editors.photopea.enabled ? configuration.applications.files.editors.photopea.externalServer : null
     )
   })
 

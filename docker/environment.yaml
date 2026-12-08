@@ -31,3 +31,8 @@ applications:
         enabled: false
         # Required when enabled. Must match JWT_SECRET in the Euro-Office container.
         secret:
+      photopea:
+        enabled: false
+        # Required when Photopea is enabled. Must be accessible from the browser.
+        # example: https://www.photopea.com
+        externalServer:

@@ -52,7 +52,7 @@ export abstract class FilesViewerEditableBase implements AfterViewInit, OnDestro
   protected readonly http = inject(HttpClient)
   protected readonly filesService = inject(FilesService)
   private readonly tooltips = viewChildren(TooltipDirective)
-  private readonly filesUpload = inject(FilesUploadService)
+  protected readonly filesUpload = inject(FilesUploadService)
   protected readonly destroyRef = inject(DestroyRef)
   private lockRefreshSubscription: Subscription | null = null
   private lockRefreshWarningSent = false

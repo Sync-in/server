@@ -76,11 +76,12 @@ import { FilesOverwriteDialogComponent } from '../components/dialogs/files-overw
 import type { FilesViewerDialogComponent as FilesViewerDialogComponentState } from '../components/dialogs/files-viewer-dialog.component'
 import { FilesViewerSelectDialog } from '../components/dialogs/files-viewer-select-dialog.component'
 import { fileLockPropsToString } from '../components/utils/file-lock.utils'
+import { PHOTOPEA_FORMAT_BY_EXTENSION, PHOTOPEA_OPENABLE_EXTENSIONS, PHOTOPEA_PROJECT_EXTENSIONS } from '../constants/photopea.constants'
 import { MAX_CLIENT_EDITOR_FILE_SIZE, SHORT_MIME } from '../files.constants'
 import type { FilesOverwriteAction } from '../interfaces/files-dialog.interface'
 import type { FileModelChange, FileModelChangeKind } from '../interfaces/file-model-change.interface'
 import type { FileOpenOptions, ResolvedFile } from '../interfaces/file-open.interface'
-import type { FileChangeHandler, ViewerHookResult } from '../interfaces/file-viewer.interface'
+import type { FileChangeHandler, FileViewerChoice, ImageViewer, ViewerHookResult } from '../interfaces/file-viewer.interface'
 import { FileContentModel } from '../models/file-content.model'
 import { FileFavoriteModel } from '../models/file-favorite.model'
 import { FileRecentModel } from '../models/file-recent.model'
@@ -428,25 +429,25 @@ export class FilesService {
     })
   }
 
-  async openSelectViewerDialog(file: FileModel, editorProvider: FileEditorProviders): Promise<void> {
+  private async openSelectViewerDialog(file: FileModel, viewerKind: FileViewerChoice['kind'] = 'office'): Promise<FileViewerChoice | null> {
     const modalRef: BsModalRef<FilesViewerSelectDialog> = this.layout.openDialog(FilesViewerSelectDialog, null, {
-      initialState: { file, editorProvider } as FilesViewerSelectDialog
+      initialState: { file, viewerKind } satisfies Partial<FilesViewerSelectDialog>
     })
-    return new Promise<void>((resolve) => {
-      // Fired when the modal is closed (button, backdrop, or ESC)
-      const subHidden = modalRef.onHidden?.subscribe(() => {
-        cleanup()
-        resolve(null)
-      })
-      const cleanup = () => {
-        subHidden?.unsubscribe()
-      }
-    })
+    const dialog = modalRef.content
+    if (!dialog || !modalRef.onHidden) return null
+    await firstValueFrom(modalRef.onHidden, { defaultValue: undefined })
+    return dialog.selectedViewer
+  }
+
+  private canOpenWithPhotopea(file: FileModel): boolean {
+    return (
+      !file.isDir && this.store.server().files.editors.photopea != null && (file.isImage || PHOTOPEA_OPENABLE_EXTENSIONS.has(file.getExtension()))
+    )
   }
 
   async openViewerDialog(file: FileModel, directoryFiles: FileModel[], permissions: string, fileChangeHandler?: FileChangeHandler): Promise<void> {
     try {
-      if (!this.useTextProbeAsAvailabilityCheck(file)) {
+      if (!this.useTextProbeAsAvailabilityCheck(file) || this.canOpenWithPhotopea(file)) {
         const response = await firstValueFrom(this.http.head(file.dataUrl, { observe: 'response' }))
         if (this.syncFileMetadata(file, response)) fileChangeHandler?.(file)
       }
@@ -475,21 +476,37 @@ export class FilesService {
     permissions: string,
     fileChangeHandler?: FileChangeHandler
   ): Promise<void> {
-    // Client-side editable viewers use this flag; office editors enforce permissions on the backend.
-    const fromMarkdownLink = file.markdownFragment !== undefined
-    const isWriteable = !file?.lock?.isExclusive && permissions.includes(SPACE_OPERATION.MODIFY)
-    const mode: FILE_MODE = isWriteable ? FILE_MODE.EDIT : FILE_MODE.VIEW
-
-    const hookResult = await this.viewerHook(file)
-
-    if (hookResult.action === 'offerDownload') {
+    const photopeaAvailable = this.canOpenWithPhotopea(file)
+    const openDirectlyInPhotopea =
+      photopeaAvailable && (PHOTOPEA_PROJECT_EXTENSIONS.has(file.getExtension()) || (!file.isImage && file.shortMime !== SHORT_MIME.PDF))
+    const hookResult = openDirectlyInPhotopea ? null : await this.viewerHook(file)
+    if (hookResult?.action === 'offerDownload') {
       this.offerDownload(file, hookResult.message)
       return
     }
 
-    const hookedShortMime = hookResult.shortMime
+    let imageViewer: ImageViewer = openDirectlyInPhotopea ? 'photopea' : 'preview'
+    if (photopeaAvailable && (hookResult?.shortMime === SHORT_MIME.IMAGE || hookResult?.shortMime === SHORT_MIME.PDF)) {
+      const existingViewer: FilesViewerDialogComponentState | undefined = this.layout.modalRefs.get(file.path)?.content
+      if (existingViewer && this.layout.restoreDialog(file.path)) {
+        existingViewer.fileChangeHandler = fileChangeHandler
+        return
+      }
+      const choice = await this.openSelectViewerDialog(file, 'image')
+      if (choice?.kind !== 'image') return
+      imageViewer = choice.viewer
+    }
+
+    const hookedShortMime = imageViewer === 'photopea' ? SHORT_MIME.IMAGE : hookResult?.shortMime
+    // Client-side editable viewers use this flag; office editors enforce permissions on the backend.
+    const isWriteable =
+      !file.lock?.isExclusive &&
+      permissions.includes(SPACE_OPERATION.MODIFY) &&
+      (imageViewer === 'preview' || PHOTOPEA_FORMAT_BY_EXTENSION.has(file.getExtension()))
+    const mode: FILE_MODE = isWriteable ? FILE_MODE.EDIT : FILE_MODE.VIEW
     const { FilesViewerDialogComponent } = await import('../components/dialogs/files-viewer-dialog.component')
-    const reopeningMarkdownViewer = fromMarkdownLink && this.layout.modalRefs.get(file.path)?.content instanceof FilesViewerDialogComponent
+    const reopeningMarkdownViewer =
+      file.markdownFragment !== undefined && this.layout.modalRefs.get(file.path)?.content instanceof FilesViewerDialogComponent
     if (file?.lock?.isExclusive && !reopeningMarkdownViewer) {
       this.layout.sendNotification('info', 'The file is locked', fileLockPropsToString(file.lock))
     }
@@ -509,8 +526,9 @@ export class FilesService {
             editorProvider[userEditorPreference] = true
           } else {
             // Both editors support this file extension, let the user choose
-            await this.openSelectViewerDialog(file, editorProvider)
-            if (!editorProvider.onlyoffice && !editorProvider.eurooffice && !editorProvider.collabora) return
+            const choice = await this.openSelectViewerDialog(file)
+            if (choice?.kind !== 'office' || (choice.viewer !== COLLABORA_EDITOR && choice.viewer !== officeEditorProvider)) return
+            editorProvider[choice.viewer] = true
           }
         } else {
           // Based on the supported extension
@@ -531,8 +549,9 @@ export class FilesService {
         directoryFiles: directoryFiles,
         mode: mode,
         isWriteable: isWriteable,
-        hookedShortMime: hookedShortMime,
+        hookedShortMime,
         editorProvider: editorProvider,
+        imageViewer,
         fileChangeHandler
       } satisfies Partial<FilesViewerDialogComponentState>
     })

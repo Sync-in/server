@@ -441,6 +441,13 @@ applications:
         # example: https://drawio.domain.com
         # default: null
         externalServer:
+      photopea:
+        # enable Photopea image editor
+        # default: false
+        enabled: false
+        # Required when Photopea is enabled. Must be accessible from the browser.
+        # example: https://www.photopea.com
+        externalServer:
   # Client application repository configuration
   appStore:
     # repository: `public` | `local`
