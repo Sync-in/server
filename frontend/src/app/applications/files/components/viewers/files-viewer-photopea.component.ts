@@ -2,130 +2,105 @@ import { HttpErrorResponse } from '@angular/common/http'
 import { Component, ElementRef, HostListener, inject, OnInit, signal, viewChild } from '@angular/core'
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop'
 import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser'
+import { PHOTOPEA_FORMAT_BY_EXTENSION } from '@sync-in-server/backend/src/applications/files/editors/photopea/photopea.constants'
 import { L10nTranslateDirective } from 'angular-l10n'
 import { StoreService } from '../../../../store/store.service'
 import { MAX_CLIENT_EDITOR_FILE_SIZE } from '../../files.constants'
 import { FilesUploadService } from '../../services/files-upload.service'
-import { PhotopeaFormatsService } from '../../services/photopea-formats.service'
-import { FilesViewerUnsavedChangesComponent } from './components/files-viewer-unsaved-changes.component'
 import { FilesViewerEditableBase } from './files-viewer-editable-base'
 
 @Component({
   selector: 'app-files-viewer-photopea',
-  imports: [L10nTranslateDirective, FilesViewerUnsavedChangesComponent],
+  imports: [L10nTranslateDirective],
   styles: [
     `
       .photopea-viewer {
         position: relative;
       }
 
-      .photopea-viewer__frame {
-        width: 100%;
-        border: 0;
-      }
-
       .photopea-viewer__state {
         position: absolute;
         z-index: 1;
         inset: 0;
-        background: var(--bs-body-bg);
       }
     `
   ],
   template: `
     <div class="photopea-viewer" [style.height.px]="currentHeight()">
-      @if (loading()) {
+      @if (loadFailed()) {
+        <div class="photopea-viewer__state d-flex align-items-center justify-content-center p-4" l10nTranslate>Unable to open document</div>
+      } @else if (!loaded()) {
         <div class="photopea-viewer__state d-flex align-items-center justify-content-center" role="status">
           <span class="spinner-border text-primary" aria-hidden="true"></span>
           <span class="visually-hidden" l10nTranslate>Loading...</span>
         </div>
-      } @else if (loadFailed()) {
-        <div class="photopea-viewer__state d-flex align-items-center justify-content-center p-4" l10nTranslate>Unable to open document</div>
       }
       @if (iframeSrc()) {
         <iframe
           #editorFrame
-          class="photopea-viewer__frame"
-          [style.height.px]="currentHeight()"
+          class="app-viewer-iframe h-100"
+          referrerpolicy="strict-origin"
           [src]="iframeSrc()"
+          [attr.inert]="!loaded() || isSaving() ? '' : null"
           title="Photopea image editor"
           allow="clipboard-read *; clipboard-write *; fullscreen"
           sandbox="allow-downloads allow-forms allow-modals allow-popups allow-same-origin allow-scripts"
           allowfullscreen
         ></iframe>
       }
-      @if (loaded() && lockReady() && isWriteable() && !isReadonly()) {
-        <div class="position-absolute top-0 end-0 p-2">
-          <button (click)="save()" [disabled]="isSaving()" class="btn btn-primary" type="button">
-            @if (isSaving()) {
-              <span l10nTranslate>Saving...</span>
-            } @else {
-              <span l10nTranslate>Save</span>
-            }
-          </button>
-        </div>
-      }
-      @if (warnOnUnsavedChanges()) {
-        <app-files-viewer-unsaved-changes
-          [saving]="isSaving()"
-          (saveAndExit)="saveAndExit()"
-          (closeWithoutSaving)="onClose()"
-          (keepEditing)="warnOnUnsavedChanges.set(false)"
-        />
-      }
     </div>
   `
 })
 export class FilesViewerPhotopeaComponent extends FilesViewerEditableBase implements OnInit {
-  protected readonly loading = signal(true)
   protected readonly loadFailed = signal(false)
   protected readonly loaded = signal(false)
-  protected readonly lockReady = signal(false)
   protected readonly iframeSrc = signal<SafeResourceUrl | null>(null)
   private readonly editorFrame = viewChild<ElementRef<HTMLIFrameElement>>('editorFrame')
   private readonly sanitizer = inject(DomSanitizer)
   private readonly store = inject(StoreService)
   private readonly photopeaUpload = inject(FilesUploadService)
-  private readonly photopeaFormats = inject(PhotopeaFormatsService)
   private editorOrigin = ''
   private originalContent: ArrayBuffer | null = null
-  private initializationReceived = false
   private awaitingFileLoad = false
-  private awaitingSave = false
-  private closeAfterSave = false
+  private loadTimeout: ReturnType<typeof setTimeout> | null = null
   private saveTimeout: ReturnType<typeof setTimeout> | null = null
 
   constructor() {
     super()
   }
 
-  ngOnInit() {
-    const externalServer = this.store.server().files.photopeaExternalServer
-    if (!externalServer || !this.photopeaFormats.canOpenWithPhotopea(this.file().getExtension())) {
-      this.failToLoad(new Error('Photopea is not configured for this file'))
+  async ngOnInit() {
+    const externalServer = this.store.server().files.editors.photopea
+    if (externalServer == null || this.file().size > MAX_CLIENT_EDITOR_FILE_SIZE) {
+      this.failToLoad()
       return
     }
 
-    this.editorOrigin = new URL(externalServer).origin
-    this.iframeSrc.set(this.sanitizer.bypassSecurityTrustResourceUrl(externalServer))
+    const editorUrl = new URL(externalServer)
+    this.editorOrigin = editorUrl.origin
     this.isSupported.set(true)
-    if (this.isReadonly()) {
-      this.lockReady.set(true)
-    } else {
-      void this.lockFile().finally(() => this.lockReady.set(true))
+    if (!this.isReadonly() && !(await this.lockFile())) {
+      if (this.destroyRef.destroyed) return
+      this.isReadonly.set(true)
     }
+    if (this.destroyRef.destroyed) return
+    editorUrl.hash = encodeURIComponent(
+      JSON.stringify({
+        environment: this.canEditContent() ? { customIO: { save: 'app.echoToOE("sync-in:save");' } } : {}
+      })
+    )
     this.http
       .get(this.file().dataUrl, { responseType: 'arraybuffer' })
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (content) => {
           if (content.byteLength > MAX_CLIENT_EDITOR_FILE_SIZE) {
-            this.failToLoad(new Error('File size limit exceeded'))
+            this.failToLoad()
             return
           }
           this.originalContent = content
-          this.loading.set(false)
-          this.loadPhotopeaFileWhenReady()
+          this.loadTimeout = setTimeout(() => this.failToLoad(), 120_000)
+          this.iframeSrc.set(this.sanitizer.bypassSecurityTrustResourceUrl(editorUrl.toString()))
         },
         error: (e: HttpErrorResponse) => this.failToLoad(e)
       })
@@ -134,22 +109,43 @@ export class FilesViewerPhotopeaComponent extends FilesViewerEditableBase implem
   @HostListener('window:message', ['$event'])
   onMessage(event: MessageEvent) {
     const frame = this.editorFrame()?.nativeElement
-    if (!frame || event.source !== frame.contentWindow || event.origin !== this.editorOrigin) return
+    if (!frame?.contentWindow || event.source !== frame.contentWindow || event.origin !== this.editorOrigin) return
 
     if (event.data instanceof ArrayBuffer) {
-      if (this.awaitingSave) this.saveToSyncIn(event.data)
+      if (this.saveTimeout !== null) this.saveToSyncIn(event.data)
       return
     }
-    if (event.data !== 'done') return
-
-    if (!this.initializationReceived) {
-      this.initializationReceived = true
-      this.loadPhotopeaFileWhenReady()
-    } else if (this.awaitingFileLoad) {
-      this.awaitingFileLoad = false
-      this.loaded.set(true)
-      this.postToPhotopea(`app.activeDocument.name = ${JSON.stringify(this.file().name)};`)
-      if (!this.isReadonly() && this.isWriteable()) this.isModified.set(true)
+    switch (event.data) {
+      case 'done':
+        if (this.originalContent) {
+          this.awaitingFileLoad = true
+          frame.contentWindow.postMessage(this.originalContent, this.editorOrigin, [this.originalContent])
+          this.originalContent = null
+        } else if (this.awaitingFileLoad) {
+          this.awaitingFileLoad = false
+          this.postToPhotopea(`
+            try {
+              app.activeDocument.name = ${JSON.stringify(this.file().name)};
+              app.activeDocument.source = "sync-in:file";
+              app.echoToOE("sync-in:loaded");
+            } catch (error) {
+              app.echoToOE("sync-in:load-failed");
+            }
+          `)
+        }
+        break
+      case 'sync-in:loaded':
+        if (this.loadTimeout !== null) this.finishLoad()
+        break
+      case 'sync-in:load-failed':
+        if (this.loadTimeout !== null) this.failToLoad()
+        break
+      case 'sync-in:save':
+        this.save()
+        break
+      case 'sync-in:wrong-document':
+        if (this.saveTimeout !== null) this.failToSave()
+        break
     }
   }
 
@@ -162,47 +158,38 @@ export class FilesViewerPhotopeaComponent extends FilesViewerEditableBase implem
   }
 
   protected override requestClose() {
-    if (this.isSaving()) return
-    if (this.loaded() && !this.isReadonly() && this.isWriteable()) {
-      this.warnOnUnsavedChanges.set(true)
-    } else {
-      this.onClose().catch(console.error)
-    }
+    this.onClose().catch(console.error)
   }
 
-  protected saveAndExit() {
-    this.closeAfterSave = true
-    this.save(true)
-  }
-
-  protected override save(exit = false) {
-    if (!this.loaded() || !this.lockReady() || this.isReadonly() || !this.isWriteable() || this.isSaving()) return
-    this.closeAfterSave ||= exit
-    const format = this.photopeaFormats.getSaveFormat(this.file().getExtension())
-    if (!format) {
-      this.layout.sendNotification('error', 'Unable to save document', 'Unsupported image format')
-      return
-    }
+  protected override save() {
+    if (!this.loaded() || !this.canEditContent()) return
+    const format = PHOTOPEA_FORMAT_BY_EXTENSION.get(this.file().getExtension())
+    if (!format) return
     this.isSaving.set(true)
-    this.awaitingSave = true
-    this.saveTimeout = setTimeout(() => {
-      this.awaitingSave = false
-      this.finishSave(false, new Error('Photopea did not return the saved image'))
-    }, 120_000)
-    this.postToPhotopea(`app.activeDocument.saveToOE(${JSON.stringify(format)});`)
+    this.saveTimeout = setTimeout(() => this.failToSave(), 120_000)
+    this.postToPhotopea(`
+      try {
+        if (app.activeDocument.source === "sync-in:file") {
+          app.activeDocument.saveToOE(${JSON.stringify(format)});
+        } else {
+          app.echoToOE("sync-in:wrong-document");
+        }
+      } catch (error) {
+        app.echoToOE("sync-in:wrong-document");
+      }
+    `)
   }
 
   override ngOnDestroy() {
-    if (this.saveTimeout) clearTimeout(this.saveTimeout)
+    if (this.loadTimeout !== null) clearTimeout(this.loadTimeout)
+    if (this.saveTimeout !== null) clearTimeout(this.saveTimeout)
     super.ngOnDestroy()
   }
 
-  private loadPhotopeaFileWhenReady() {
-    const frame = this.editorFrame()?.nativeElement
-    if (!this.initializationReceived || !frame?.contentWindow || !this.originalContent || this.awaitingFileLoad) return
-    this.awaitingFileLoad = true
-    frame.contentWindow.postMessage(this.originalContent, this.editorOrigin, [this.originalContent])
-    this.originalContent = null
+  private finishLoad() {
+    clearTimeout(this.loadTimeout)
+    this.loadTimeout = null
+    this.loaded.set(true)
   }
 
   private postToPhotopea(script: string) {
@@ -210,48 +197,46 @@ export class FilesViewerPhotopeaComponent extends FilesViewerEditableBase implem
   }
 
   private saveToSyncIn(content: ArrayBuffer) {
-    this.awaitingSave = false
-    if (content.byteLength > MAX_CLIENT_EDITOR_FILE_SIZE) {
-      this.finishSave(false, new Error('File size limit exceeded'))
+    clearTimeout(this.saveTimeout)
+    this.saveTimeout = null
+    if (this.isReadonly() || !this.isWriteable()) {
+      this.failToSave()
       return
     }
-    const mimeType = this.file().mime.replace('-', '/')
+    if (content.byteLength > MAX_CLIENT_EDITOR_FILE_SIZE) {
+      this.failToSave(new Error('File size limit exceeded'))
+      return
+    }
     this.photopeaUpload
-      .uploadFileBlob(this.file(), new Blob([content], { type: mimeType }))
+      .uploadFileContent(this.file(), content, true)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
-        next: () => this.finishSave(true, undefined, content.byteLength),
-        error: (e: HttpErrorResponse) => this.finishSave(false, e)
+        next: () => this.finishSave(content.byteLength),
+        error: (e: HttpErrorResponse) => this.failToSave(e)
       })
   }
 
-  private finishSave(success: boolean, error?: Error | HttpErrorResponse, size?: number) {
-    if (this.saveTimeout) {
-      clearTimeout(this.saveTimeout)
-      this.saveTimeout = null
-    }
+  private failToSave(error?: Error | HttpErrorResponse) {
+    if (this.saveTimeout !== null) clearTimeout(this.saveTimeout)
+    this.saveTimeout = null
     this.isSaving.set(false)
-    if (!success) {
-      this.closeAfterSave = false
-      this.layout.sendNotification('error', 'Unable to save document', error?.message || this.file().name)
-      return
-    }
-
-    if (size !== undefined) this.file().updateSize(size)
-    this.file().updateHTimeAgo()
-    this.fileChange.emit(this.file())
-    if (this.closeAfterSave) {
-      this.closeAfterSave = false
-      this.isModified.set(false)
-      this.onClose().catch(console.error)
-    } else {
-      this.layout.sendNotification('info', 'File saved', this.file().name)
-    }
+    this.layout.sendNotification('error', 'Unable to save document', error?.message || this.file().name)
   }
 
-  private failToLoad(error: Error | HttpErrorResponse) {
-    this.loading.set(false)
+  private finishSave(size: number) {
+    this.isSaving.set(false)
+    this.file().updateSize(size)
+    this.file().updateHTimeAgo()
+    this.fileChange.emit(this.file())
+  }
+
+  private failToLoad(error?: HttpErrorResponse) {
+    if (this.loadTimeout !== null) clearTimeout(this.loadTimeout)
+    this.loadTimeout = null
+    this.originalContent = null
+    this.iframeSrc.set(null)
     this.loadFailed.set(true)
-    this.layout.sendNotification('error', 'Unable to open document', this.file().name, error instanceof HttpErrorResponse ? error : undefined)
+    if (this.isSupported() && !this.isReadonly()) void this.toggleReadonly()
+    this.layout.sendNotification('error', 'Unable to open document', this.file().name, error)
   }
 }

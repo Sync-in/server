@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { optionalHttpBaseUrlSchema } from '../../../../configuration/config.schema.js'
+import { httpBaseUrlSchema, optionalHttpBaseUrlSchema } from '../../../../configuration/config.schema.js'
 
 function normalizePhotopeaUrl(url: string): string {
   const parsedUrl = new URL(url)
@@ -14,6 +14,6 @@ export const PhotopeaConfigSchema = z.discriminatedUnion('enabled', [
   }),
   z.looseObject({
     enabled: z.literal(true),
-    externalServer: optionalHttpBaseUrlSchema.transform((url) => normalizePhotopeaUrl(url ?? 'https://www.photopea.com'))
+    externalServer: z.string().trim().pipe(httpBaseUrlSchema).transform(normalizePhotopeaUrl)
   })
 ])

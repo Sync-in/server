@@ -55,7 +55,6 @@ export class FilesUploadService {
     const currentRoute = this.filesService.currentRoute
     const uploadUserId = this.store.user()?.id
     const uploadUserImpersonate = this.store.userImpersonate()
-    const apiRoute = `${API_FILES_OPERATION_UPLOAD}/${currentRoute}`
     const taskReqs: FileUploadTaskRequest[] = []
     const maxChunkSize = this.store.server().files.transfers.maxChunkSize
 
@@ -76,16 +75,13 @@ export class FilesUploadService {
             await this.runHttpRequest(this.filesService.make('directory', key, currentRoute, true), signal)
           }
           for (const batch of data.multipartBatches) {
-            await this.runHttpRequest(
-              this.uploadFiles(`${apiRoute}/${key}`, batch.form, overwrite ? 'put' : 'post'),
-              signal,
-              (event: HttpEvent<unknown>) => {
-                if (event.type === HttpEventType.UploadProgress) {
-                  const loaded = event.total ? Math.round((batch.size * event.loaded) / event.total) : Math.min(batch.size, event.loaded)
-                  this.updateChunkProgress(uploadTask, data.size, completedSize, loaded)
-                }
+            const uploadUrl = `${API_FILES_OPERATION_UPLOAD}/${encodeUrl(`${currentRoute}/${key}`)}`
+            await this.runHttpRequest(this.uploadFiles(uploadUrl, batch.form, overwrite ? 'put' : 'post'), signal, (event: HttpEvent<unknown>) => {
+              if (event.type === HttpEventType.UploadProgress) {
+                const loaded = event.total ? Math.round((batch.size * event.loaded) / event.total) : Math.min(batch.size, event.loaded)
+                this.updateChunkProgress(uploadTask, data.size, completedSize, loaded)
               }
-            )
+            })
             completedSize += batch.size
             this.updateChunkProgress(uploadTask, data.size, completedSize, 0)
           }
@@ -156,22 +152,13 @@ export class FilesUploadService {
     }
   }
 
-  uploadFileContent(file: FileModel, content: string, updateContent = false, overwrite = false) {
-    const url = `${API_FILES_OPERATION_UPLOAD}/${file.path}`
-    const fileName = (file.rootAlias || file.name).normalize()
-    const fileContent = new File([new Blob([content])], fileName, { type: file.mime.replace('-', '/') })
-    const formData = new FormData()
-    formData.append('file', fileContent)
-    return this.http.request<void>(updateContent ? 'patch' : overwrite ? 'put' : 'post', url, { body: formData })
-  }
-
-  uploadFileBlob(file: FileModel, content: Blob) {
-    const url = `${API_FILES_OPERATION_UPLOAD}/${file.path}`
+  uploadFileContent(file: FileModel, content: string | ArrayBuffer, updateContent = false, overwrite = false) {
+    const url = `${API_FILES_OPERATION_UPLOAD}/${file.encodedPath}`
     const fileName = (file.rootAlias || file.name).normalize()
     const fileContent = new File([content], fileName, { type: file.mime.replace('-', '/') })
     const formData = new FormData()
     formData.append('file', fileContent)
-    return this.http.patch<void>(url, formData)
+    return this.http.request<void>(updateContent ? 'patch' : overwrite ? 'put' : 'post', url, { body: formData })
   }
 
   uploadNewFileContent(directoryPath: string, fileName: string, content: string) {

@@ -9,7 +9,7 @@ import { map } from 'rxjs'
 import { LayoutService } from '../../../../layout/layout.service'
 import { StoreService } from '../../../../store/store.service'
 import { SHORT_MIME } from '../../files.constants'
-import type { FileChangeHandler } from '../../interfaces/file-viewer.interface'
+import type { FileChangeHandler, ImageViewer } from '../../interfaces/file-viewer.interface'
 import { FileModel } from '../../models/file.model'
 import { FilesViewerCollaboraOnlineComponent } from '../viewers/files-viewer-collabora-online.component'
 import { FilesViewerDrawioComponent } from '../viewers/files-viewer-drawio.component'
@@ -46,7 +46,7 @@ export class FilesViewerDialogComponent implements OnInit {
   @Input({ required: true }) isWriteable: boolean
   @Input({ required: true }) hookedShortMime: string
   @Input({ required: true }) editorProvider: FileEditorProviders
-  @Input() openInPhotopea = false
+  @Input() imageViewer: ImageViewer = 'preview'
   @Input() fileChangeHandler?: FileChangeHandler
   readonly fileChange = output<FileModel>()
   protected readonly currentFileState = signal<FileModel | null>(null, { equal: () => false })
@@ -87,9 +87,8 @@ export class FilesViewerDialogComponent implements OnInit {
     this.hookedShortMimeState.set(this.hookedShortMime)
     this.editorProviderState.set(this.editorProvider)
     this.activeViewer.set(this.hookedShortMimeState())
-    if (this.openInPhotopea) this.activeViewer.set(SHORT_MIME.PHOTOPEA)
     this.isReadonly.set(
-      this.openInPhotopea
+      this.imageViewer !== 'preview'
         ? this.modeState() === FILE_MODE.VIEW
         : this.hookedShortMimeState() === SHORT_MIME.PDF || this.modeState() === FILE_MODE.VIEW || !this.currentFile.isEditable
     )
@@ -98,12 +97,12 @@ export class FilesViewerDialogComponent implements OnInit {
 
   onClose() {
     const isEditableViewer =
-      this.activeViewer() === SHORT_MIME.PHOTOPEA ||
+      this.imageViewer !== 'preview' ||
       this.hookedShortMimeState() === SHORT_MIME.TEXT ||
       this.hookedShortMimeState() === SHORT_MIME.MARKDOWN ||
       this.hookedShortMimeState() === SHORT_MIME.DIAGRAM
     if (isEditableViewer && this.editableViewerReady() && !this.isReadonly()) {
-      // Prevent closing the modal without saving when using text-based editors
+      // Let the editor confirm whether it can close.
       this.modalClosing.set(true)
       // Force the next state change
       setTimeout(() => this.modalClosing.set(false), 1000)
@@ -119,7 +118,7 @@ export class FilesViewerDialogComponent implements OnInit {
   @HostListener('window:beforeunload', ['$event'])
   onBeforeUnload(event: BeforeUnloadEvent) {
     const activeViewer = this.activeViewer()
-    if (activeViewer === SHORT_MIME.IMAGE || activeViewer === SHORT_MIME.PDF || (activeViewer === SHORT_MIME.PHOTOPEA && this.isReadonly())) return
+    if ((activeViewer === SHORT_MIME.IMAGE && (this.imageViewer === 'preview' || this.isReadonly())) || activeViewer === SHORT_MIME.PDF) return
 
     event.preventDefault()
     event.returnValue = ''

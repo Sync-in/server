@@ -2,8 +2,6 @@ import { loadVersion } from './app.functions.js'
 
 export const VERSION = loadVersion()
 export const USER_AGENT = `sync-in-server/${VERSION}`
-export const CORS_ORIGINS = (photopeaEnabled: boolean, photopeaServer: string | null): string[] =>
-  photopeaEnabled && photopeaServer ? [new URL(photopeaServer).origin] : []
 
 export const CONTENT_SECURITY_POLICY = (
   xOfficeServer: string | null,

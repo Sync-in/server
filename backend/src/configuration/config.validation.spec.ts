@@ -51,7 +51,7 @@ function parseAuth(overrides: Record<string, unknown> = {}) {
 }
 
 describe('configuration contracts', () => {
-  it('defaults the Photopea external server when Photopea is enabled', () => {
+  it('requires an explicit Photopea server when Photopea is enabled', () => {
     expect(PhotopeaConfigSchema.parse({ enabled: true, externalServer: 'https://photopea.example.test' })).toEqual({
       enabled: true,
       externalServer: 'https://photopea.example.test/'
@@ -60,12 +60,9 @@ describe('configuration contracts', () => {
       enabled: true,
       externalServer: 'https://photopea.example.test/photopea/'
     })
-    expect(PhotopeaConfigSchema.parse({ enabled: true })).toEqual({
-      enabled: true,
-      externalServer: 'https://www.photopea.com/'
-    })
-    expect(PhotopeaConfigSchema.parse({ enabled: true, externalServer: null }).externalServer).toBe('https://www.photopea.com/')
-    expect(PhotopeaConfigSchema.parse({ enabled: true, externalServer: '' }).externalServer).toBe('https://www.photopea.com/')
+    expect(PhotopeaConfigSchema.safeParse({ enabled: true }).success).toBe(false)
+    expect(PhotopeaConfigSchema.safeParse({ enabled: true, externalServer: null }).success).toBe(false)
+    expect(PhotopeaConfigSchema.safeParse({ enabled: true, externalServer: '' }).success).toBe(false)
   })
 
   it('fills every nested default in a minimal configuration', () => {

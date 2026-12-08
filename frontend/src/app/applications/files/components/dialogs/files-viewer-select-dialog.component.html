@@ -11,65 +11,98 @@
   </button>
 </div>
 <div class="modal-body modal-viewer-select">
-  <p class="text-muted mb-3" l10nTranslate>
-    Choose which editor you want to use to open this document.
-  </p>
-  <div class="row g-3">
-    <!-- Collabora -->
-    <div class="col-12 col-md-6">
-      <button
-        type="button"
-        class="editor-choice is-collabora w-100 btn p-0 border-0 text-start"
-        (click)="selectEditor(collaboraEditor)">
-        <div class="card h-100 shadow-sm editor-card editor-collabora">
-          <div class="card-body d-flex align-items-center gap-3 p-3">
-            <div class="editor-badge collabora">
-              <svg [lucideIcon]="icons.LucideFileText"></svg>
-            </div>
-            <div class="flex-grow-1">
-              <h3 class="text-bold mb-1">Collabora</h3>
-              <div class="text-muted fs-2xs" l10nTranslate>
-                Open-source office suite built on LibreOffice.
+  @if (imageViewers.length) {
+    @if (file.isImage) {
+      <p class="text-muted mb-3" l10nTranslate>
+        How would you like to open this image?
+      </p>
+    }
+    <div class="row g-3">
+      @for (viewer of imageViewers; track viewer) {
+        <div class="col-12 col-md-6 d-flex">
+          <button
+            type="button"
+            class="editor-choice w-100 btn align-items-stretch p-0 border-0 text-start"
+            [class]="viewer === 'photopea' ? 'is-purple' : 'is-primary'"
+            (click)="selectImageViewer(viewer)">
+            <span class="card w-100 shadow-sm editor-card">
+              <span class="card-body d-flex align-items-center gap-3 p-3">
+                <span class="editor-badge" [class]="viewer === 'photopea' ? 'collabora' : 'bg-primary-subtle text-primary'">
+                  <svg [lucideIcon]="imageViewerChoices[viewer].icon" aria-hidden="true"></svg>
+                </span>
+                <span class="d-flex flex-column flex-grow-1 text-break">
+                  <span class="h3 text-bold mb-1">{{ imageViewerChoices[viewer].label | translate:locale.language }}</span>
+                  <span class="text-muted fs-2xs">
+                    {{ (viewer === 'preview' && !file.isImage ? 'View in PDF.js' : imageViewerChoices[viewer].description) | translate:locale.language }}
+                  </span>
+                </span>
+              </span>
+            </span>
+          </button>
+        </div>
+      }
+    </div>
+  } @else {
+    <p class="text-muted mb-3" l10nTranslate>
+      Choose which editor you want to use to open this document.
+    </p>
+    <div class="row g-3">
+      <!-- Collabora -->
+      <div class="col-12 col-md-6">
+        <button
+          type="button"
+          class="editor-choice is-purple w-100 btn p-0 border-0 text-start"
+          (click)="selectOfficeViewer(collaboraEditor)">
+          <div class="card h-100 shadow-sm editor-card editor-collabora">
+            <div class="card-body d-flex align-items-center gap-3 p-3">
+              <div class="editor-badge collabora">
+                <svg [lucideIcon]="icons.LucideFileText"></svg>
+              </div>
+              <div class="flex-grow-1">
+                <h3 class="text-bold mb-1">Collabora</h3>
+                <div class="text-muted fs-2xs" l10nTranslate>
+                  Open-source office suite built on LibreOffice.
+                </div>
               </div>
             </div>
           </div>
-        </div>
-      </button>
-    </div>
-    <!-- OnlyOffice-compatible -->
-    <div class="col-12 col-md-6">
-      <button
-        type="button"
-        class="editor-choice is-onlyoffice w-100 btn p-0 border-0 text-start"
-        (click)="selectEditor(officeEditorProvider())">
-        <div class="card h-100 shadow-sm editor-card">
-          <div class="card-body d-flex align-items-center gap-3 p-3">
-            <div class="editor-badge bg-primary-subtle text-primary">
-              <svg [lucideIcon]="icons.LucideFileTypeCorner"></svg>
-            </div>
-            <div class="flex-grow-1">
-              <h3 class="text-bold mb-1">{{ officeEditorName() }}</h3>
-              <div class="text-muted fs-2xs" l10nTranslate>
-                Open-source office suite for Microsoft Office.
+        </button>
+      </div>
+      <!-- OnlyOffice-compatible -->
+      <div class="col-12 col-md-6">
+        <button
+          type="button"
+          class="editor-choice is-primary w-100 btn p-0 border-0 text-start"
+          (click)="selectOfficeViewer(officeEditorProvider())">
+          <div class="card h-100 shadow-sm editor-card">
+            <div class="card-body d-flex align-items-center gap-3 p-3">
+              <div class="editor-badge bg-primary-subtle text-primary">
+                <svg [lucideIcon]="icons.LucideFileTypeCorner"></svg>
+              </div>
+              <div class="flex-grow-1">
+                <h3 class="text-bold mb-1">{{ officeEditorName() }}</h3>
+                <div class="text-muted fs-2xs" l10nTranslate>
+                  Open-source office suite for Microsoft Office.
+                </div>
               </div>
             </div>
           </div>
-        </div>
-      </button>
+        </button>
+      </div>
     </div>
-  </div>
-  @if (canRememberChoice()) {
-    <div class="form-check ms-auto mt-3">
-      <input
-        class="form-check-input"
-        type="checkbox"
-        id="rememberEditor"
-        [ngModel]="rememberChoice()"
-        (ngModelChange)="rememberChoice.set($event)"
-      />
-      <label class="form-check-label fs-sm" for="rememberEditor" l10nTranslate>
-        Remember my choice for next time
-      </label>
-    </div>
+    @if (canRememberChoice()) {
+      <div class="form-check ms-auto mt-3">
+        <input
+          class="form-check-input"
+          type="checkbox"
+          id="rememberEditor"
+          [ngModel]="rememberChoice()"
+          (ngModelChange)="rememberChoice.set($event)"
+        />
+        <label class="form-check-label fs-sm" for="rememberEditor" l10nTranslate>
+          Remember my choice for next time
+        </label>
+      </div>
+    }
   }
 </div>

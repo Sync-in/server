@@ -8,6 +8,10 @@ import { COLLABORA_ONLINE_EXTENSIONS } from '@sync-in-server/backend/src/applica
 import { DRAWIO_SUPPORTED_EXTENSIONS } from '@sync-in-server/backend/src/applications/files/editors/drawio/drawio.constants'
 import type { FileEditorProviders } from '@sync-in-server/backend/src/applications/files/editors/file-editor-providers.interface'
 import { ONLY_OFFICE_EXTENSIONS } from '@sync-in-server/backend/src/applications/files/editors/only-office/only-office.constants'
+import {
+  PHOTOPEA_FORMAT_BY_EXTENSION,
+  PHOTOPEA_OPENABLE_EXTENSIONS
+} from '@sync-in-server/backend/src/applications/files/editors/photopea/photopea.constants'
 import type { File } from '@sync-in-server/backend/src/applications/files/core/schemas/file.interface'
 import { SPACE_OPERATION } from '@sync-in-server/backend/src/applications/spaces/constants/spaces'
 import { currentTimeStamp, encodeUrl, popFromObject } from '@sync-in-server/backend/src/common/shared'
@@ -210,6 +214,13 @@ export class FileModel implements File {
       this.shortMime = SHORT_MIME.DOCUMENT
       this.isEditable = true
       this.isViewable = true
+      return mime || mimeFile
+    }
+
+    if (temporaryMime !== SHORT_MIME.IMAGE && editorConfig.photopea != null && PHOTOPEA_OPENABLE_EXTENSIONS.has(extension)) {
+      this.isViewable = true
+      this.isEditable = PHOTOPEA_FORMAT_BY_EXTENSION.has(extension)
+      this.isCompressible = !COMPRESSIBLE_MIMES.has(mime)
       return mime || mimeFile
     }
 

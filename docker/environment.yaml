@@ -25,7 +25,8 @@ applications:
         enabled: false
       photopea:
         enabled: false
-        # Optional. Defaults to https://www.photopea.com when enabled.
+        # Required when Photopea is enabled. Must be accessible from the browser.
+        # example: https://www.photopea.com
         externalServer:
       onlyoffice:
         enabled: false
