@@ -2,6 +2,7 @@ import type { DocumentTypes } from '../applications/files/core/constants/samples
 import type { FileEditorProviders } from '../applications/files/editors/file-editor-providers.interface.js'
 
 export interface ServerFilesTransfersConfig {
+  maxUploadSize: number | null
   maxChunkSize: number | null
 }
 

@@ -16,6 +16,7 @@ export const serverConfig: ServerConfig = {
   mailServerEnabled: !!configuration.mail?.host,
   files: {
     transfers: {
+      maxUploadSize: configuration.applications.files.transfers.maxUploadSize,
       maxChunkSize: configuration.applications.files.transfers.maxChunkSize
     },
     editors: {

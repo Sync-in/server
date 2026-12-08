@@ -4,8 +4,8 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop'
 import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser'
 import { PHOTOPEA_FORMAT_BY_EXTENSION } from '@sync-in-server/backend/src/applications/files/editors/photopea/photopea.constants'
 import { L10nTranslateDirective } from 'angular-l10n'
+import { convertBytesToText, genRandomUUID } from '../../../../common/utils/functions'
 import { StoreService } from '../../../../store/store.service'
-import { MAX_CLIENT_EDITOR_FILE_SIZE } from '../../files.constants'
 import { FilesViewerEditableBase } from './files-viewer-editable-base'
 
 @Component({
@@ -26,8 +26,8 @@ import { FilesViewerEditableBase } from './files-viewer-editable-base'
   ],
   template: `
     <div class="photopea-viewer" [style.height.px]="currentHeight()">
-      @if (loadFailed()) {
-        <div class="photopea-viewer__state d-flex align-items-center justify-content-center p-4" l10nTranslate>Unable to open document</div>
+      @if (loadError(); as error) {
+        <div class="photopea-viewer__state d-flex align-items-center justify-content-center p-4" role="alert">{{ error }}</div>
       } @else if (!loaded()) {
         <div class="photopea-viewer__state d-flex align-items-center justify-content-center" role="status">
           <span class="spinner-border text-primary" aria-hidden="true"></span>
@@ -51,15 +51,18 @@ import { FilesViewerEditableBase } from './files-viewer-editable-base'
   `
 })
 export class FilesViewerPhotopeaComponent extends FilesViewerEditableBase implements OnInit {
-  protected readonly loadFailed = signal(false)
+  protected readonly loadError = signal<string | null>(null)
   protected readonly loaded = signal(false)
   protected readonly iframeSrc = signal<SafeResourceUrl | null>(null)
   private readonly editorFrame = viewChild<ElementRef<HTMLIFrameElement>>('editorFrame')
   private readonly sanitizer = inject(DomSanitizer)
   private readonly store = inject(StoreService)
+  private readonly documentCountPrefix = 'sync-in:document-count:'
+  private readonly documentSource = `sync-in:${genRandomUUID()}`
   private editorOrigin = ''
   private originalContent: ArrayBuffer | null = null
-  private awaitingFileLoad = false
+  private loadStage: 'initializing' | 'readingDocuments' | 'importing' | 'confirmingImport' = 'initializing'
+  private existingDocumentCount: number | null = null
   private loadTimeout: ReturnType<typeof setTimeout> | null = null
   private saveTimeout: ReturnType<typeof setTimeout> | null = null
 
@@ -69,7 +72,7 @@ export class FilesViewerPhotopeaComponent extends FilesViewerEditableBase implem
 
   async ngOnInit() {
     const externalServer = this.store.server().files.editors.photopea
-    if (externalServer == null || this.file().size > MAX_CLIENT_EDITOR_FILE_SIZE) {
+    if (externalServer == null) {
       this.failToLoad()
       return
     }
@@ -92,10 +95,6 @@ export class FilesViewerPhotopeaComponent extends FilesViewerEditableBase implem
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (content) => {
-          if (content.byteLength > MAX_CLIENT_EDITOR_FILE_SIZE) {
-            this.failToLoad()
-            return
-          }
           this.originalContent = content
           this.loadTimeout = setTimeout(() => this.failToLoad(), 120_000)
           this.iframeSrc.set(this.sanitizer.bypassSecurityTrustResourceUrl(editorUrl.toString()))
@@ -113,30 +112,24 @@ export class FilesViewerPhotopeaComponent extends FilesViewerEditableBase implem
       if (this.saveTimeout !== null) this.saveToSyncIn(event.data)
       return
     }
+    if (typeof event.data === 'string' && event.data.startsWith(this.documentCountPrefix)) {
+      if (this.loadTimeout !== null && this.loadStage === 'readingDocuments' && this.existingDocumentCount === null) {
+        const count = event.data.slice(this.documentCountPrefix.length)
+        const documentCount = Number(count)
+        if (/^\d+$/.test(count) && Number.isSafeInteger(documentCount)) this.existingDocumentCount = documentCount
+        else this.failToLoad()
+      }
+      return
+    }
     switch (event.data) {
       case 'done':
-        if (this.originalContent) {
-          this.awaitingFileLoad = true
-          frame.contentWindow.postMessage(this.originalContent, this.editorOrigin, [this.originalContent])
-          this.originalContent = null
-        } else if (this.awaitingFileLoad) {
-          this.awaitingFileLoad = false
-          this.postToPhotopea(`
-            try {
-              app.activeDocument.name = ${JSON.stringify(this.file().name)};
-              app.activeDocument.source = "sync-in:file";
-              app.echoToOE("sync-in:loaded");
-            } catch (error) {
-              app.echoToOE("sync-in:load-failed");
-            }
-          `)
-        }
+        this.onEditorDone(frame.contentWindow)
         break
       case 'sync-in:loaded':
-        if (this.loadTimeout !== null) this.finishLoad()
+        if (this.loadTimeout !== null && this.loadStage === 'confirmingImport') this.finishLoad()
         break
       case 'sync-in:load-failed':
-        if (this.loadTimeout !== null) this.failToLoad()
+        if (this.loadTimeout !== null && this.loadStage === 'confirmingImport') this.failToLoad()
         break
       case 'sync-in:save':
         this.save()
@@ -167,7 +160,7 @@ export class FilesViewerPhotopeaComponent extends FilesViewerEditableBase implem
     this.saveTimeout = setTimeout(() => this.failToSave(), 120_000)
     this.postToPhotopea(`
       try {
-        if (app.activeDocument.source === "sync-in:file") {
+        if (app.activeDocument.source === ${JSON.stringify(this.documentSource)}) {
           app.activeDocument.saveToOE(${JSON.stringify(format)});
         } else {
           app.echoToOE("sync-in:wrong-document");
@@ -182,6 +175,42 @@ export class FilesViewerPhotopeaComponent extends FilesViewerEditableBase implem
     if (this.loadTimeout !== null) clearTimeout(this.loadTimeout)
     if (this.saveTimeout !== null) clearTimeout(this.saveTimeout)
     super.ngOnDestroy()
+  }
+
+  private onEditorDone(frame: Window) {
+    if (this.loadTimeout === null) return
+    if (this.loadStage === 'initializing') {
+      this.loadStage = 'readingDocuments'
+      this.postToPhotopea(`app.echoToOE("${this.documentCountPrefix}" + app.documents.length);`)
+      return
+    }
+    if (this.existingDocumentCount === null) return
+
+    if (this.loadStage === 'readingDocuments' && this.originalContent !== null) {
+      // Wait for the document count script's acknowledgement before sending the file.
+      this.loadStage = 'importing'
+      frame.postMessage(this.originalContent, this.editorOrigin, [this.originalContent])
+      this.originalContent = null
+    } else if (this.loadStage === 'importing') {
+      this.loadStage = 'confirmingImport'
+      // Photopea assigns the source "file" to documents imported from an ArrayBuffer.
+      this.postToPhotopea(`
+        try {
+          var imported = false;
+          if (app.documents.length === ${this.existingDocumentCount + 1}) {
+            var document = app.documents[${this.existingDocumentCount}];
+            if (document.source === "file") {
+              document.name = ${JSON.stringify(this.file().name)};
+              document.source = ${JSON.stringify(this.documentSource)};
+              imported = true;
+            }
+          }
+          app.echoToOE(imported ? "sync-in:loaded" : "sync-in:load-failed");
+        } catch (error) {
+          app.echoToOE("sync-in:load-failed");
+        }
+      `)
+    }
   }
 
   private finishLoad() {
@@ -201,8 +230,9 @@ export class FilesViewerPhotopeaComponent extends FilesViewerEditableBase implem
       this.failToSave()
       return
     }
-    if (content.byteLength > MAX_CLIENT_EDITOR_FILE_SIZE) {
-      this.failToSave(new Error('File size limit exceeded'))
+    const sizeError = this.getSizeLimitError(content.byteLength)
+    if (sizeError) {
+      this.failToSave(new Error(sizeError))
       return
     }
     this.filesUpload
@@ -228,12 +258,19 @@ export class FilesViewerPhotopeaComponent extends FilesViewerEditableBase implem
     this.fileChange.emit(this.file())
   }
 
+  private getSizeLimitError(size: number): string | null {
+    const maxUploadSize = this.store.server().files.transfers.maxUploadSize
+    if (maxUploadSize == null || size <= maxUploadSize) return null
+    const reason = this.layout.translateString('File size limit exceeded')
+    return `${reason} (${convertBytesToText(size, 2)} / ${convertBytesToText(maxUploadSize, 2, true)})`
+  }
+
   private failToLoad(error?: HttpErrorResponse) {
     if (this.loadTimeout !== null) clearTimeout(this.loadTimeout)
     this.loadTimeout = null
     this.originalContent = null
     this.iframeSrc.set(null)
-    this.loadFailed.set(true)
+    this.loadError.set(this.layout.translateString('Unable to open document'))
     if (this.isSupported() && !this.isReadonly()) void this.toggleReadonly()
     this.layout.sendNotification('error', 'Unable to open document', this.file().name, error)
   }

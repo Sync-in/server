@@ -101,7 +101,7 @@ export class FilesViewerDialogComponent implements OnInit {
       this.hookedShortMimeState() === SHORT_MIME.TEXT ||
       this.hookedShortMimeState() === SHORT_MIME.MARKDOWN ||
       this.hookedShortMimeState() === SHORT_MIME.DIAGRAM
-    if (isEditableViewer && this.editableViewerReady() && !this.isReadonly()) {
+    if (isEditableViewer && this.editableViewerReady()) {
       // Let the editor confirm whether it can close.
       this.modalClosing.set(true)
       // Force the next state change

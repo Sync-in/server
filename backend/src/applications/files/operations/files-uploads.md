@@ -83,7 +83,7 @@ Both options accept a byte count or a text size. Text units (`KB`, `MB`, `GB`, .
 optional.
 
 `maxChunkSize` is exposed to authenticated web and sync clients through `ServerConfig.files.transfers`. It is a client-side transfer hint chosen
-below proxy request limits, not a backend upload limit. `maxUploadSize` remains backend-only.
+below proxy request limits, not a backend upload limit. The server enforces `maxUploadSize` per file and exposes it in the same transfer configuration.
 
 - An omitted or `undefined` `maxChunkSize` enables chunking with the 95 MB default.
 - `null`, an empty YAML value, or `0` disables chunking in the bundled clients.
