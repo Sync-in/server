@@ -1,9 +1,10 @@
-import { ForbiddenException, HttpException, Injectable, Logger, NotFoundException } from '@nestjs/common'
+import { ConflictException, ForbiddenException, HttpException, HttpStatus, Injectable, Logger, NotFoundException } from '@nestjs/common'
 import { randomUUID } from 'node:crypto'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { toErrorMessage } from '../../../../common/errors.js'
 import { configuration } from '../../../../configuration/config.environment.js'
+import { Cache } from '../../../../infrastructure/cache/cache.service.js'
 import { SpaceModel } from '../../../spaces/models/space.model.js'
 import type { SpaceEnv } from '../../../spaces/models/space-env.model.js'
 import { temporaryRootFromSpace } from '../../../spaces/utils/paths.js'
@@ -17,6 +18,7 @@ import { genQuotaCacheKey, quotaCacheKeyFromSpace } from '../../quota/utils/quot
 import {
   FILE_VERSION_ABANDONED_GRACE_MS,
   FILE_VERSION_DETACHED_NAME,
+  FILE_VERSION_LABEL_MAX_LENGTH,
   FILE_VERSION_MOVE_DIRECTORY,
   FILE_VERSION_PENDING_PREFIX,
   FILE_VERSION_REVISION_NAME,
@@ -43,7 +45,7 @@ import type {
   FileVersionTarget,
   FileVersionWrite
 } from '../interfaces/file-version.interface.js'
-import { expiredRevisionIds } from '../utils/versions-retention.js'
+import { expiredRevisionIds, mayExpireRevisions } from '../utils/versions-retention.js'
 import {
   checkDirectory,
   createMoveIntent,
@@ -60,6 +62,8 @@ import {
 export class FilesVersionStore {
   private readonly logger = new Logger(FilesVersionStore.name)
   readonly enabled = configuration.applications.files.versions.enabled
+
+  constructor(private readonly cache: Cache) {}
 
   resolveTarget(location: FileVersionLocation, allowRepositoryRoot = false): FileVersionTarget | undefined {
     // Rebuild derived paths from the repository resolved when the write was authorized.
@@ -114,7 +118,7 @@ export class FilesVersionStore {
   }
 
   async listRevisions(user: UserModel, space: SpaceEnv, limit: number, before?: string): Promise<FileVersionListItem[]> {
-    // Apply the cursor to names before reading only the manifests needed for the page.
+    // Apply the cursor before checking the manifests and content metadata needed for the page.
     const history = await this.activeRevisionHistory(user, space)
     if (!history) return []
     let names: string[]
@@ -128,15 +132,17 @@ export class FilesVersionStore {
     const items: FileVersionListItem[] = []
     for (const name of names) {
       if (items.length >= limit) break
-      const revision = await this.readRevision(path.join(history.revisions, name), name, history.lineageId)
-      if (!revision) continue
+      const directory = path.join(history.revisions, name)
+      const revision = await this.readRevision(directory, name, history.lineageId)
+      if (!revision || !(await this.readRevisionContent(directory, revision))) continue
       const { revisionId, capturedAt, writtenAt, author } = revision
       items.push({
         revisionId,
         capturedAt,
         writtenAt: typeof writtenAt === 'string' && Number.isFinite(Date.parse(writtenAt)) ? writtenAt : null,
         author: author ? { fullName: author.fullName, email: author.email, login: author.login } : null,
-        size: revision.fingerprint.size
+        size: revision.fingerprint.size,
+        ...(revision.name && { name: revision.name })
       })
     }
     return items
@@ -147,13 +153,41 @@ export class FilesVersionStore {
     if (!FILE_VERSION_REVISION_NAME.test(revisionId)) throw new NotFoundException('Revision not found')
     const history = await this.activeRevisionHistory(user, space)
     if (!history) throw new NotFoundException('Revision not found')
-    const directory = path.join(history.revisions, revisionId)
+    return (await this.requireRevision(history.revisions, revisionId, history.lineageId)).content
+  }
+
+  async setRevisionName(user: UserModel, space: SpaceEnv, revisionId: string, name: string | null): Promise<FileVersionLocation> {
+    if (!FILE_VERSION_REVISION_NAME.test(revisionId)) throw new NotFoundException('Revision not found')
+    const history = await this.activeRevisionHistory(user, space)
+    if (!history) throw new NotFoundException('Revision not found')
+    try {
+      const location = await this.withHistoryLock(history.lineageId, async () => {
+        const { directory, revision } = await this.requireRevision(history.revisions, revisionId, history.lineageId)
+        if (revision.name !== (name ?? undefined)) {
+          if (name === null) delete revision.name
+          else revision.name = name
+          await this.writeManifest(directory, 'revision', revision)
+        }
+        return history.target.location
+      })
+      if (!location) throw new ConflictException('The revision history is busy')
+      return location
+    } catch (error) {
+      const { code } = error as NodeJS.ErrnoException
+      if (code === 'ENOENT' || code === 'ENOTDIR') throw new NotFoundException('Revision not found', { cause: error })
+      if (code === 'ENOSPC' || code === 'EDQUOT') throw new HttpException('Insufficient storage', HttpStatus.INSUFFICIENT_STORAGE, { cause: error })
+      throw error
+    }
+  }
+
+  private async requireRevision(revisions: string, revisionId: string, lineageId: string) {
+    const directory = path.join(revisions, revisionId)
     if (!(await fileStats(directory))?.isDirectory()) throw new NotFoundException('Revision not found')
-    const revision = await this.readRevision(directory, revisionId, history.lineageId)
+    const revision = await this.readRevision(directory, revisionId, lineageId)
     if (!revision) throw new NotFoundException('Revision not found')
     const content = await this.readRevisionContent(directory, revision)
     if (!content) throw new NotFoundException('Revision not found')
-    return content
+    return { directory, revision, content }
   }
 
   private async activeRevisionHistory(user: UserModel, space: SpaceEnv) {
@@ -183,7 +217,7 @@ export class FilesVersionStore {
       const revisions = await checkDirectory(target.storeAnchor, path.join(target.historyPath, 'revisions'))
       if (!revisions) return
       const node = await this.readHistoryNode(target.historyPath)
-      if (node) return { revisions, lineageId: node.lineageId }
+      if (node) return { target, revisions, lineageId: node.lineageId }
     } catch (error) {
       if (error instanceof SyntaxError || (error as NodeJS.ErrnoException).code === 'ENOENT') return
       throw error
@@ -555,6 +589,20 @@ export class FilesVersionStore {
     }
   }
 
+  private async withHistoryLock<T>(lineageId: string, operation: () => Promise<T>): Promise<T | undefined> {
+    // The lineage follows the history across renames and is shared by all bindings of an external repository.
+    const key = `files-version-history-lock-${lineageId}`
+    const version = randomUUID()
+    if (!(await this.cache.compareAndSwap({ key, expectedVersion: null, value: { version }, ttl: 300 }))) return
+    try {
+      return await operation()
+    } finally {
+      await this.cache.compareAndSwap({ key, expectedVersion: version }).catch((error: unknown) => {
+        this.logger.warn({ tag: this.withHistoryLock.name, msg: toErrorMessage(error) })
+      })
+    }
+  }
+
   async prune(target: FileVersionTarget, now = Date.now()): Promise<FileVersionPruneResult> {
     // A folder at a reused path can have a child named revisions in the mirrored tree.
     if (this.hasRevisionRetention() && (await checkDirectory(target.storeAnchor, target.historyPath))) {
@@ -694,13 +742,25 @@ export class FilesVersionStore {
   }
 
   private async pruneRevisions(target: FileVersionTarget, node: FileVersionNode, now: number, cleanInvalid = false): Promise<FileVersionPruneResult> {
-    // Report disk changes separately from deletions that still need to be retried.
-    const result = { removed: false, needsRetry: false }
+    const result = await this.withHistoryLock(node.lineageId, () => this.detachRevisionsForPrune(target, node, now, cleanInvalid))
+    if (!result) return { removed: false, needsRetry: true }
+
+    // Detached revisions are already outside the history. Their cleanup can run after releasing the lock.
+    let removed = result.removed
+    for (const directory of result.detachedRevisions) {
+      if (await this.cleanup(directory)) removed = true
+    }
+    return { removed, needsRetry: result.needsRetry }
+  }
+
+  private async detachRevisionsForPrune(target: FileVersionTarget, node: FileVersionNode, now: number, cleanInvalid: boolean) {
+    const detachedRevisions: string[] = []
+    const result = { removed: false, needsRetry: false, detachedRevisions }
     const { storeAnchor, storeRoot, historyPath } = target
     const revisions = path.join(historyPath, 'revisions')
     if (!(await checkDirectory(storeAnchor, revisions))) return result
     const directory = await fileStats(revisions)
-    if (!directory?.isDirectory()) return result
+    if (!directory?.isDirectory() || (await this.readHistoryNode(historyPath))?.lineageId !== node.lineageId) return result
     const names = await this.revisionNames(revisions)
     const retention = configuration.applications.files.versions.retention
     const needsRetention =
@@ -708,7 +768,7 @@ export class FilesVersionStore {
       (retention.mode === 'auto' ||
         retention.maxVersionAgeDays > 0 ||
         (retention.maxVersionsPerFile > 0 && names.length > retention.maxVersionsPerFile))
-    if (!needsRetention && !cleanInvalid) return result
+    if (!cleanInvalid && (!needsRetention || !mayExpireRevisions(names, retention, now))) return result
     const valid: FileVersionRevision[] = []
     const invalid: string[] = []
     for (const name of names) {
@@ -743,7 +803,7 @@ export class FilesVersionStore {
         // Move the entire revision first so a partial removal can be retried without its manifest.
         const toRemove = path.join(detached, `purge-${randomUUID()}`)
         await fs.rename(revisionPath, toRemove)
-        if (await this.cleanup(toRemove)) result.removed = true
+        detachedRevisions.push(toRemove)
       } catch (error) {
         this.logger.warn({ tag: this.pruneRevisions.name, msg: toErrorMessage(error) })
         result.needsRetry = true
@@ -850,11 +910,13 @@ export class FilesVersionStore {
 
   private async readRevision(directory: string, revisionId: string, lineageId: string): Promise<FileVersionRevision | undefined> {
     // Accept only manifests that match the revision name and its current history.
+    const manifest = path.join(directory, 'revision.json')
     let revision: FileVersionRevision | undefined
     try {
-      revision = await readJson<FileVersionRevision>(path.join(directory, 'revision.json'))
+      revision = await readJson<FileVersionRevision>(manifest)
     } catch (error) {
-      if (error instanceof SyntaxError) return
+      // Check the entry type on failure to distinguish invalid manifests from access and I/O errors.
+      if (error instanceof SyntaxError || (await fileStats(manifest))?.isFile() === false) return
       throw error
     }
     const size = revision?.fingerprint?.size
@@ -869,6 +931,12 @@ export class FilesVersionStore {
       Number.isSafeInteger(size) &&
       size >= 0
     ) {
+      if (
+        revision.name !== undefined &&
+        (typeof revision.name !== 'string' || !revision.name.trim() || revision.name.length > FILE_VERSION_LABEL_MAX_LENGTH)
+      ) {
+        delete revision.name
+      }
       return revision
     }
   }
@@ -895,6 +963,7 @@ export class FilesVersionStore {
       const source = await fs.open(target.sourcePath, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK)
       try {
         if (!(await source.stat()).isFile()) throw new Error('Version source is no longer a regular file')
+        // Revisions archive file contents only. New content files use the process umask.
         await writeFromStream(content, source.createReadStream({ autoClose: false }), { exclusive: true })
       } finally {
         await source.close()

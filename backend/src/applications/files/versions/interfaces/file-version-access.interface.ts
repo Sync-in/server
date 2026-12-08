@@ -1,6 +1,6 @@
 import type { FileVersionRevision } from './file-version.interface.js'
 
-export interface FileVersionListItem extends Pick<FileVersionRevision, 'revisionId' | 'capturedAt' | 'writtenAt' | 'author'> {
+export interface FileVersionListItem extends Pick<FileVersionRevision, 'revisionId' | 'capturedAt' | 'writtenAt' | 'author' | 'name'> {
   size: number
 }
 
@@ -12,4 +12,8 @@ export interface FileVersionsPage {
 export interface FileVersionContent extends Pick<FileVersionRevision, 'capturedAt'> {
   path: string
   size: number
+}
+
+export interface FileVersionNameUpdate {
+  name: string | null
 }

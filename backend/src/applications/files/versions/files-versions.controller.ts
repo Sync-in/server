@@ -1,7 +1,24 @@
-import { Controller, Get, Head, HttpCode, HttpStatus, Param, Post, Query, Req, Res, type StreamableFile, UseGuards } from '@nestjs/common'
+import {
+  Body,
+  Controller,
+  ForbiddenException,
+  Get,
+  Head,
+  HttpCode,
+  HttpStatus,
+  Param,
+  Patch,
+  Post,
+  Query,
+  Req,
+  Res,
+  type StreamableFile,
+  UseGuards
+} from '@nestjs/common'
 import type { FastifyReply } from 'fastify'
 import { SPACE_OPERATION } from '../../spaces/constants/spaces.js'
 import { OverrideSpacePermission } from '../../spaces/decorators/space-override-permission.decorator.js'
+import { SkipSpacePermissionsCheck } from '../../spaces/decorators/space-skip-permissions.decorator.js'
 import { GetSpace } from '../../spaces/decorators/space.decorator.js'
 import { SpaceGuard } from '../../spaces/guards/space.guard.js'
 import type { FastifySpaceRequest } from '../../spaces/interfaces/space-request.interface.js'
@@ -13,8 +30,8 @@ import { GetUser } from '../../users/decorators/user.decorator.js'
 import { UserRolesGuard } from '../../users/guards/roles.guard.js'
 import type { UserModel } from '../../users/models/user.model.js'
 import { API_FILES_VERSIONS, FILES_VERSIONS_ROUTE } from './constants/routes.js'
-import { fileVersionRevisionIdSchema, fileVersionsLimitSchema } from './dto/file-versions.dto.js'
-import type { FileVersionsPage } from './interfaces/file-version-access.interface.js'
+import { fileVersionNameUpdateSchema, fileVersionRevisionIdSchema, fileVersionsLimitSchema } from './dto/file-versions.dto.js'
+import type { FileVersionNameUpdate, FileVersionsPage } from './interfaces/file-version-access.interface.js'
 import { FilesVersionRestore } from './services/files-version-restore.service.js'
 import { FilesVersionStore } from './services/files-version-store.service.js'
 import { FilesVersions } from './services/files-versions.service.js'
@@ -58,6 +75,20 @@ export class FilesVersionsController {
     @Param('revisionId', { schema: fileVersionRevisionIdSchema }) revisionId: string
   ): Promise<StreamableFile> {
     return this.filesVersions.download(req, res, revisionId)
+  }
+
+  @Patch(`${FILES_VERSIONS_ROUTE.NAME}/:revisionId/*`)
+  @SkipSpacePermissionsCheck()
+  @HttpCode(HttpStatus.NO_CONTENT)
+  setRevisionName(
+    @GetUser() user: UserModel,
+    @GetSpace() space: SpaceEnv,
+    @Param('revisionId', { schema: fileVersionRevisionIdSchema }) revisionId: string,
+    @Body({ schema: fileVersionNameUpdateSchema }) update: FileVersionNameUpdate
+  ): Promise<void> {
+    // Metadata edits can release versions for pruning even when the quota is exceeded.
+    if (!canModifySpaceEnv(space)) throw new ForbiddenException('You are not allowed to do this action')
+    return this.filesVersions.setRevisionName(user, space, revisionId, update.name)
   }
 
   @Post(`${FILES_VERSIONS_ROUTE.RESTORE}/:revisionId/*`)

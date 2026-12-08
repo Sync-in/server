@@ -93,6 +93,7 @@ export class FilesVersionRestore {
     try {
       const stats = await source.stat()
       if (!stats.isFile() || stats.size !== revision.size) throw new NotFoundException('Revision not found')
+      // Restores intentionally use the process umask. The replacement can have a different mode from the live file.
       await writeFromStream(stagedPath, source.createReadStream({ autoClose: false }), { exclusive: true })
     } finally {
       await source.close()

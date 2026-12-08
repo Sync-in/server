@@ -27,7 +27,10 @@
                              [width]="28" [height]="28" container="body"
                              [fallbackIcon]="icons.LucideUserRound" fallbackLabel="Unknown author"></app-user-avatar>
             <div class="version-details flex-grow-1">
-              <div class="fw-semibold">{{ version.capturedAt | amDateFormat:'LLL' }}</div>
+              @if (version.name) {
+                <div class="fw-semibold text-truncate" [title]="version.name">{{ version.name }}</div>
+              }
+              <div [class.fw-semibold]="!version.name" [class.fs-xs]="!!version.name">{{ version.capturedAt | amDateFormat:'LLL' }}</div>
               <div class="fs-xs text-truncate">
                 {{ author?.fullName || ('Unknown author' | translate:locale.language) }} · {{ version.size | toBytes:1:true }}
               </div>
@@ -44,6 +47,10 @@
                 <li><a class="dropdown-item" [href]="filesService.versionDownloadUrl(selectedFile.encodedPath, version.revisionId)"
                        download l10nTranslate>Download</a></li>
                 @if (canRestore()) {
+                  <li><button type="button" class="dropdown-item" [disabled]="loading() || savingName()"
+                              (click)="editVersionName(version, versionNameDialog)">
+                    {{ (version.name ? 'Rename this version' : 'Name this version') | translate:locale.language }}
+                  </button></li>
                   <li><button type="button" class="dropdown-item" [disabled]="restoring()"
                               (click)="confirmRestore(version, confirmVersionRestore)" l10nTranslate>Restore this version</button></li>
                 }
@@ -118,5 +125,37 @@
       <button type="button" class="btn btn-secondary" [disabled]="restoring()" (click)="closeRestoreDialog()" l10nTranslate>Cancel</button>
       <button type="button" class="btn btn-primary" [disabled]="restoring() || target.path !== file()?.path" (click)="restore()" l10nTranslate>Restore</button>
     </div>
+  }
+</ng-template>
+
+<ng-template #versionNameDialog>
+  @if (nameTarget(); as target) {
+    @let unavailable = savingName() || !canRestore() || target.encodedPath !== file()?.encodedPath;
+    @let trimmedName = versionName().trim();
+    <div class="modal-header">
+      <h4 id="version-name-dialog-title" class="modal-title">
+        {{ (target.version.name ? 'Rename this version' : 'Name this version') | translate:locale.language }}
+      </h4>
+      <button type="button" class="btn-close btn-close-white" [attr.aria-label]="'Close' | translate:locale.language"
+              [disabled]="savingName()" (click)="closeNameDialog()"></button>
+    </div>
+    <form (submit)="$event.preventDefault(); saveVersionName(trimmedName)" [attr.aria-busy]="savingName()">
+      <div class="modal-body">
+        <label for="version-name" class="form-label" l10nTranslate>Name</label>
+        <input id="version-name" #nameInput type="text" class="form-control" appAutofocus
+               [value]="versionName()" [maxLength]="maxNameLength" [disabled]="unavailable"
+               (input)="versionName.set(nameInput.value)" aria-describedby="version-name-help" required>
+        <div id="version-name-help" class="text-muted fs-sm mt-1" l10nTranslate>Named versions are excluded from automatic expiry.</div>
+      </div>
+      <div class="modal-footer">
+        @if (target.version.name) {
+          <button type="button" class="btn btn-danger me-auto" [disabled]="unavailable"
+                  (click)="saveVersionName(null)" l10nTranslate>Remove version name</button>
+        }
+        <button type="button" class="btn btn-secondary" [disabled]="savingName()" (click)="closeNameDialog()" l10nTranslate>Cancel</button>
+        <button type="submit" class="btn btn-primary"
+                [disabled]="unavailable || !trimmedName || trimmedName === target.version.name" l10nTranslate>Save</button>
+      </div>
+    </form>
   }
 </ng-template>

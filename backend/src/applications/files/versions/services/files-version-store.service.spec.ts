@@ -54,7 +54,7 @@ describe(FilesVersionStore.name, () => {
     cache.set.mockReset().mockResolvedValue(true)
     cache.keys.mockReset()
     cache.get.mockReset()
-    cache.compareAndSwap.mockReset()
+    cache.compareAndSwap.mockReset().mockResolvedValue(true)
     sharesQueries.sharesQuotaExternalPaths.mockReset().mockResolvedValue([])
     spacesQueries.spacesQuotaPaths.mockReset().mockResolvedValue([])
     const module = await Test.createTestingModule({
@@ -312,7 +312,7 @@ describe(FilesVersionStore.name, () => {
     try {
       await scheduler.pruneMarkedHistories()
 
-      expect(cache.compareAndSwap).toHaveBeenCalledExactlyOnceWith({ key, expectedVersion: marker.version })
+      expect(cache.compareAndSwap).toHaveBeenCalledWith({ key, expectedVersion: marker.version })
       expect(cache.set).not.toHaveBeenCalled()
       expect(await fs.readdir(revisionsPath)).toEqual([revisionNames[2]])
       const pendingRemoval = await fs.readdir(detachedPath)
@@ -358,16 +358,20 @@ describe(FilesVersionStore.name, () => {
 
   it('purges invalid revisions after the grace period while keeping inaccessible and valid revisions', async () => {
     const revisionsPath = path.join(historyPath, 'revisions')
-    const [valid, malformed, missing, truncated, inaccessible] = await createRevisions(historyPath, originalNode, 5)
+    const [valid, malformed, missing, truncated, nonRegular, inaccessible] = await createRevisions(historyPath, originalNode, 6)
     await fs.writeFile(path.join(revisionsPath, malformed, 'revision.json'), '{')
     await fs.unlink(path.join(revisionsPath, missing, 'content'))
     await fs.truncate(path.join(revisionsPath, truncated, 'content'), 0)
+    await fs.unlink(path.join(revisionsPath, nonRegular, 'revision.json'))
+    await fs.mkdir(path.join(revisionsPath, nonRegular, 'revision.json'))
     configuration.applications.files.versions.retention = { mode: 'limits', maxVersionsPerFile: 0, maxVersionAgeDays: 0 }
+
+    expect((await store.listRevisions(user, space, 2)).map((revision) => revision.revisionId)).toEqual([inaccessible, valid])
 
     const repository = { type: 'external' as const, externalPath: root, relativePath: '' }
     const now = Date.now()
     await store.pruneRepository(repository, new Set(), now)
-    expect(await fs.readdir(revisionsPath)).toHaveLength(5)
+    expect(await fs.readdir(revisionsPath)).toHaveLength(6)
 
     const open = fs.open
     const inaccessibleManifest = path.join(revisionsPath, inaccessible, 'revision.json')
@@ -531,7 +535,7 @@ describe(FilesVersionStore.name, () => {
 
     sharesQueries.sharesQuotaExternalPaths.mockResolvedValue(bindings)
     await scheduler.pruneMarkedHistories()
-    expect(cache.compareAndSwap).toHaveBeenCalledExactlyOnceWith({ key, expectedVersion: marker.version })
+    expect(cache.compareAndSwap).toHaveBeenCalledWith({ key, expectedVersion: marker.version })
     await expect(fs.readdir(revisionsPath)).resolves.toEqual([revisionNames[1]])
   })
 
@@ -628,7 +632,7 @@ describe(FilesVersionStore.name, () => {
     }
 
     const repository = { ...source.location, relativePath: '' }
-    const restartedStore = new FilesVersionStore()
+    const restartedStore = new FilesVersionStore(cache as unknown as Cache)
     const now = Date.now() + 2 * FILE_VERSION_ABANDONED_GRACE_MS
     await restartedStore.pruneRepository(repository, new Set(), now)
     await restartedStore.pruneRepository(repository, new Set(), now)
@@ -1049,7 +1053,11 @@ describe(FilesVersionStore.name, () => {
         const destination = store.resolveTrashTarget(trashScope, trashPath)
         if (!move || !destination || !(await store.journalMove(move, destination))) throw new Error('Missing trash move journal')
         await fs.rename(activePath, trashPath)
-        await new FilesVersionStore().pruneRepository({ ...initialWrite.target.location, relativePath: '' }, new Set(), Date.now())
+        await new FilesVersionStore(cache as unknown as Cache).pruneRepository(
+          { ...initialWrite.target.location, relativePath: '' },
+          new Set(),
+          Date.now()
+        )
       } else {
         await versions.moveWithHistory(owner, active, trash, () => fs.rename(activePath, trashPath))
       }

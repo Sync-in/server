@@ -56,7 +56,7 @@ describe('File versioning (e2e)', () => {
     permissions: [USER_PERMISSION.SHARES, USER_PERMISSION.PERSONAL_SPACE].join(USER_PERMS_SEP)
   })
   const destinations = new Map<string, SpaceEnv>()
-  const cache = { set: vi.fn().mockResolvedValue(true), keys: vi.fn(), get: vi.fn(), compareAndSwap: vi.fn() }
+  const cache = { set: vi.fn().mockResolvedValue(true), keys: vi.fn(), get: vi.fn(), compareAndSwap: vi.fn().mockResolvedValue(true) }
   const locks = {
     create: vi.fn().mockResolvedValue([true, { key: 'file-lock' }]),
     removeLock: vi.fn().mockResolvedValue(true),
@@ -641,7 +641,7 @@ describe('File versioning (e2e)', () => {
           createMock()
         )
         await scheduler.pruneMarkedHistories()
-        expect(cache.compareAndSwap).toHaveBeenCalledExactlyOnceWith({ key, expectedVersion: marker.version })
+        expect(cache.compareAndSwap).toHaveBeenCalledWith({ key, expectedVersion: marker.version })
 
         const history = await app.inject({ method: 'GET', url: `${API_FILES_VERSIONS}/${readOnly}` })
         expect(history.statusCode, history.body).toBe(HttpStatus.OK)

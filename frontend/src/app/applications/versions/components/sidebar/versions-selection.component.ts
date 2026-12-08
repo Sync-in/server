@@ -2,11 +2,13 @@ import { HttpErrorResponse } from '@angular/common/http'
 import { Component, computed, DestroyRef, inject, signal, TemplateRef } from '@angular/core'
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop'
 import { LucideArrowDown, LucideDynamicIcon, LucideEllipsis, LucideRotateCw, LucideUserRound } from '@lucide/angular'
+import { FILE_VERSION_LABEL_MAX_LENGTH } from '@sync-in-server/backend/src/applications/files/versions/constants/versions'
 import type { FileVersionListItem } from '@sync-in-server/backend/src/applications/files/versions/interfaces/file-version-access.interface'
 import { L10N_LOCALE, L10nLocale, L10nTranslateDirective, L10nTranslatePipe } from 'angular-l10n'
 import { BsDropdownModule } from 'ngx-bootstrap/dropdown'
 import { BsModalRef } from 'ngx-bootstrap/modal'
 import { catchError, EMPTY, finalize, startWith, Subject, switchMap, take, tap } from 'rxjs'
+import { AutofocusDirective } from '../../../../common/directives/auto-focus.directive'
 import { AutoResizeDirective } from '../../../../common/directives/auto-resize.directive'
 import { TimeDateFormatPipe } from '../../../../common/pipes/time-date-format.pipe'
 import { ToBytesPipe } from '../../../../common/pipes/to-bytes.pipe'
@@ -16,12 +18,14 @@ import { FileModel } from '../../../files/models/file.model'
 import { FilesService } from '../../../files/services/files.service'
 import { UserAvatarComponent } from '../../../users/components/utils/user-avatar.component'
 import { userAvatarUrl } from '../../../users/user.functions'
+import type { VersionNameTarget } from '../../interfaces/version-name-target.interface'
 import type { VersionRestore } from '../../interfaces/version-restore.interface'
 import { canShowFileVersions } from '../../utils/file-versions.utils'
 
 @Component({
   selector: 'app-versions-selection',
   imports: [
+    AutofocusDirective,
     AutoResizeDirective,
     BsDropdownModule,
     L10nTranslateDirective,
@@ -43,6 +47,7 @@ export class VersionsSelectionComponent {
   private readonly pages = new Subject<string | undefined>()
   private failedBefore?: string
   private restoreDialog?: BsModalRef
+  private nameDialog?: BsModalRef
   protected readonly locale = inject<L10nLocale>(L10N_LOCALE)
   protected readonly icons = { LucideArrowDown, LucideEllipsis, LucideRotateCw, LucideUserRound }
   protected readonly file = computed(() => (canShowFileVersions(this.store) ? this.store.filesSelection()[0] : undefined), { equal: () => false })
@@ -54,6 +59,10 @@ export class VersionsSelectionComponent {
   protected readonly canRestore = signal(false)
   protected readonly restoring = signal(false)
   protected readonly restoreTarget = signal<VersionRestore | undefined>(undefined)
+  protected readonly nameTarget = signal<VersionNameTarget | undefined>(undefined)
+  protected readonly versionName = signal('')
+  protected readonly savingName = signal(false)
+  protected readonly maxNameLength = FILE_VERSION_LABEL_MAX_LENGTH
 
   constructor() {
     // Keep the current history when only the selected file's metadata changes.
@@ -74,7 +83,10 @@ export class VersionsSelectionComponent {
       )
       .subscribe()
 
-    this.destroyRef.onDestroy(() => this.closeRestoreDialog())
+    this.destroyRef.onDestroy(() => {
+      this.closeRestoreDialog()
+      this.closeNameDialog()
+    })
   }
 
   protected avatarUrl(login: string): string {
@@ -92,7 +104,8 @@ export class VersionsSelectionComponent {
       revisionPreview: {
         revisionId: version.revisionId,
         url: this.filesService.versionDownloadUrl(file.encodedPath, version.revisionId),
-        capturedAt: version.capturedAt
+        capturedAt: version.capturedAt,
+        name: version.name
       }
     })
     revisionFile.updateSize(version.size)
@@ -151,6 +164,48 @@ export class VersionsSelectionComponent {
           this.filesService.notifyFileContentChange(target.file)
         },
         error: (e: HttpErrorResponse) => this.layout.sendNotification('error', 'Versions', 'Unable to restore version', e)
+      })
+  }
+
+  protected editVersionName(version: FileVersionListItem, template: TemplateRef<unknown>) {
+    const encodedPath = this.file()?.encodedPath
+    if (!encodedPath || !this.canRestore() || this.loading() || this.savingName() || this.nameDialog) return
+    this.nameTarget.set({ encodedPath, version })
+    this.versionName.set(version.name ?? '')
+    this.nameDialog = this.layout.openDialog(template, 'sm', {}, { ariaLabelledBy: 'version-name-dialog-title' })
+    this.nameDialog.onHidden?.pipe(take(1)).subscribe(() => {
+      this.nameDialog = undefined
+      this.nameTarget.set(undefined)
+    })
+  }
+
+  protected closeNameDialog() {
+    if (this.nameDialog) this.layout.closeDialog(null, this.nameDialog.id)
+  }
+
+  protected saveVersionName(name: string | null) {
+    const target = this.nameTarget()
+    if (!target || target.encodedPath !== this.file()?.encodedPath || !this.canRestore() || this.savingName()) return
+
+    if (name !== null && (!name.length || name.length > this.maxNameLength || name === target.version.name)) return
+
+    this.savingName.set(true)
+    this.filesService
+      .setVersionName(target.encodedPath, target.version.revisionId, name)
+      .pipe(
+        takeUntilDestroyed(this.destroyRef),
+        finalize(() => this.savingName.set(false))
+      )
+      .subscribe({
+        next: () => {
+          this.closeNameDialog()
+          if (this.file()?.encodedPath === target.encodedPath) {
+            this.versions.update((versions) =>
+              versions.map((version) => (version.revisionId === target.version.revisionId ? { ...version, name: name ?? undefined } : version))
+            )
+          }
+        },
+        error: (e: HttpErrorResponse) => this.layout.sendNotification('error', 'Versions', 'Unable to update version name', e)
       })
   }
 

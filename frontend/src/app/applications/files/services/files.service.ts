@@ -48,6 +48,7 @@ import type { FileRecent } from '@sync-in-server/backend/src/applications/files/
 import {
   API_FILES_VERSIONS,
   API_FILES_VERSIONS_DOWNLOAD,
+  API_FILES_VERSIONS_NAME,
   API_FILES_VERSIONS_RESTORE
 } from '@sync-in-server/backend/src/applications/files/versions/constants/routes'
 import type { FileVersionsPage } from '@sync-in-server/backend/src/applications/files/versions/interfaces/file-version-access.interface'
@@ -189,6 +190,10 @@ export class FilesService {
 
   restoreVersion(encodedPath: string, revisionId: string) {
     return this.http.post<void>(`${API_FILES_VERSIONS_RESTORE}/${revisionId}/${encodedPath}`, null)
+  }
+
+  setVersionName(encodedPath: string, revisionId: string, name: string | null) {
+    return this.http.patch<void>(`${API_FILES_VERSIONS_NAME}/${revisionId}/${encodedPath}`, { name })
   }
 
   offerDownload(file: FileModel, reason = 'No preview available for this file') {

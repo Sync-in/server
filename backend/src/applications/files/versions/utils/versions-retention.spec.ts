@@ -1,4 +1,22 @@
-import { expiredRevisionIds } from './versions-retention.js'
+import { expiredRevisionIds, mayExpireRevisions } from './versions-retention.js'
+
+describe(mayExpireRevisions.name, () => {
+  it('only skips pruning when the IDs rule out all retention limits', () => {
+    const now = Date.parse('2026-12-09T12:05:00Z')
+    const revisionIds = ['20261209T120500000Z', '20261209T120459999Z', '20261209T120000000Z'].map(
+      (timestamp) => `${timestamp}-00000000-0000-4000-8000-000000000000`
+    )
+    const auto = { mode: 'auto', maxVersionsPerFile: 0, maxVersionAgeDays: 0 } as const
+    const limits = { ...auto, mode: 'limits' } as const
+
+    expect(mayExpireRevisions(revisionIds.slice(0, 2), auto, now)).toBe(false)
+    expect(mayExpireRevisions(revisionIds, auto, now)).toBe(true)
+    expect(mayExpireRevisions(revisionIds, limits, now)).toBe(false)
+    expect(mayExpireRevisions(revisionIds, { ...limits, maxVersionsPerFile: 2 }, now)).toBe(true)
+    expect(mayExpireRevisions(revisionIds, { ...limits, maxVersionAgeDays: 1 }, now + 24 * 60 * 60_000)).toBe(true)
+    expect(mayExpireRevisions([revisionIds[0], 'invalid'], auto, now)).toBe(true)
+  })
+})
 
 describe(expiredRevisionIds.name, () => {
   const now = Date.parse('2026-12-09T12:05:00Z')
@@ -41,5 +59,16 @@ describe(expiredRevisionIds.name, () => {
 
     expect(expiredRevisionIds(revisions, { mode: 'limits', maxVersionsPerFile: 0, maxVersionAgeDays: 7 }, now)).toEqual(dates.slice(1))
     expect(expiredRevisionIds(revisions, { mode: 'limits', maxVersionsPerFile: 0, maxVersionAgeDays: 0 }, now)).toEqual([])
+  })
+
+  it('excludes named revisions from retention without protecting an extra unnamed revision', () => {
+    const revisions = [
+      { revisionId: 'named', capturedAt: '2026-11-20T08:03:00Z', name: 'Approved' },
+      { revisionId: 'unnamed', capturedAt: '2026-11-20T08:00:00Z' },
+      { revisionId: 'older', capturedAt: '2026-11-19T08:00:00Z' }
+    ]
+
+    expect(expiredRevisionIds(revisions, { mode: 'auto', maxVersionsPerFile: 1, maxVersionAgeDays: 0 }, now)).toEqual(['older'])
+    expect(expiredRevisionIds(revisions, { mode: 'auto', maxVersionsPerFile: 1, maxVersionAgeDays: 7 }, now)).toEqual(['unnamed', 'older'])
   })
 })

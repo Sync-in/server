@@ -60,6 +60,11 @@ export class FilesVersions {
     }
   }
 
+  async setRevisionName(user: UserModel, space: SpaceEnv, revisionId: string, name: string | null): Promise<void> {
+    const location = await this.store.setRevisionName(user, space, revisionId, name)
+    if (name === null) await this.markHistories([location])
+  }
+
   async prepareWrite(
     user: UserModel,
     space: SpaceEnv,

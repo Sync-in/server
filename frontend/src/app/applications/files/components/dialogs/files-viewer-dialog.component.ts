@@ -59,8 +59,10 @@ export class FilesViewerDialogComponent implements OnInit {
   protected readonly SHORT_MIME = SHORT_MIME
   protected readonly icons = { LucideEye, LucidePencil }
   protected readonly revisionTitleSuffix = computed(() => {
-    const capturedAt = this.currentFileState()?.revisionPreview?.capturedAt
-    return capturedAt ? ` - ${dJs(capturedAt).format('LLL')}` : ''
+    const revision = this.currentFileState()?.revisionPreview
+    if (!revision) return ''
+    const date = dJs(revision.capturedAt).format('LLL')
+    return revision.name ? ` - ${revision.name} (${date})` : ` - ${date}`
   })
   protected readonly directoryImages = computed(() => this.directoryFilesState().filter((file) => file.isImage))
   private readonly layout = inject(LayoutService)

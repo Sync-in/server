@@ -37,6 +37,7 @@ export interface FileVersionNode {
 export interface FileVersionRevision extends FileVersionNode {
   revisionId: string
   capturedAt: string
+  name?: string
 }
 
 export type FileVersionIncomingFile = { path: string } | { size: number }

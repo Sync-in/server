@@ -13,4 +13,5 @@ export interface FileRevisionPreview {
   revisionId: string
   url: string
   capturedAt: string
+  name?: string
 }
