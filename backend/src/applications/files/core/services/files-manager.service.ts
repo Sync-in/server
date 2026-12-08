@@ -17,6 +17,7 @@ import { NotificationsManager } from '../../../notifications/services/notificati
 import { SPACE_OPERATION } from '../../../spaces/constants/spaces.js'
 import { FastifySpaceRequest } from '../../../spaces/interfaces/space-request.interface.js'
 import { SpaceEnv } from '../../../spaces/models/space-env.model.js'
+import { SpaceModel } from '../../../spaces/models/space.model.js'
 import { SpacesManager } from '../../../spaces/services/spaces-manager.service.js'
 import { ensureTemporaryRootFromSpace, trashRelativePathFromSpace, trashTargetFromSpace } from '../../../spaces/utils/paths.js'
 import { canAccessToSpace, haveSpaceEnvPermissions } from '../../../spaces/utils/permissions.js'
@@ -255,6 +256,8 @@ export class FilesManager {
     const patchMethod = req.method === HTTP_METHOD.PATCH
     const postMethod = req.method === HTTP_METHOD.POST
     const realParentPath = dirName(space.realPath)
+    const uploadsToSpaceRoot = this.isSpaceFilesRoot(space, space.realPath)
+    const checkedRootNames = new Set<string>()
     const temporaryRoot = await ensureTemporaryRootFromSpace(user, space)
     const uploadLimiter = createUploadStreamLimiter(space, configuration.applications.files.transfers.maxUploadSize)
 
@@ -284,6 +287,17 @@ export class FilesManager {
         // Apply the same reserved-location protection as realPathFromSpace.
         if (isInternalTemporaryPath(space.realBasePath, dstFile)) {
           throw new FileError(HttpStatus.FORBIDDEN, 'Internal temporary locations are not accessible')
+        }
+        // A multipart upload can name a top-level entry that was not resolved from the URL.
+        if (uploadsToSpaceRoot) {
+          const [rootName] = path.relative(space.realPath, dstFile).split(path.sep)
+          if (rootName && !checkedRootNames.has(rootName)) {
+            if (await this.spacesManager.hasRootAlias(space.id, rootName)) {
+              throw new FileError(HttpStatus.CONFLICT, 'A space root already has this name')
+            }
+            // Reuse the check for other files under the same top-level directory in this request.
+            checkedRootNames.add(rootName)
+          }
         }
         const dbFile = { ...space.dbFile, path: path.join(dirName(space.dbFile.path), partFileName) }
         let created = false
@@ -770,7 +784,7 @@ export class FilesManager {
     const isTaskContext = Boolean(space.task?.cacheKey)
     this.checkNotTrashRepository(space)
     this.logger.log({ tag: this.downloadFromUrl.name, msg: `${downloadDto.url}` })
-    const dstPath = await uniqueFilePathFromDir(space.realPath, { incrementExistingSuffix: true })
+    const dstPath = await this.uniqueFileDestination(space, space.realPath)
     const temporaryRoot = await ensureTemporaryRootFromSpace(user, space)
     const tmpPath = temporaryFilePath(temporaryRoot, user.id, dstPath, FILE_OPERATION.DOWNLOAD, space.task?.id)
     const dbFile = space.dbFile
@@ -820,7 +834,7 @@ export class FilesManager {
     const archiveExt = dto.name!.endsWith(`.${outputExtension}`) ? '' : `.${outputExtension}`
     const archiveName = `${dto.name!}${archiveExt}`
     const dstPath = dto.compressInDirectory
-      ? await uniqueFilePathFromDir(path.join(srcPath, archiveName), { incrementExistingSuffix: true })
+      ? await this.uniqueFileDestination(space, path.join(srcPath, archiveName))
       : path.join(user.tmpPath, archiveName)
     const temporaryRoot = dto.compressInDirectory ? await ensureTemporaryRootFromSpace(user, space) : user.tmpPath
     const tmpPath = temporaryFilePath(temporaryRoot, user.id, archiveName, FILE_OPERATION.COMPRESS, space.task?.id)
@@ -881,10 +895,7 @@ export class FilesManager {
       throw new FileError(HttpStatus.BAD_REQUEST, `${extension} is not supported`)
     }
     // make temporary extraction folder
-    const dstPath = await uniqueFilePathFromDir(path.join(dirName(space.realPath), path.basename(space.realPath, extension)), {
-      isDirectory: true,
-      incrementExistingSuffix: true
-    })
+    const dstPath = await this.uniqueFileDestination(space, path.join(dirName(space.realPath), path.basename(space.realPath, extension)), true)
     const tmpPath = await makeTemporaryDirectory(
       await ensureTemporaryRootFromSpace(user, space),
       user.id,
@@ -927,6 +938,20 @@ export class FilesManager {
     }
     // emit file event
     FileEvent.emit('event', { user, space, action: ACTION.ADD, rPath: dstPath })
+  }
+
+  // Generated top-level names must be available both on disk and among the space's root aliases.
+  private uniqueFileDestination(space: SpaceEnv, destination: string, isDirectory = false): Promise<string> {
+    return uniqueFilePathFromDir(
+      destination,
+      { isDirectory, incrementExistingSuffix: true },
+      this.isSpaceFilesRoot(space, dirName(destination)) ? (name) => this.spacesManager.hasRootAlias(space.id, name) : undefined
+    )
+  }
+
+  // Only the native files root shares its top-level names with declared roots.
+  private isSpaceFilesRoot(space: SpaceEnv, directory: string): boolean {
+    return space.inFilesRepository && !space.inPersonalSpace && directory === SpaceModel.getFilesPath(space.alias)
   }
 
   async generateThumbnail(space: SpaceEnv, size: number): Promise<FileThumbnail> {

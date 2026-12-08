@@ -90,6 +90,7 @@ export function DAV_ERROR_RES(code: number, error: string, res: FastifyReply, hr
 }
 
 function formatLockOwner(lock: FileLock) {
-  const lockInfo = `${lock.options!.lockInfo ? `${lock.options!.lockInfo}` : ''}${lock.app ? ` ${lock.app}` : ''}`
+  // Locks taken by the server itself (uploads, downloads from a URL) have no options
+  const lockInfo = [lock.options?.lockInfo, lock.app].filter(Boolean).join(' ')
   return `${lock.owner.fullName} (${lock.owner.email})${lockInfo ? ` - ${lockInfo}` : ''}`
 }

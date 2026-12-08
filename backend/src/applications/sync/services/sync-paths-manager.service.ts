@@ -77,6 +77,9 @@ export class SyncPathsManager {
     } catch (e) {
       this.logger.error({ tag: this.deletePath.name, msg: toErrorMessage(e) })
       throw new HttpException('Unable to remove path', HttpStatus.BAD_REQUEST)
+    } finally {
+      // getPathSettings is cached: a removed path must not keep answering from the cache
+      this.syncQueries.clearCachePathSettings(clientId, pathId)
     }
   }
 

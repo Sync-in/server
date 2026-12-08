@@ -1899,6 +1899,56 @@ describe('WebDAVMethods', () => {
         expect(result).toBe(true)
         expect(genEtag).toHaveBeenCalledTimes(1) // Cached
       })
+
+      describe('in a tagged list', () => {
+        const taggedSpace = {
+          ...createBaseRequest().space,
+          url: '/webdav/test/other.txt',
+          realPath: '/real/path/to/other.txt',
+          dbFile: { path: 'other.txt', spaceId: 1, inTrash: false }
+        }
+
+        beforeEach(() => {
+          webDAVSpaces.spaceEnv.mockResolvedValue(taggedSpace)
+          vi.mocked(isPathExists).mockResolvedValue(true)
+          vi.mocked(genEtag).mockImplementation((_file, rPath) => (rPath === taggedSpace.realPath ? 'W/"etag-other"' : 'W/"etag-123"'))
+        })
+
+        it.each([
+          ['the tagged resource etag', 'W/"etag-other"', true],
+          ['the request resource etag', 'W/"etag-123"', false]
+        ])('should compare the etag with the tagged resource (%s)', async (_label, etag, expected) => {
+          const req = createBaseRequest({
+            dav: { ...createBaseRequest().dav, ifHeaders: [{ path: taggedSpace.url, etag: { value: etag, mustMatch: true } }] }
+          })
+          const res = createMockResponse()
+
+          const result = await (service as any).evaluateIfHeaders(req, res)
+
+          expect(result).toBe(expected)
+          expect(genEtag).toHaveBeenCalledWith(null, taggedSpace.realPath)
+        })
+
+        it('should not reuse the etag of a previous tagged resource', async () => {
+          const requestSpace = createBaseRequest().space
+          webDAVSpaces.spaceEnv.mockImplementation(async (_user, path) => (path === taggedSpace.url ? taggedSpace : requestSpace))
+          const req = createBaseRequest({
+            dav: {
+              ...createBaseRequest().dav,
+              ifHeaders: [
+                { path: requestSpace.url, etag: { value: 'W/"etag-other"', mustMatch: true } },
+                { path: taggedSpace.url, etag: { value: 'W/"etag-other"', mustMatch: true } }
+              ]
+            }
+          })
+          const res = createMockResponse()
+
+          const result = await (service as any).evaluateIfHeaders(req, res)
+
+          expect(result).toBe(true)
+          expect(genEtag).toHaveBeenCalledTimes(2)
+        })
+      })
     })
 
     describe('Multiple conditions', () => {
