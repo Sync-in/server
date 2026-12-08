@@ -1,6 +1,6 @@
 import { Component, computed, inject, Input, signal } from '@angular/core'
 import { FormsModule } from '@angular/forms'
-import { LucideDynamicIcon, LucideFile, LucideFileText, LucideFileTypeCorner, type LucideIcon, LucideImage, LucidePencil } from '@lucide/angular'
+import { LucideDynamicIcon, LucideFile, LucideFileText, LucideFileTypeCorner, LucideImage, LucidePencil } from '@lucide/angular'
 import { COLLABORA_EDITOR } from '@sync-in-server/backend/src/applications/files/editors/collabora-online/collabora-online.constants'
 import {
   EURO_OFFICE_APP_LOCK,
@@ -24,15 +24,15 @@ import { FileModel } from '../../models/file.model'
 })
 export class FilesViewerSelectDialog {
   @Input({ required: true }) file: FileModel = null
-  @Input() imageViewers: ImageViewer[] = []
+  @Input() viewerKind: FileViewerChoice['kind'] = 'office'
   selectedViewer: FileViewerChoice | null = null
   protected readonly rememberChoice = signal(false)
   protected readonly collaboraEditor = COLLABORA_EDITOR
   protected readonly icons = { LucideFile, LucideFileTypeCorner, LucideFileText }
-  protected readonly imageViewerChoices = {
-    preview: { label: 'Preview', description: 'Browse your images in the gallery.', icon: LucideImage },
-    photopea: { label: 'Open in Photopea', description: 'Layers and retouching tools.', icon: LucidePencil }
-  } satisfies Record<ImageViewer, { label: string; description: string; icon: LucideIcon }>
+  protected readonly imageViewerChoices = [
+    { viewer: 'preview', label: 'Preview', description: 'Browse your images in the gallery.', icon: LucideImage },
+    { viewer: 'photopea', label: 'Open in Photopea', description: 'Layers and retouching tools.', icon: LucidePencil }
+  ] as const
   protected readonly locale = inject<L10nLocale>(L10N_LOCALE)
   protected layout = inject(LayoutService)
   private readonly store = inject(StoreService)

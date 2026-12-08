@@ -8,10 +8,6 @@ import { COLLABORA_ONLINE_EXTENSIONS } from '@sync-in-server/backend/src/applica
 import { DRAWIO_SUPPORTED_EXTENSIONS } from '@sync-in-server/backend/src/applications/files/editors/drawio/drawio.constants'
 import type { FileEditorProviders } from '@sync-in-server/backend/src/applications/files/editors/file-editor-providers.interface'
 import { ONLY_OFFICE_EXTENSIONS } from '@sync-in-server/backend/src/applications/files/editors/only-office/only-office.constants'
-import {
-  PHOTOPEA_FORMAT_BY_EXTENSION,
-  PHOTOPEA_OPENABLE_EXTENSIONS
-} from '@sync-in-server/backend/src/applications/files/editors/photopea/photopea.constants'
 import type { File } from '@sync-in-server/backend/src/applications/files/core/schemas/file.interface'
 import { SPACE_OPERATION } from '@sync-in-server/backend/src/applications/spaces/constants/spaces'
 import { currentTimeStamp, encodeUrl, popFromObject } from '@sync-in-server/backend/src/common/shared'
@@ -23,6 +19,7 @@ import { SPACES_PERMISSIONS_TEXT } from '../../spaces/spaces.constants'
 import { setTextIconPermissions } from '../../spaces/spaces.functions'
 import type { OwnerType } from '../../users/interfaces/owner.interface'
 import { userAvatarUrl } from '../../users/user.functions'
+import { PHOTOPEA_FORMAT_BY_EXTENSION, PHOTOPEA_OPENABLE_EXTENSIONS } from '../constants/photopea.constants'
 import {
   COMPRESSIBLE_MIMES,
   defaultMimeUrl,

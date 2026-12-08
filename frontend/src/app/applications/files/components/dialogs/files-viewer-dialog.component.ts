@@ -88,9 +88,8 @@ export class FilesViewerDialogComponent implements OnInit {
     this.editorProviderState.set(this.editorProvider)
     this.activeViewer.set(this.hookedShortMimeState())
     this.isReadonly.set(
-      this.imageViewer !== 'preview'
-        ? this.modeState() === FILE_MODE.VIEW
-        : this.hookedShortMimeState() === SHORT_MIME.PDF || this.modeState() === FILE_MODE.VIEW || !this.currentFile.isEditable
+      this.modeState() === FILE_MODE.VIEW ||
+        (this.imageViewer === 'preview' && (this.hookedShortMimeState() === SHORT_MIME.PDF || !this.currentFile.isEditable))
     )
     this.openedFile = { path: this.currentFile.path, name: this.currentFile.name, mimeUrl: this.currentFile.mimeUrl }
   }

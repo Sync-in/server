@@ -2,10 +2,10 @@ import { HttpErrorResponse } from '@angular/common/http'
 import { Component, ElementRef, HostListener, inject, OnInit, signal, viewChild } from '@angular/core'
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop'
 import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser'
-import { PHOTOPEA_FORMAT_BY_EXTENSION } from '@sync-in-server/backend/src/applications/files/editors/photopea/photopea.constants'
 import { L10nTranslateDirective } from 'angular-l10n'
 import { convertBytesToText, genRandomUUID } from '../../../../common/utils/functions'
 import { StoreService } from '../../../../store/store.service'
+import { PHOTOPEA_FORMAT_BY_EXTENSION } from '../../constants/photopea.constants'
 import { FilesViewerEditableBase } from './files-viewer-editable-base'
 
 @Component({
@@ -26,8 +26,10 @@ import { FilesViewerEditableBase } from './files-viewer-editable-base'
   ],
   template: `
     <div class="photopea-viewer" [style.height.px]="currentHeight()">
-      @if (loadError(); as error) {
-        <div class="photopea-viewer__state d-flex align-items-center justify-content-center p-4" role="alert">{{ error }}</div>
+      @if (loadFailed()) {
+        <div class="photopea-viewer__state d-flex align-items-center justify-content-center p-4" role="alert" l10nTranslate>
+          Unable to open document
+        </div>
       } @else if (!loaded()) {
         <div class="photopea-viewer__state d-flex align-items-center justify-content-center" role="status">
           <span class="spinner-border text-primary" aria-hidden="true"></span>
@@ -51,7 +53,7 @@ import { FilesViewerEditableBase } from './files-viewer-editable-base'
   `
 })
 export class FilesViewerPhotopeaComponent extends FilesViewerEditableBase implements OnInit {
-  protected readonly loadError = signal<string | null>(null)
+  protected readonly loadFailed = signal(false)
   protected readonly loaded = signal(false)
   protected readonly iframeSrc = signal<SafeResourceUrl | null>(null)
   private readonly editorFrame = viewChild<ElementRef<HTMLIFrameElement>>('editorFrame')
@@ -230,9 +232,10 @@ export class FilesViewerPhotopeaComponent extends FilesViewerEditableBase implem
       this.failToSave()
       return
     }
-    const sizeError = this.getSizeLimitError(content.byteLength)
-    if (sizeError) {
-      this.failToSave(new Error(sizeError))
+    const maxUploadSize = this.store.server().files.transfers.maxUploadSize
+    if (maxUploadSize != null && content.byteLength > maxUploadSize) {
+      const reason = this.layout.translateString('File size limit exceeded')
+      this.failToSave(`${reason} (${convertBytesToText(content.byteLength, 2)} / ${convertBytesToText(maxUploadSize, 2, true)})`)
       return
     }
     this.filesUpload
@@ -240,15 +243,15 @@ export class FilesViewerPhotopeaComponent extends FilesViewerEditableBase implem
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: () => this.finishSave(content.byteLength),
-        error: (e: HttpErrorResponse) => this.failToSave(e)
+        error: (e: HttpErrorResponse) => this.failToSave(e?.message)
       })
   }
 
-  private failToSave(error?: Error | HttpErrorResponse) {
+  private failToSave(reason?: string) {
     if (this.saveTimeout !== null) clearTimeout(this.saveTimeout)
     this.saveTimeout = null
     this.isSaving.set(false)
-    this.layout.sendNotification('error', 'Unable to save document', error?.message || this.file().name)
+    this.layout.sendNotification('error', 'Unable to save document', reason || this.file().name)
   }
 
   private finishSave(size: number) {
@@ -258,19 +261,12 @@ export class FilesViewerPhotopeaComponent extends FilesViewerEditableBase implem
     this.fileChange.emit(this.file())
   }
 
-  private getSizeLimitError(size: number): string | null {
-    const maxUploadSize = this.store.server().files.transfers.maxUploadSize
-    if (maxUploadSize == null || size <= maxUploadSize) return null
-    const reason = this.layout.translateString('File size limit exceeded')
-    return `${reason} (${convertBytesToText(size, 2)} / ${convertBytesToText(maxUploadSize, 2, true)})`
-  }
-
   private failToLoad(error?: HttpErrorResponse) {
     if (this.loadTimeout !== null) clearTimeout(this.loadTimeout)
     this.loadTimeout = null
     this.originalContent = null
     this.iframeSrc.set(null)
-    this.loadError.set(this.layout.translateString('Unable to open document'))
+    this.loadFailed.set(true)
     if (this.isSupported() && !this.isReadonly()) void this.toggleReadonly()
     this.layout.sendNotification('error', 'Unable to open document', this.file().name, error)
   }

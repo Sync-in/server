@@ -11,29 +11,29 @@
   </button>
 </div>
 <div class="modal-body modal-viewer-select">
-  @if (imageViewers.length) {
+  @if (viewerKind === 'image') {
     @if (file.isImage) {
       <p class="text-muted mb-3" l10nTranslate>
         How would you like to open this image?
       </p>
     }
     <div class="row g-3">
-      @for (viewer of imageViewers; track viewer) {
+      @for (choice of imageViewerChoices; track choice.viewer) {
         <div class="col-12 col-md-6 d-flex">
           <button
             type="button"
             class="editor-choice w-100 btn align-items-stretch p-0 border-0 text-start"
-            [class]="viewer === 'photopea' ? 'is-purple' : 'is-primary'"
-            (click)="selectImageViewer(viewer)">
+            [class]="choice.viewer === 'photopea' ? 'is-purple' : 'is-primary'"
+            (click)="selectImageViewer(choice.viewer)">
             <span class="card w-100 shadow-sm editor-card">
               <span class="card-body d-flex align-items-center gap-3 p-3">
-                <span class="editor-badge" [class]="viewer === 'photopea' ? 'collabora' : 'bg-primary-subtle text-primary'">
-                  <svg [lucideIcon]="imageViewerChoices[viewer].icon" aria-hidden="true"></svg>
+                <span class="editor-badge" [class]="choice.viewer === 'photopea' ? 'collabora' : 'bg-primary-subtle text-primary'">
+                  <svg [lucideIcon]="choice.icon" aria-hidden="true"></svg>
                 </span>
                 <span class="d-flex flex-column flex-grow-1 text-break">
-                  <span class="h3 text-bold mb-1">{{ imageViewerChoices[viewer].label | translate:locale.language }}</span>
+                  <span class="h3 text-bold mb-1">{{ choice.label | translate:locale.language }}</span>
                   <span class="text-muted fs-2xs">
-                    {{ (viewer === 'preview' && !file.isImage ? 'View in PDF.js' : imageViewerChoices[viewer].description) | translate:locale.language }}
+                    {{ (choice.viewer === 'preview' && !file.isImage ? 'View in PDF.js' : choice.description) | translate:locale.language }}
                   </span>
                 </span>
               </span>

@@ -38,11 +38,6 @@ import {
 } from '@sync-in-server/backend/src/applications/files/editors/collabora-online/collabora-online.constants'
 import type { FileEditorProviders } from '@sync-in-server/backend/src/applications/files/editors/file-editor-providers.interface'
 import {
-  PHOTOPEA_FORMAT_BY_EXTENSION,
-  PHOTOPEA_OPENABLE_EXTENSIONS,
-  PHOTOPEA_PROJECT_EXTENSIONS
-} from '@sync-in-server/backend/src/applications/files/editors/photopea/photopea.constants'
-import {
   EURO_OFFICE_EDITOR,
   ONLY_OFFICE_EDITOR,
   ONLY_OFFICE_EXTENSIONS
@@ -81,6 +76,7 @@ import { FilesOverwriteDialogComponent } from '../components/dialogs/files-overw
 import type { FilesViewerDialogComponent as FilesViewerDialogComponentState } from '../components/dialogs/files-viewer-dialog.component'
 import { FilesViewerSelectDialog } from '../components/dialogs/files-viewer-select-dialog.component'
 import { fileLockPropsToString } from '../components/utils/file-lock.utils'
+import { PHOTOPEA_FORMAT_BY_EXTENSION, PHOTOPEA_OPENABLE_EXTENSIONS, PHOTOPEA_PROJECT_EXTENSIONS } from '../constants/photopea.constants'
 import { MAX_CLIENT_EDITOR_FILE_SIZE, SHORT_MIME } from '../files.constants'
 import type { FilesOverwriteAction } from '../interfaces/files-dialog.interface'
 import type { FileModelChange, FileModelChangeKind } from '../interfaces/file-model-change.interface'
@@ -433,9 +429,9 @@ export class FilesService {
     })
   }
 
-  private async openSelectViewerDialog(file: FileModel, imageViewers: ImageViewer[] = []): Promise<FileViewerChoice | null> {
+  private async openSelectViewerDialog(file: FileModel, viewerKind: FileViewerChoice['kind'] = 'office'): Promise<FileViewerChoice | null> {
     const modalRef: BsModalRef<FilesViewerSelectDialog> = this.layout.openDialog(FilesViewerSelectDialog, null, {
-      initialState: { file, imageViewers } satisfies Partial<FilesViewerSelectDialog>
+      initialState: { file, viewerKind } satisfies Partial<FilesViewerSelectDialog>
     })
     const dialog = modalRef.content
     if (!dialog || !modalRef.onHidden) return null
@@ -481,24 +477,27 @@ export class FilesService {
     fileChangeHandler?: FileChangeHandler
   ): Promise<void> {
     const photopeaAvailable = this.canOpenWithPhotopea(file)
-    let imageViewer: ImageViewer = 'preview'
-    let hookedShortMime: string = SHORT_MIME.IMAGE
-    if (photopeaAvailable && (PHOTOPEA_PROJECT_EXTENSIONS.has(file.getExtension()) || (!file.isImage && file.shortMime !== SHORT_MIME.PDF))) {
-      imageViewer = 'photopea'
-    } else {
-      const hookResult = await this.viewerHook(file)
-      if (hookResult.action === 'offerDownload') {
-        this.offerDownload(file, hookResult.message)
-        return
-      }
-      hookedShortMime = hookResult.shortMime
-      if (photopeaAvailable && (hookedShortMime === SHORT_MIME.IMAGE || hookedShortMime === SHORT_MIME.PDF)) {
-        const choice = await this.openSelectViewerDialog(file, ['preview', 'photopea'])
-        if (choice?.kind !== 'image') return
-        imageViewer = choice.viewer
-      }
+    const openDirectlyInPhotopea =
+      photopeaAvailable && (PHOTOPEA_PROJECT_EXTENSIONS.has(file.getExtension()) || (!file.isImage && file.shortMime !== SHORT_MIME.PDF))
+    const hookResult = openDirectlyInPhotopea ? null : await this.viewerHook(file)
+    if (hookResult?.action === 'offerDownload') {
+      this.offerDownload(file, hookResult.message)
+      return
     }
 
+    let imageViewer: ImageViewer = openDirectlyInPhotopea ? 'photopea' : 'preview'
+    if (photopeaAvailable && (hookResult?.shortMime === SHORT_MIME.IMAGE || hookResult?.shortMime === SHORT_MIME.PDF)) {
+      const existingViewer: FilesViewerDialogComponentState | undefined = this.layout.modalRefs.get(file.path)?.content
+      if (existingViewer && this.layout.restoreDialog(file.path)) {
+        existingViewer.fileChangeHandler = fileChangeHandler
+        return
+      }
+      const choice = await this.openSelectViewerDialog(file, 'image')
+      if (choice?.kind !== 'image') return
+      imageViewer = choice.viewer
+    }
+
+    const hookedShortMime = imageViewer === 'photopea' ? SHORT_MIME.IMAGE : hookResult?.shortMime
     // Client-side editable viewers use this flag; office editors enforce permissions on the backend.
     const isWriteable =
       !file.lock?.isExclusive &&
@@ -512,12 +511,7 @@ export class FilesService {
       this.layout.sendNotification('info', 'The file is locked', fileLockPropsToString(file.lock))
     }
 
-    const editorProvider: FileEditorProviders = {
-      collabora: false,
-      drawio: false,
-      eurooffice: false,
-      onlyoffice: false
-    }
+    const editorProvider: FileEditorProviders = { collabora: false, drawio: false, eurooffice: false, onlyoffice: false }
     if (hookedShortMime === SHORT_MIME.DOCUMENT) {
       const officeEditorProvider = this.store.server().files.editors.onlyoffice ? ONLY_OFFICE_EDITOR : EURO_OFFICE_EDITOR
       const officeEditorEnabled = this.store.server().files.editors[officeEditorProvider]
@@ -555,7 +549,7 @@ export class FilesService {
         directoryFiles: directoryFiles,
         mode: mode,
         isWriteable: isWriteable,
-        hookedShortMime: imageViewer === 'photopea' ? SHORT_MIME.IMAGE : hookedShortMime,
+        hookedShortMime,
         editorProvider: editorProvider,
         imageViewer,
         fileChangeHandler
