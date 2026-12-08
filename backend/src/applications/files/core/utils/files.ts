@@ -12,6 +12,7 @@ import { toErrorMessage } from '../../../../common/errors.js'
 import { formatDateISOString } from '../../../../common/functions.js'
 import {
   currentTimeStamp,
+  FILE_NAME_MAX_BYTES,
   getFileNameNumbering,
   isValidFileName,
   regExpPreventPathTraversal,
@@ -195,8 +196,6 @@ export function makeDir(rPath: string, recursive?: boolean): Promise<string | un
   return fs.mkdir(rPath, { recursive: recursive })
 }
 
-const MAX_TEMPORARY_FILE_NAME_BYTES = 255
-
 function temporaryNameSegment(value: string, label: string): string {
   const segment = value.replace(/[^a-zA-Z0-9_-]+/g, '-').replace(/^-+|-+$/g, '')
   if (!segment) throw new Error(`Invalid temporary-file ${label}`)
@@ -233,7 +232,7 @@ export function temporaryFilePrefix(userId: number, operation: string, execution
 export function temporaryFileName(userId: number, targetPath: string, operation: string, executionId: string = crypto.randomUUID()): string {
   const prefix = temporaryFilePrefix(userId, operation, executionId)
   const basename = sanitizeName(fileName(targetPath)) || 'file'
-  const basenameBytes = MAX_TEMPORARY_FILE_NAME_BYTES - Buffer.byteLength(prefix)
+  const basenameBytes = FILE_NAME_MAX_BYTES - Buffer.byteLength(prefix)
   if (basenameBytes < 1) throw new Error('Temporary-file prefix exceeds the filesystem filename limit')
   return `${prefix}${truncateTemporaryBasename(basename, basenameBytes)}`
 }
@@ -581,15 +580,23 @@ export async function dirHasChildren(rPath: string, mustContainsDirs = true): Pr
   return false
 }
 
-export async function uniqueFilePathFromDir(rPath: string, { isDirectory = false, incrementExistingSuffix = false } = {}): Promise<string> {
+// Pick an unused path, also skipping names reserved by the caller when a check is provided.
+export async function uniqueFilePathFromDir(
+  rPath: string,
+  { isDirectory = false, incrementExistingSuffix = false } = {},
+  isNameReserved?: (name: string) => Promise<boolean>
+): Promise<string> {
   const parentDir = path.dirname(rPath)
   const extension = isDirectory ? '' : path.extname(rPath)
   const numbering = getFileNameNumbering(path.basename(rPath, extension), incrementExistingSuffix)
   let count = numbering.count
   let candidate = rPath
-  while (await isPathExists(candidate)) {
+  while ((await isPathExists(candidate)) || (isNameReserved && (await isNameReserved(path.basename(candidate))))) {
     count++
-    candidate = path.join(parentDir, `${numbering.stem}-${count}${extension}`)
+    const suffix = `-${count}${extension}`
+    const stemBytes = FILE_NAME_MAX_BYTES - Buffer.byteLength(suffix)
+    if (stemBytes < 0) throw new FileError(HttpStatus.BAD_REQUEST, 'File name is too long')
+    candidate = path.join(parentDir, `${truncateUtf8(numbering.stem, stemBytes)}${suffix}`)
   }
   return candidate
 }

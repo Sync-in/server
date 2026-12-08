@@ -9,7 +9,15 @@ import type { Entries } from '../../../common/interfaces.js'
 import { createSlug, InvalidSlugError, regExpLetterOrNumber, regExpNumberSuffix } from '../../../common/shared.js'
 import { DEFAULT_DIRECTORY_BUFFER_SIZE } from '../../files/core/constants/files.js'
 import { FileError } from '../../files/core/models/file-error.js'
-import { dirListFileNames, getProps, isInternalTemporaryEntry, isPathExists, moveFiles, removeFiles } from '../../files/core/utils/files.js'
+import {
+  dirListFileNames,
+  getProps,
+  isInternalTemporaryEntry,
+  isPathExists,
+  isPathInside,
+  moveFiles,
+  removeFiles
+} from '../../files/core/utils/files.js'
 import { LINK_TYPE } from '../../links/constants/links.js'
 import { NOTIFICATION_APP, NOTIFICATION_APP_EVENT } from '../../notifications/constants/notifications.js'
 import { NotificationContent } from '../../notifications/interfaces/notification-properties.interface.js'
@@ -133,7 +141,14 @@ export class SpacesManager {
         paths.unshift(rootAlias)
         rootAlias = null
       }
-      const spacePermissions = await this.spacesQueries.permissions(user.id, spaceAlias, rootAlias)
+      // Physical entries share the space-level permissions cache entry.
+      let isPhysicalRoot = false
+      if (repository === SPACE_REPOSITORY.FILES && rootAlias) {
+        const filesPath = SpaceModel.getFilesPath(spaceAlias)
+        const rootPath = path.resolve(filesPath, rootAlias)
+        isPhysicalRoot = isPathInside(filesPath, rootPath) && (await isPathExists(rootPath))
+      }
+      const spacePermissions = await this.spacesQueries.permissions(user.id, spaceAlias, isPhysicalRoot ? null : rootAlias)
       if (spacePermissions) {
         space = new SpaceEnv(spacePermissions, rootAlias || '')
       }
@@ -400,6 +415,11 @@ export class SpacesManager {
       await this.updateRoots(user, space, currentUserRoots, userRoots, aliases, names)
       return this.spacesQueries.getSpaceRoots(spaceId, user.id)
     }
+  }
+
+  // Check one declared alias without loading all the space roots.
+  async hasRootAlias(spaceId: number, alias: string): Promise<boolean> {
+    return !!(await this.spacesQueries.spaceRootExistsForAlias(spaceId, alias))
   }
 
   async uniqueRootAlias(

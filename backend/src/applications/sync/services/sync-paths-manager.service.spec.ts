@@ -247,6 +247,7 @@ describe(SyncPathsManager.name, () => {
       syncQueries.deletePath.mockResolvedValue(undefined)
       await expect(service.deletePath(user, 10, 'cX')).resolves.toBeUndefined()
       expect(syncQueries.deletePath).toHaveBeenCalledWith('cX', 10)
+      expect(syncQueries.clearCachePathSettings).toHaveBeenCalledWith('cX', 10)
     })
   })
 
