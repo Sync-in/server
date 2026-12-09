@@ -16,6 +16,10 @@
       <p class="text-muted mb-3" l10nTranslate>
         How would you like to open this image?
       </p>
+    } @else {
+      <p class="text-muted mb-3" l10nTranslate>
+        How would you like to open this PDF?
+      </p>
     }
     <div class="row g-3">
       @for (choice of viewerKind === 'image' ? imageViewerChoices : pdfViewerChoices(); track choice.selection.viewer) {

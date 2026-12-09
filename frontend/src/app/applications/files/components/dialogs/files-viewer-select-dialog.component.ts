@@ -47,8 +47,18 @@ export class FilesViewerSelectDialog {
   protected readonly pdfViewerChoices = computed(
     () =>
       [
-        { selection: { kind: 'pdf', viewer: 'preview' }, label: 'PDF.js', description: 'Preview', icon: LucideFileText },
-        { selection: { kind: 'pdf', viewer: 'office' }, label: this.officeEditorName(), description: 'Edit', icon: LucidePencil }
+        {
+          selection: { kind: 'pdf', viewer: 'preview' },
+          label: 'PDF.js',
+          description: 'Read the PDF and browse its pages.',
+          icon: LucideFileText
+        },
+        {
+          selection: { kind: 'pdf', viewer: 'office' },
+          label: this.officeEditorName(),
+          description: 'Edit the PDF and save your changes.',
+          icon: LucidePencil
+        }
       ] as const
   )
 
