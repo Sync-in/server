@@ -518,6 +518,14 @@ export class FilesService {
     const isWriteable = canEditViewer && !file.lock?.isExclusive
     const mode: FILE_MODE = isWriteable ? FILE_MODE.EDIT : FILE_MODE.VIEW
     const { FilesViewerDialogComponent } = await import('../components/dialogs/files-viewer-dialog.component')
+    // Restore the existing viewer before warning about an exclusive lock.
+    if (file.lock?.isExclusive) {
+      const existingViewer = this.layout.modalRefs.get(file.path)?.content
+      if (existingViewer instanceof FilesViewerDialogComponent && this.layout.restoreDialog(file.path)) {
+        existingViewer.fileChangeHandler = fileChangeHandler
+        return
+      }
+    }
     if (hookResult?.shortMime === SHORT_MIME.DOCUMENT) {
       const officeEditorEnabled = this.store.server().files.editors[officeEditorProvider]
       if (this.store.server().files.editors.collabora && officeEditorEnabled) {
@@ -547,14 +555,11 @@ export class FilesService {
       }
     }
 
-    const reopeningMarkdownViewer =
-      file.markdownFragment !== undefined && this.layout.modalRefs.get(file.path)?.content instanceof FilesViewerDialogComponent
     // Office settings report lock conflicts when the user has permission to edit.
     const officeChecksLock =
       permissions.includes(SPACE_OPERATION.MODIFY) && (editorProvider.collabora || editorProvider.onlyoffice || editorProvider.eurooffice)
     if (
       file.lock?.isExclusive &&
-      !reopeningMarkdownViewer &&
       !officeChecksLock &&
       ((canEditViewer && (imageViewer === 'photopea' || file.isEditable)) || file.lock.owner.login !== this.store.user()?.login)
     ) {
