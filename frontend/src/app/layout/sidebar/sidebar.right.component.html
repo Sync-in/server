@@ -26,14 +26,12 @@
           <svg [lucideIcon]="icons.LucideWifi" class="text-white"></svg>
         </a>
       }
-      @for (tab of tabs(); track tab.label) {
-        @if (tab.icon && (!tab.showOnCount || tab.showOnCount && tab.count && tab.count.value())) {
-          <a [class.mt-auto]="tab.firstOfLasts" [class.active]="visible() && tab.active" (click)="setTabVisible(tab.label)">
+      @for (tab of menuTabs(); track tab.label) {
+        @if (tab.icon) {
+          <a [class.mt-auto]="tab === bottomStartsAt()" [class.active]="visible() && tab.active" (click)="setTabVisible(tab.label)">
             <svg [lucideIcon]="tab.icon"></svg>
             @if (tab.count && tab.count.value(); as count) {
-              <span class="menu-badge">
-                <span class="badge bg-{{tab.count.level()}}">{{ count }}</span>
-              </span>
+              <span class="menu-badge badge bg-{{tab.count.level()}}">{{ typeof count === 'number' && count > 99 ? '99+' : count }}</span>
             }
           </a>
         }

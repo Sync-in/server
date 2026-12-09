@@ -153,18 +153,19 @@
           font-size: $font-size-xl;
         }
 
-        .menu-badge {
+        > .menu-badge.badge {
+          @extend .badge-color-full;
           position: absolute;
-          font-size: $font-size-xs;
-          width: 100%;
-
-          .badge {
-            @extend .badge-small;
-            @extend .badge-color-full;
-            position: absolute;
-            right: 3px;
-            bottom: 1px;
-          }
+          top: 3px;
+          inset-inline-end: 4px;
+          box-sizing: border-box;
+          min-width: 1rem;
+          height: 1rem;
+          padding: 0 4px;
+          font-size: .625rem;
+          font-weight: 600;
+          font-variant-numeric: tabular-nums;
+          pointer-events: none;
         }
       }
     }

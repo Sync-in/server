@@ -26,9 +26,7 @@ export class SpacesNavComponent implements OnDestroy {
       loadComponent: false,
       icon: SPACES_ICON.SELECTION,
       count: {
-        value: computed(() =>
-          this.store.filesSelection().length > 1 ? (this.store.filesSelection().length > 100 ? '99+' : this.store.filesSelection().length) : 0
-        ),
+        value: computed(() => (this.store.filesSelection().length > 1 ? this.store.filesSelection().length : 0)),
         level: signal('primary')
       },
       title: null,

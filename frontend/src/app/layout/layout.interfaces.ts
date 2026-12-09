@@ -76,7 +76,6 @@ export interface TabMenu {
   icon: LucideIcon | null
   title: string | null
   active: boolean
-  firstOfLasts?: boolean
   showOnCount?: boolean
   count?: { value: Signal<any>; level: Signal<string> }
 }

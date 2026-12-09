@@ -17,8 +17,7 @@ import {
   LucideLoader,
   LucideMove,
   LucideOctagonX,
-  LucideTrash,
-  LucideX
+  LucideTrash
 } from '@lucide/angular'
 import { FILE_OPERATION } from '@sync-in-server/backend/src/applications/files/core/constants/operations'
 import { FileTask, FileTaskStatus } from '@sync-in-server/backend/src/applications/files/tasks/models/file-task'
@@ -41,7 +40,7 @@ import { TimeAgoPipe } from '../../../../common/pipes/time-ago.pipe'
 })
 export class FilesTasksComponent {
   protected readonly locale = inject<L10nLocale>(L10N_LOCALE)
-  protected readonly icons = { LucideX, LucideFlag, LucideClock, LucideFile, LucideFolderClosed, LucideOctagonX }
+  protected readonly icons = { LucideTrash, LucideFlag, LucideClock, LucideFile, LucideFolderClosed, LucideOctagonX }
   protected readonly iconsStatus: Record<FileTaskStatus, LucideIcon> = {
     [FileTaskStatus.PENDING]: LucideLoader,
     [FileTaskStatus.SUCCESS]: LucideCheck,

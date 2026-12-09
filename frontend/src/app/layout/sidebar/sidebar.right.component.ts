@@ -1,5 +1,5 @@
 import { NgComponentOutlet } from '@angular/common'
-import { Component, computed, effect, inject, signal } from '@angular/core'
+import { Component, computed, effect, inject, signal, untracked } from '@angular/core'
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop'
 import { LucideBell, LucideDynamicIcon, LucideFlag, LucidePanelsTopLeft, LucideUserRound, LucideWifi } from '@lucide/angular'
 import { USER_ONLINE_STATUS } from '@sync-in-server/backend/src/applications/users/constants/user'
@@ -25,25 +25,27 @@ export class SideBarRightComponent {
   protected readonly icons = { LucideWifi }
   private readonly layout = inject(LayoutService)
   private readonly store = inject(StoreService)
+  protected readonly menuTabs = computed(() =>
+    this.tabs().filter((tab) => {
+      if (!tab.icon) return false
+      switch (tab.label) {
+        case TAB_MENU.NOTIFICATIONS:
+          return this.store.notifications().length > 0
+        case TAB_MENU.TASKS:
+          return this.store.filesEndedTasks().length > 0 || !!tab.count?.value()
+        default:
+          return !tab.showOnCount || !!tab.count?.value()
+      }
+    })
+  )
+  protected readonly bottomStartsAt = computed(() => this.menuTabs().find((tab) => this.bottomTabs.includes(tab)))
   protected readonly theme = this.layout.switchTheme
   protected readonly networkIsOnline = this.layout.networkIsOnline
   private showDelay: any = null
   // tabs
   private currentMenu: TAB_GROUP = null
-  private firstsTabs: TabMenu[] = [
-    { label: TAB_MENU.PROFILE, components: [UserProfileComponent], icon: null, title: null, active: false },
-    {
-      label: TAB_MENU.ONLINES,
-      components: [UserOnlinesComponent],
-      icon: LucideUserRound,
-      title: null,
-      count: {
-        value: computed(() => this.store.onlineUsers().filter((u) => u.onlineStatus !== USER_ONLINE_STATUS.OFFLINE).length),
-        level: signal('success')
-      },
-      showOnCount: true,
-      active: false
-    },
+  private readonly profileTab: TabMenu = { label: TAB_MENU.PROFILE, components: [UserProfileComponent], icon: null, title: null, active: false }
+  private readonly trackingTabs: TabMenu[] = [
     {
       label: TAB_MENU.NOTIFICATIONS,
       components: [NotificationsComponent],
@@ -67,7 +69,7 @@ export class SideBarRightComponent {
       active: false
     }
   ]
-  private lastsTabs: TabMenu[] = [
+  private readonly bottomTabs: TabMenu[] = [
     {
       label: TAB_MENU.WINDOWS,
       components: [WindowsComponent],
@@ -75,14 +77,35 @@ export class SideBarRightComponent {
       title: null,
       count: { value: computed(() => this.layout.windows().length), level: signal('maroon') },
       showOnCount: true,
-      firstOfLasts: true,
+      active: false
+    },
+    {
+      label: TAB_MENU.ONLINES,
+      components: [UserOnlinesComponent],
+      icon: LucideUserRound,
+      title: null,
+      count: {
+        value: computed(() => this.store.onlineUsers().filter((u) => u.onlineStatus !== USER_ONLINE_STATUS.OFFLINE).length),
+        level: signal('success')
+      },
+      showOnCount: true,
       active: false
     }
   ]
 
   constructor() {
-    this.tabs.set([...this.firstsTabs, ...this.lastsTabs])
+    this.tabs.set([this.profileTab, ...this.trackingTabs, ...this.bottomTabs])
     effect(() => this.setVisible(this.layout.rightSideBarIsOpen()))
+    effect(() => {
+      if (
+        this.layout.rightSideBarIsOpen() &&
+        this.tabs().some(
+          (tab) => tab.active && (tab.label === TAB_MENU.NOTIFICATIONS || tab.label === TAB_MENU.TASKS) && !this.menuTabs().includes(tab)
+        )
+      ) {
+        untracked(() => this.layout.toggleRSideBar(false))
+      }
+    })
     this.layout.rightSideBarSetTabs.pipe(takeUntilDestroyed()).subscribe((menuTabs: { name: TAB_GROUP; tabs: TabMenu[] }) => this.setTabs(menuTabs))
     this.layout.rightSideBarOpenAndShowTab.pipe(takeUntilDestroyed()).subscribe((tabName: string) => this.setTabVisible(tabName))
     this.layout.rightSideBarSelectTab.pipe(takeUntilDestroyed()).subscribe((tabName: string) => this.selectTab(tabName))
@@ -112,7 +135,7 @@ export class SideBarRightComponent {
 
   private setTabs(menuTabs: { name: TAB_GROUP; tabs: TabMenu[] }) {
     if (menuTabs.name !== this.currentMenu) {
-      this.tabs.set([...this.firstsTabs, ...(menuTabs.tabs ? menuTabs.tabs : []), ...this.lastsTabs])
+      this.tabs.set([this.profileTab, ...this.trackingTabs, ...(menuTabs.tabs ?? []), ...this.bottomTabs])
       this.currentMenu = menuTabs.name
       if (menuTabs.name === null && !this.tabs().find((tab: TabMenu) => tab.active)) {
         this.layout.toggleRSideBar(false)
