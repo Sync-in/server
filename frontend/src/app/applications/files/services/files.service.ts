@@ -499,18 +499,11 @@ export class FilesService {
 
     const hookedShortMime = imageViewer === 'photopea' ? SHORT_MIME.IMAGE : hookResult?.shortMime
     // Client-side editable viewers use this flag; office editors enforce permissions on the backend.
-    const isWriteable =
-      !file.lock?.isExclusive &&
-      permissions.includes(SPACE_OPERATION.MODIFY) &&
-      (imageViewer === 'preview' || PHOTOPEA_FORMAT_BY_EXTENSION.has(file.getExtension()))
+    const canEditViewer =
+      permissions.includes(SPACE_OPERATION.MODIFY) && (imageViewer === 'preview' || PHOTOPEA_FORMAT_BY_EXTENSION.has(file.getExtension()))
+    const isWriteable = canEditViewer && !file.lock?.isExclusive
     const mode: FILE_MODE = isWriteable ? FILE_MODE.EDIT : FILE_MODE.VIEW
     const { FilesViewerDialogComponent } = await import('../components/dialogs/files-viewer-dialog.component')
-    const reopeningMarkdownViewer =
-      file.markdownFragment !== undefined && this.layout.modalRefs.get(file.path)?.content instanceof FilesViewerDialogComponent
-    if (file?.lock?.isExclusive && !reopeningMarkdownViewer) {
-      this.layout.sendNotification('info', 'The file is locked', fileLockPropsToString(file.lock))
-    }
-
     const editorProvider: FileEditorProviders = { collabora: false, drawio: false, eurooffice: false, onlyoffice: false }
     if (hookedShortMime === SHORT_MIME.DOCUMENT) {
       const officeEditorProvider = this.store.server().files.editors.onlyoffice ? ONLY_OFFICE_EDITOR : EURO_OFFICE_EDITOR
@@ -540,6 +533,20 @@ export class FilesService {
         editorProvider.collabora = this.store.server().files.editors.collabora
         editorProvider[officeEditorProvider] = officeEditorEnabled
       }
+    }
+
+    const reopeningMarkdownViewer =
+      file.markdownFragment !== undefined && this.layout.modalRefs.get(file.path)?.content instanceof FilesViewerDialogComponent
+    // Office settings report lock conflicts when the user has permission to edit.
+    const officeChecksLock =
+      permissions.includes(SPACE_OPERATION.MODIFY) && (editorProvider.collabora || editorProvider.onlyoffice || editorProvider.eurooffice)
+    if (
+      file.lock?.isExclusive &&
+      !reopeningMarkdownViewer &&
+      !officeChecksLock &&
+      ((canEditViewer && (imageViewer === 'photopea' || file.isEditable)) || file.lock.owner.login !== this.store.user()?.login)
+    ) {
+      this.layout.sendNotification('info', 'The file is locked', fileLockPropsToString(file.lock))
     }
 
     const modalRef = this.layout.openDialog(FilesViewerDialogComponent, 'full', {

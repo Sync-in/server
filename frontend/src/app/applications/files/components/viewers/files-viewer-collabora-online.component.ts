@@ -26,7 +26,7 @@ import { StoreService } from '../../../../store/store.service'
 import type { FileChangeHandler } from '../../interfaces/file-viewer.interface'
 import { FileModel } from '../../models/file.model'
 import { FilesService } from '../../services/files.service'
-import { fileLockPropsToString } from '../utils/file-lock.utils'
+import { fileLockPropsToString, hasSameFileLock } from '../utils/file-lock.utils'
 
 @Component({
   selector: 'app-files-viewer-collabora-online',
@@ -116,13 +116,11 @@ export class FilesViewerCollaboraOnlineComponent implements OnInit, OnDestroy {
           }
           let lockChanged = false
           if (data.hasLock) {
-            if (!this.file().lock) {
+            if (!hasSameFileLock(this.file().lock, data.hasLock)) {
               this.file().createLock(data.hasLock)
               lockChanged = true
-            } else if (!this.file().lock.isExclusive) {
-              // If a lock already exists and is exclusive, a notification was previously fired
-              this.layout.sendNotification('info', 'The file is locked', fileLockPropsToString(data.hasLock))
             }
+            this.layout.sendNotification('info', 'The file is locked', fileLockPropsToString(data.hasLock))
           }
           this.isReadonly.set(data.mode === FILE_MODE.VIEW)
           this.shouldReconcileMetadata = !this.isReadonly()

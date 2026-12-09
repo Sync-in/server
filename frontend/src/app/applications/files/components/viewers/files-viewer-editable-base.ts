@@ -22,6 +22,7 @@ import { L10N_LOCALE, L10nLocale } from 'angular-l10n'
 import { TooltipDirective } from 'ngx-bootstrap/tooltip'
 import { catchError, EMPTY, exhaustMap, filter, firstValueFrom, Subscription, tap, timer } from 'rxjs'
 import { LayoutService } from '../../../../layout/layout.service'
+import { StoreService } from '../../../../store/store.service'
 import { MAX_CLIENT_EDITOR_FILE_SIZE } from '../../files.constants'
 import type { FileChangeHandler } from '../../interfaces/file-viewer.interface'
 import { FileModel } from '../../models/file.model'
@@ -51,6 +52,7 @@ export abstract class FilesViewerEditableBase implements AfterViewInit, OnDestro
   protected readonly locale = inject<L10nLocale>(L10N_LOCALE)
   protected readonly http = inject(HttpClient)
   protected readonly filesService = inject(FilesService)
+  private readonly userStore = inject(StoreService)
   private readonly tooltips = viewChildren(TooltipDirective)
   protected readonly filesUpload = inject(FilesUploadService)
   protected readonly destroyRef = inject(DestroyRef)
@@ -309,7 +311,9 @@ export abstract class FilesViewerEditableBase implements AfterViewInit, OnDestro
     if (e.error?.owner) {
       const lock: FileLockProps = e.error
       this.setFileLock(lock)
-      this.layout.sendNotification('info', 'The file is locked', fileLockPropsToString(lock))
+      if (lock.owner.login !== this.userStore.user()?.login) {
+        this.layout.sendNotification('info', 'The file is locked', fileLockPropsToString(lock))
+      }
     } else {
       this.layout.sendNotification('warning', this.file().name, e.error.message)
     }
