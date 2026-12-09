@@ -107,9 +107,9 @@ export const configLogger = (loggerConfig: LoggerConfig) => {
       }
       return 'info'
     },
-    customErrorObject: (_req, _res, _error, val: LoggerErrorObject) => {
-      // Keep response metadata for 404s without logging the associated error object.
-      if (val.res.statusCode === 404) {
+    customErrorObject: (_req, res, _error, val: LoggerErrorObject) => {
+      // Keep response metadata and omit exception details, including lock owner data.
+      if (res.statusCode === 404 || res.statusCode === 423) {
         return {
           res: val.res,
           responseTime: val.responseTime
