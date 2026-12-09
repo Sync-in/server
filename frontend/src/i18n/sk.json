@@ -816,8 +816,6 @@
   "size has changed since parsing": "veľkosť sa od analýzy zmenila",
   "canceled": "Zrušené",
   "No synchronized folder": "Žiadny synchronizovaný priečinok",
-  "edit_in_office_editor": "Upraviť v editore {{ editor }}",
-  "View in PDF.js": "Zobraziť v PDF.js",
   "Back": "Späť",
   "No application password": "Žiadne heslo aplikácie",
   "Stop slideshow": "Zastaviť prezentáciu",

@@ -816,8 +816,6 @@
   "size has changed since parsing": "grootte is gewijzigd sinds verwerking",
   "canceled": "Geannuleerd",
   "No synchronized folder": "Geen gesynchroniseerde map",
-  "edit_in_office_editor": "Bewerken in {{ editor }}",
-  "View in PDF.js": "Weergeven in PDF.js",
   "Back": "Terug",
   "No application password": "Geen toepassingswachtwoord",
   "Stop slideshow": "Diavoorstelling stoppen",

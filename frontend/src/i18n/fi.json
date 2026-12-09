@@ -816,8 +816,6 @@
   "size has changed since parsing": "koko on muuttunut jäsentämisen jälkeen",
   "canceled": "Peruutettu",
   "No synchronized folder": "Ei synkronoitua kansiota",
-  "edit_in_office_editor": "Muokkaa seuraavalla muokkaimella: {{ editor }}",
-  "View in PDF.js": "Näytä PDF.js:ssä",
   "Back": "Takaisin",
   "No application password": "Ei sovellussalasanaa",
   "Stop slideshow": "Pysäytä diaesitys",

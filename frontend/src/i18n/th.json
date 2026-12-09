@@ -816,8 +816,6 @@
   "size has changed since parsing": "ขนาดเปลี่ยนแปลงไปหลังจากการแยกวิเคราะห์",
   "canceled": "ยกเลิกแล้ว",
   "No synchronized folder": "ไม่มีโฟลเดอร์ที่ซิงค์",
-  "edit_in_office_editor": "แก้ไขใน {{ editor }}",
-  "View in PDF.js": "ดูใน PDF.js",
   "Back": "ย้อนกลับ",
   "No application password": "ไม่มีรหัสผ่านแอปพลิเคชัน",
   "Stop slideshow": "หยุดการนำเสนอภาพนิ่ง",

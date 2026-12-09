@@ -816,8 +816,6 @@
   "size has changed since parsing": "nagbago ang laki mula nang i-parse",
   "canceled": "Kinansela",
   "No synchronized folder": "Walang naka-sync na folder",
-  "edit_in_office_editor": "I-edit sa {{ editor }}",
-  "View in PDF.js": "Tingnan sa PDF.js",
   "Back": "Bumalik",
   "No application password": "Walang password ng application",
   "Stop slideshow": "Ihinto ang slideshow",

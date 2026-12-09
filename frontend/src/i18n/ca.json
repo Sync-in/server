@@ -816,8 +816,6 @@
   "size has changed since parsing": "La mida ha canviat des que s'ha analitzat",
   "canceled": "Cancel·lada",
   "No synchronized folder": "Cap carpeta sincronitzada",
-  "edit_in_office_editor": "Editar amb {{ editor }}",
-  "View in PDF.js": "Veure en PDF.js",
   "Back": "Enrere",
   "No application password": "Cap contrasenya d'aplicació",
   "Stop slideshow": "Aturar la presentació",

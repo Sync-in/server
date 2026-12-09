@@ -816,8 +816,6 @@
   "size has changed since parsing": "a méret megváltozott a feldolgozás óta",
   "canceled": "Megszakítva",
   "No synchronized folder": "Nincs szinkronizált mappa",
-  "edit_in_office_editor": "Szerkesztés a(z) {{ editor }} használatával",
-  "View in PDF.js": "Megtekintés PDF.js-ben",
   "Back": "Vissza",
   "No application password": "Nincs alkalmazásjelszó",
   "Stop slideshow": "Diavetítés leállítása",

@@ -3,17 +3,10 @@
     <svg [lucideIcon]="isReadonly() ? icons.LucideEye : icons.LucidePencil"></svg>
     <span>{{ currentFileState()!.name }}</span>
   </h4>
-  @if (canToggleViewer()) {
-    <button (click)="toggleViewer()" class="btn btn-sm btn-primary me-2" type="button">
-      <svg [lucideIcon]="isReadonly() ? icons.LucidePencil : icons.LucideEye"></svg>
-      <span class="d-none d-sm-inline ms-2">{{ toggleViewerText() }}</span>
-    </button>
-  }
   <button
     (click)="onMinimize()"
     aria-label="Minimize"
     class="btn-minimize btn-minimize-white"
-    [class.ms-1]="canToggleViewer()"
     type="button"
   ></button>
   <button (click)="onClose()" aria-label="Close" class="btn-close btn-close-white ms-3" type="button"></button>
@@ -31,7 +24,7 @@
         Unable to open document
       </div>
     </ng-template>
-    @switch (activeViewer()) {
+    @switch (hookedShortMime) {
       @case (SHORT_MIME.IMAGE) {
         @if (imageViewer === 'photopea') {
           @defer (on immediate) {
@@ -83,22 +76,7 @@
         }
       }
       @case (SHORT_MIME.DOCUMENT) {
-        <!-- PDF toggled to OnlyOffice: editorProvider flags are not set for PDFs, so we route directly when the original file was a PDF (hookedShortMime === SHORT_MIME.PDF) -->
-        @if (hookedShortMimeState() === SHORT_MIME.PDF) {
-          @defer (on immediate) {
-            <app-files-viewer-only-office
-              [currentHeight]="currentHeight()"
-              [file]="currentFile"
-              (fileChange)="notifyFileChange($event)"
-              [fileChangeHandler]="fileChangeHandler"
-              [(isReadonly)]="isReadonly"
-            ></app-files-viewer-only-office>
-          } @loading (after 100ms; minimum 200ms) {
-            <ng-container [ngTemplateOutlet]="viewerLoading"></ng-container>
-          } @error {
-            <ng-container [ngTemplateOutlet]="viewerError"></ng-container>
-          }
-        } @else if (editorProviderState()!.collabora) {
+        @if (editorProviderState()!.collabora) {
           @defer (on immediate) {
             <app-files-viewer-collabora-online
               [currentHeight]="currentHeight()"

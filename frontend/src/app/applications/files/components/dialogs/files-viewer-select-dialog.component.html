@@ -11,29 +11,29 @@
   </button>
 </div>
 <div class="modal-body modal-viewer-select">
-  @if (viewerKind === 'image') {
-    @if (file.isImage) {
+  @if (viewerKind !== 'office') {
+    @if (viewerKind === 'image') {
       <p class="text-muted mb-3" l10nTranslate>
         How would you like to open this image?
       </p>
     }
     <div class="row g-3">
-      @for (choice of imageViewerChoices; track choice.viewer) {
+      @for (choice of viewerKind === 'image' ? imageViewerChoices : pdfViewerChoices(); track choice.selection.viewer) {
         <div class="col-12 col-md-6 d-flex">
           <button
             type="button"
             class="editor-choice w-100 btn align-items-stretch p-0 border-0 text-start"
-            [class]="choice.viewer === 'photopea' ? 'is-purple' : 'is-primary'"
-            (click)="selectImageViewer(choice.viewer)">
+            [class]="choice.selection.viewer === 'preview' ? 'is-primary' : 'is-purple'"
+            (click)="selectViewer(choice.selection)">
             <span class="card w-100 shadow-sm editor-card">
               <span class="card-body d-flex align-items-center gap-3 p-3">
-                <span class="editor-badge" [class]="choice.viewer === 'photopea' ? 'collabora' : 'bg-primary-subtle text-primary'">
+                <span class="editor-badge" [class]="choice.selection.viewer === 'preview' ? 'bg-primary-subtle text-primary' : 'collabora'">
                   <svg [lucideIcon]="choice.icon" aria-hidden="true"></svg>
                 </span>
                 <span class="d-flex flex-column flex-grow-1 text-break">
-                  <span class="h3 text-bold mb-1">{{ choice.label | translate:locale.language }}</span>
+                  <span class="h3 text-bold mb-1">{{ viewerKind === 'pdf' ? choice.label : (choice.label | translate:locale.language) }}</span>
                   <span class="text-muted fs-2xs">
-                    {{ (choice.viewer === 'preview' && !file.isImage ? 'View in PDF.js' : choice.description) | translate:locale.language }}
+                    {{ choice.description | translate:locale.language }}
                   </span>
                 </span>
               </span>

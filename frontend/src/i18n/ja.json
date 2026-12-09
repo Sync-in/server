@@ -816,8 +816,6 @@
   "size has changed since parsing": "解析後にサイズが変更されました",
   "canceled": "キャンセル済み",
   "No synchronized folder": "同期されたフォルダーはありません",
-  "edit_in_office_editor": "{{ editor }}で編集",
-  "View in PDF.js": "PDF.jsで表示",
   "Back": "戻る",
   "No application password": "アプリケーションパスワードがありません",
   "Stop slideshow": "スライドショーを停止",

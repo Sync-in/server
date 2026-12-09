@@ -816,8 +816,6 @@
   "size has changed since parsing": "το μέγεθος έχει αλλάξει μετά την ανάλυση",
   "canceled": "Ακυρώθηκε",
   "No synchronized folder": "Δεν υπάρχει συγχρονισμένος φάκελος",
-  "edit_in_office_editor": "Επεξεργασία στον ακόλουθο επεξεργαστή: {{ editor }}",
-  "View in PDF.js": "Προβολή σε PDF.js",
   "Back": "Πίσω",
   "No application password": "Δεν υπάρχει κωδικός πρόσβασης εφαρμογής",
   "Stop slideshow": "Διακοπή παρουσίασης",

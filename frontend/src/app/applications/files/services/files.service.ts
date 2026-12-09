@@ -477,36 +477,48 @@ export class FilesService {
     fileChangeHandler?: FileChangeHandler
   ): Promise<void> {
     const photopeaAvailable = this.canOpenWithPhotopea(file)
-    const openDirectlyInPhotopea =
-      photopeaAvailable && (PHOTOPEA_PROJECT_EXTENSIONS.has(file.getExtension()) || (!file.isImage && file.shortMime !== SHORT_MIME.PDF))
+    const openDirectlyInPhotopea = photopeaAvailable && (PHOTOPEA_PROJECT_EXTENSIONS.has(file.getExtension()) || !file.isImage)
     const hookResult = openDirectlyInPhotopea ? null : await this.viewerHook(file)
     if (hookResult?.action === 'offerDownload') {
       this.offerDownload(file, hookResult.message)
       return
     }
 
+    const officeEditorProvider = this.store.server().files.editors.onlyoffice ? ONLY_OFFICE_EDITOR : EURO_OFFICE_EDITOR
+    const canChoosePdfViewer =
+      hookResult?.shortMime === SHORT_MIME.PDF &&
+      file.isEditable &&
+      this.store.server().files.editors[officeEditorProvider] &&
+      permissions.includes(SPACE_OPERATION.MODIFY) &&
+      !file.lock?.isExclusive
+    const editorProvider: FileEditorProviders = { collabora: false, drawio: false, eurooffice: false, onlyoffice: false }
     let imageViewer: ImageViewer = openDirectlyInPhotopea ? 'photopea' : 'preview'
-    if (photopeaAvailable && (hookResult?.shortMime === SHORT_MIME.IMAGE || hookResult?.shortMime === SHORT_MIME.PDF)) {
+    let hookedShortMime = hookResult?.shortMime
+    if (canChoosePdfViewer || (photopeaAvailable && hookedShortMime === SHORT_MIME.IMAGE)) {
       const existingViewer: FilesViewerDialogComponentState | undefined = this.layout.modalRefs.get(file.path)?.content
       if (existingViewer && this.layout.restoreDialog(file.path)) {
         existingViewer.fileChangeHandler = fileChangeHandler
         return
       }
-      const choice = await this.openSelectViewerDialog(file, 'image')
-      if (choice?.kind !== 'image') return
-      imageViewer = choice.viewer
+      const viewerKind = canChoosePdfViewer ? 'pdf' : 'image'
+      const choice = await this.openSelectViewerDialog(file, viewerKind)
+      if (choice?.kind !== viewerKind) return
+      if (choice.kind === 'image') {
+        imageViewer = choice.viewer
+      } else if (choice.viewer === 'office') {
+        editorProvider[officeEditorProvider] = true
+        hookedShortMime = SHORT_MIME.DOCUMENT
+      }
     }
 
-    const hookedShortMime = imageViewer === 'photopea' ? SHORT_MIME.IMAGE : hookResult?.shortMime
+    if (imageViewer === 'photopea') hookedShortMime = SHORT_MIME.IMAGE
     // Client-side editable viewers use this flag; office editors enforce permissions on the backend.
     const canEditViewer =
       permissions.includes(SPACE_OPERATION.MODIFY) && (imageViewer === 'preview' || PHOTOPEA_FORMAT_BY_EXTENSION.has(file.getExtension()))
     const isWriteable = canEditViewer && !file.lock?.isExclusive
     const mode: FILE_MODE = isWriteable ? FILE_MODE.EDIT : FILE_MODE.VIEW
     const { FilesViewerDialogComponent } = await import('../components/dialogs/files-viewer-dialog.component')
-    const editorProvider: FileEditorProviders = { collabora: false, drawio: false, eurooffice: false, onlyoffice: false }
-    if (hookedShortMime === SHORT_MIME.DOCUMENT) {
-      const officeEditorProvider = this.store.server().files.editors.onlyoffice ? ONLY_OFFICE_EDITOR : EURO_OFFICE_EDITOR
+    if (hookResult?.shortMime === SHORT_MIME.DOCUMENT) {
       const officeEditorEnabled = this.store.server().files.editors[officeEditorProvider]
       if (this.store.server().files.editors.collabora && officeEditorEnabled) {
         // Case with multiple editors

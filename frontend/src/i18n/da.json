@@ -816,8 +816,6 @@
   "size has changed since parsing": "størrelsen er ændret siden analysen",
   "canceled": "Annulleret",
   "No synchronized folder": "Ingen synkroniseret mappe",
-  "edit_in_office_editor": "Rediger i {{ editor }}",
-  "View in PDF.js": "Vis i PDF.js",
   "Back": "Tilbage",
   "No application password": "Ingen applikationsadgangskode",
   "Stop slideshow": "Stop diasshow",

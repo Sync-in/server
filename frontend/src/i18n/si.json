@@ -816,8 +816,6 @@
   "size has changed since parsing": "විශ්ලේෂණයෙන් පසු ප්‍රමාණය වෙනස් වී ඇත",
   "canceled": "අවලංගුයි",
   "No synchronized folder": "සමමුහුර්ත කළ ෆෝල්ඩරයක් නොමැත",
-  "edit_in_office_editor": "{{ editor }} තුළ සංස්කරණය කරන්න",
-  "View in PDF.js": "PDF.js තුළ බලන්න",
   "Back": "ආපසු",
   "No application password": "යෙදුම් මුරපදයක් නොමැත",
   "Stop slideshow": "විනිවිදක දර්ශනය නවත්වන්න",

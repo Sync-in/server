@@ -816,8 +816,6 @@
   "size has changed since parsing": "El tamaño ha cambiado desde el análisis",
   "canceled": "Cancelada",
   "No synchronized folder": "Ninguna carpeta sincronizada",
-  "edit_in_office_editor": "Editar en {{ editor }}",
-  "View in PDF.js": "Ver en PDF.js",
   "Back": "Volver",
   "No application password": "No hay contraseñas de aplicación",
   "Stop slideshow": "Detener presentación",

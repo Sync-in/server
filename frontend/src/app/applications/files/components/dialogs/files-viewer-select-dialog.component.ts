@@ -13,7 +13,7 @@ import { L10N_LOCALE, L10nLocale, L10nTranslateDirective, L10nTranslatePipe } fr
 import { LayoutService } from '../../../../layout/layout.service'
 import { StoreService } from '../../../../store/store.service'
 import { UserService } from '../../../users/user.service'
-import type { FileViewerChoice, ImageViewer } from '../../interfaces/file-viewer.interface'
+import type { FileViewerChoice } from '../../interfaces/file-viewer.interface'
 import { FileModel } from '../../models/file.model'
 
 @Component({
@@ -30,8 +30,8 @@ export class FilesViewerSelectDialog {
   protected readonly collaboraEditor = COLLABORA_EDITOR
   protected readonly icons = { LucideFile, LucideFileTypeCorner, LucideFileText }
   protected readonly imageViewerChoices = [
-    { viewer: 'preview', label: 'Preview', description: 'Browse your images in the gallery.', icon: LucideImage },
-    { viewer: 'photopea', label: 'Open in Photopea', description: 'Layers and retouching tools.', icon: LucidePencil }
+    { selection: { kind: 'image', viewer: 'preview' }, label: 'Preview', description: 'Browse your images in the gallery.', icon: LucideImage },
+    { selection: { kind: 'image', viewer: 'photopea' }, label: 'Open in Photopea', description: 'Layers and retouching tools.', icon: LucidePencil }
   ] as const
   protected readonly locale = inject<L10nLocale>(L10N_LOCALE)
   protected layout = inject(LayoutService)
@@ -44,9 +44,16 @@ export class FilesViewerSelectDialog {
   protected readonly officeEditorName = computed(() =>
     this.officeEditorProvider() === EURO_OFFICE_EDITOR ? EURO_OFFICE_APP_LOCK : ONLY_OFFICE_APP_LOCK
   )
+  protected readonly pdfViewerChoices = computed(
+    () =>
+      [
+        { selection: { kind: 'pdf', viewer: 'preview' }, label: 'PDF.js', description: 'Preview', icon: LucideFileText },
+        { selection: { kind: 'pdf', viewer: 'office' }, label: this.officeEditorName(), description: 'Edit', icon: LucidePencil }
+      ] as const
+  )
 
-  selectImageViewer(viewer: ImageViewer) {
-    this.selectedViewer = { kind: 'image', viewer }
+  selectViewer(choice: FileViewerChoice) {
+    this.selectedViewer = choice
     this.layout.closeDialog()
   }
 
@@ -54,7 +61,6 @@ export class FilesViewerSelectDialog {
     if (this.rememberChoice() && this.canRememberChoice()) {
       this.userService.setEditorProviderPreference(viewer)
     }
-    this.selectedViewer = { kind: 'office', viewer }
-    this.layout.closeDialog()
+    this.selectViewer({ kind: 'office', viewer })
   }
 }

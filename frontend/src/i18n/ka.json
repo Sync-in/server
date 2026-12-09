@@ -816,8 +816,6 @@
   "size has changed since parsing": "პარსინგის შემდეგ ზომა შეიცვალა",
   "canceled": "გაუქმებული",
   "No synchronized folder": "სინქრონიზებული საქაღალდე არ არის",
-  "edit_in_office_editor": "რედაქტირება {{ editor }}-ში",
-  "View in PDF.js": "PDF.js-ში ნახვა",
   "Back": "უკან",
   "No application password": "აპლიკაციის პაროლი არ არის",
   "Stop slideshow": "სლაიდშოუს შეჩერება",

@@ -816,8 +816,6 @@
   "size has changed since parsing": "шинжилснээс хойш хэмжээ өөрчлөгдсөн",
   "canceled": "Цуцлагдсан",
   "No synchronized folder": "Синхрончлогдсон хавтас алга",
-  "edit_in_office_editor": "Дараах засварлагчаар засах: {{ editor }}",
-  "View in PDF.js": "PDF.js-д харах",
   "Back": "Буцах",
   "No application password": "Аппын нууц үг алга",
   "Stop slideshow": "Слайд үзүүлбэрийг зогсоох",

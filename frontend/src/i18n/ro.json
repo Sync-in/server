@@ -816,8 +816,6 @@
   "size has changed since parsing": "dimensiunea s-a modificat după analiză",
   "canceled": "Anulat",
   "No synchronized folder": "Niciun folder sincronizat",
-  "edit_in_office_editor": "Editați în {{ editor }}",
-  "View in PDF.js": "Vizualizați în PDF.js",
   "Back": "Înapoi",
   "No application password": "Nicio parolă pentru aplicații",
   "Stop slideshow": "Opriți prezentarea",

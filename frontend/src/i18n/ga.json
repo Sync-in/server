@@ -816,8 +816,6 @@
   "size has changed since parsing": "tá an méid athraithe ó parsáladh é",
   "canceled": "Cealaithe",
   "No synchronized folder": "Níl fillteán sioncrónaithe ann",
-  "edit_in_office_editor": "Cuir in eagar leis an eagarthóir {{ editor }}",
-  "View in PDF.js": "Féach in PDF.js",
   "Back": "Ar ais",
   "No application password": "Níl focal faire feidhmchláir ann",
   "Stop slideshow": "Stop an taispeántas sleamhnán",

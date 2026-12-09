@@ -816,8 +816,6 @@
   "size has changed since parsing": "파싱 이후 크기가 변경되었습니다",
   "canceled": "취소됨",
   "No synchronized folder": "동기화된 폴더 없음",
-  "edit_in_office_editor": "{{ editor }}에서 편집",
-  "View in PDF.js": "PDF.js에서 보기",
   "Back": "뒤로",
   "No application password": "애플리케이션 비밀번호가 없습니다",
   "Stop slideshow": "슬라이드 쇼 중지",

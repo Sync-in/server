@@ -816,8 +816,6 @@
   "size has changed since parsing": "Kopš parsēšanas lielums ir mainījies",
   "canceled": "Atcelts",
   "No synchronized folder": "Nav sinhronizētas mapes",
-  "edit_in_office_editor": "Rediģēt ar {{ editor }}",
-  "View in PDF.js": "Skatīt programmā PDF.js",
   "Back": "Atpakaļ",
   "No application password": "Nav lietotņu paroļu",
   "Stop slideshow": "Apturēt slaidrādi",

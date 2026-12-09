@@ -816,8 +816,6 @@
   "size has changed since parsing": "Талдаудан кейін өлшем өзгерді",
   "canceled": "Бас тартылды",
   "No synchronized folder": "Синхрондалған қалта жоқ",
-  "edit_in_office_editor": "{{ editor }} ішінде өңдеу",
-  "View in PDF.js": "PDF.js ішінде көру",
   "Back": "Артқа",
   "No application password": "Қолданбаға арналған құпиясөз жоқ",
   "Stop slideshow": "Слайдшоуды тоқтату",

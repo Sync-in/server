@@ -816,8 +816,6 @@
   "size has changed since parsing": "kích thước đã thay đổi kể từ khi phân tích cú pháp",
   "canceled": "Đã hủy",
   "No synchronized folder": "Không có thư mục được đồng bộ hóa",
-  "edit_in_office_editor": "Chỉnh sửa trong {{ editor }}",
-  "View in PDF.js": "Xem bằng PDF.js",
   "Back": "Quay lại",
   "No application password": "Không có mật khẩu ứng dụng",
   "Stop slideshow": "Dừng trình chiếu",

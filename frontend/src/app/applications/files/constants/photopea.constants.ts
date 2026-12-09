@@ -31,7 +31,6 @@ export const PHOTOPEA_FORMAT_BY_EXTENSION: ReadonlyMap<string, string> = new Map
   ['ico', 'ico'],
   ['jpeg', 'jpg'],
   ['jpg', 'jpg'],
-  ['pdf', 'pdf'],
   ['psd', 'psd'],
   ['png', 'png'],
   ['svg', 'svg'],

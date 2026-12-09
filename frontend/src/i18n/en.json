@@ -29,7 +29,6 @@
   "office_editor_load_error": "Unable to load {{ editor }} editor",
   "office_editor_init_error": "{{ editor }} editor failed to initialize",
   "office_editor_unknown_error": "Unknown {{ editor }} error",
-  "edit_in_office_editor": "Edit in {{ editor }}",
   "Edit": "Edit",
   "How would you like to open this image?": "How would you like to open this image?",
   "Preview": "Preview",

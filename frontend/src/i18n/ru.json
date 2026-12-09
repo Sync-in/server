@@ -816,8 +816,6 @@
   "size has changed since parsing": "Размер изменился с момента разбора",
   "canceled": "Отменено",
   "No synchronized folder": "Нет синхронизированной папки",
-  "edit_in_office_editor": "Редактировать в {{ editor }}",
-  "View in PDF.js": "Просмотр в PDF.js",
   "Back": "Назад",
   "No application password": "Нет паролей приложений",
   "Stop slideshow": "Остановить слайд‑шоу",

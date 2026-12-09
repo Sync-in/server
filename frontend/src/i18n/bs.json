@@ -816,8 +816,6 @@
   "size has changed since parsing": "Veličina se promijenila nakon obrade",
   "canceled": "Otkazano",
   "No synchronized folder": "Nema sinhronizovane fascikle",
-  "edit_in_office_editor": "Uredi u programu {{ editor }}",
-  "View in PDF.js": "Prikaži u PDF.js-u",
   "Back": "Natrag",
   "No application password": "Nema lozinki aplikacija",
   "Stop slideshow": "Zaustavi projekciju slajdova",

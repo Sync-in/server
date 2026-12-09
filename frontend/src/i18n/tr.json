@@ -816,8 +816,6 @@
   "size has changed since parsing": "Boyut ayrıştırmadan beri değişti",
   "canceled": "İptal edildi",
   "No synchronized folder": "Senkronize edilmiş klasör yok",
-  "edit_in_office_editor": "{{ editor }}'te Düzenle",
-  "View in PDF.js": "PDF.js'de Görüntüle",
   "Back": "Geri",
   "No application password": "Uygulama parolası yok",
   "Stop slideshow": "Slayt gösterisini durdur",

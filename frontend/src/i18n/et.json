@@ -816,8 +816,6 @@
   "size has changed since parsing": "Suurus on pärast töötlemist muutunud",
   "canceled": "Tühistatud",
   "No synchronized folder": "Sünkroonitud kausta pole",
-  "edit_in_office_editor": "Muuda redaktoriga {{ editor }}",
-  "View in PDF.js": "Vaata PDF.js-is",
   "Back": "Tagasi",
   "No application password": "Rakenduse paroole pole",
   "Stop slideshow": "Peata slaidiseanss",

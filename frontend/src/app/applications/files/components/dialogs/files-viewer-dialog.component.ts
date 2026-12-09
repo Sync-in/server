@@ -7,7 +7,6 @@ import type { FileEditorProviders } from '@sync-in-server/backend/src/applicatio
 import { L10nTranslateDirective } from 'angular-l10n'
 import { map } from 'rxjs'
 import { LayoutService } from '../../../../layout/layout.service'
-import { StoreService } from '../../../../store/store.service'
 import { SHORT_MIME } from '../../files.constants'
 import type { FileChangeHandler, ImageViewer } from '../../interfaces/file-viewer.interface'
 import { FileModel } from '../../models/file.model'
@@ -51,28 +50,15 @@ export class FilesViewerDialogComponent implements OnInit {
   readonly fileChange = output<FileModel>()
   protected readonly currentFileState = signal<FileModel | null>(null, { equal: () => false })
   protected readonly directoryFilesState = signal<FileModel[]>([])
-  private readonly modeState = signal<FILE_MODE>(undefined)
   protected readonly isWriteableState = signal(false)
-  protected readonly hookedShortMimeState = signal('')
   protected readonly editorProviderState = signal<FileEditorProviders | null>(null)
   readonly modalClosing = signal<boolean>(false)
-  protected readonly activeViewer = signal<string>('')
   protected readonly editableViewerReady = signal(false)
   protected readonly isReadonly = model<boolean>(true)
   protected readonly SHORT_MIME = SHORT_MIME
   protected readonly icons = { LucideEye, LucidePencil }
   protected readonly directoryImages = computed(() => this.directoryFilesState().filter((file) => file.isImage))
-  protected readonly canToggleViewer = computed(
-    () => this.isWriteableState() && !!this.currentFileState()?.isEditable && this.hookedShortMimeState() === SHORT_MIME.PDF
-  )
-  protected readonly store = inject(StoreService)
   private readonly layout = inject(LayoutService)
-  protected readonly officeEditorName = computed(() => (this.store.server().files.editors.onlyoffice ? 'OnlyOffice' : 'Euro-Office'))
-  protected readonly toggleViewerText = computed(() =>
-    this.isReadonly()
-      ? this.layout.translateString('edit_in_office_editor', { editor: this.officeEditorName() })
-      : this.layout.translateString('View in PDF.js')
-  )
   private openedFile: { path: string; name: string; mimeUrl: string }
   private readonly offsetTop = 42
   protected readonly currentHeight = toSignal(this.layout.resizeEvent.pipe(map(() => window.innerHeight - this.offsetTop)), {
@@ -82,14 +68,10 @@ export class FilesViewerDialogComponent implements OnInit {
   ngOnInit() {
     this.currentFileState.set(this.currentFile)
     this.directoryFilesState.set(this.directoryFiles)
-    this.modeState.set(this.mode)
     this.isWriteableState.set(this.isWriteable)
-    this.hookedShortMimeState.set(this.hookedShortMime)
     this.editorProviderState.set(this.editorProvider)
-    this.activeViewer.set(this.hookedShortMimeState())
     this.isReadonly.set(
-      this.modeState() === FILE_MODE.VIEW ||
-        (this.imageViewer === 'preview' && (this.hookedShortMimeState() === SHORT_MIME.PDF || !this.currentFile.isEditable))
+      this.mode === FILE_MODE.VIEW || (this.imageViewer === 'preview' && (this.hookedShortMime === SHORT_MIME.PDF || !this.currentFile.isEditable))
     )
     this.openedFile = { path: this.currentFile.path, name: this.currentFile.name, mimeUrl: this.currentFile.mimeUrl }
   }
@@ -97,9 +79,9 @@ export class FilesViewerDialogComponent implements OnInit {
   onClose() {
     const isEditableViewer =
       this.imageViewer !== 'preview' ||
-      this.hookedShortMimeState() === SHORT_MIME.TEXT ||
-      this.hookedShortMimeState() === SHORT_MIME.MARKDOWN ||
-      this.hookedShortMimeState() === SHORT_MIME.DIAGRAM
+      this.hookedShortMime === SHORT_MIME.TEXT ||
+      this.hookedShortMime === SHORT_MIME.MARKDOWN ||
+      this.hookedShortMime === SHORT_MIME.DIAGRAM
     if (isEditableViewer && this.editableViewerReady()) {
       // Let the editor confirm whether it can close.
       this.modalClosing.set(true)
@@ -116,21 +98,15 @@ export class FilesViewerDialogComponent implements OnInit {
 
   @HostListener('window:beforeunload', ['$event'])
   onBeforeUnload(event: BeforeUnloadEvent) {
-    const activeViewer = this.activeViewer()
-    if ((activeViewer === SHORT_MIME.IMAGE && (this.imageViewer === 'preview' || this.isReadonly())) || activeViewer === SHORT_MIME.PDF) return
+    if (
+      (this.hookedShortMime === SHORT_MIME.IMAGE && (this.imageViewer === 'preview' || this.isReadonly())) ||
+      this.hookedShortMime === SHORT_MIME.PDF
+    ) {
+      return
+    }
 
     event.preventDefault()
     event.returnValue = ''
-  }
-
-  protected toggleViewer(): void {
-    if (this.activeViewer() === SHORT_MIME.PDF) {
-      this.activeViewer.set(SHORT_MIME.DOCUMENT)
-      this.isReadonly.set(false)
-    } else {
-      this.activeViewer.set(SHORT_MIME.PDF)
-      this.isReadonly.set(true)
-    }
   }
 
   protected notifyFileChange(file: FileModel) {
