@@ -8,6 +8,7 @@ const XML_VERSION_STR = '<?xml version="1.0" encoding="utf-8" standalone="yes"?>
 
 describe('WebDAV (e2e)', () => {
   let app: NestFastifyApplication
+  const auth = `Basic ${Buffer.from('sync-in:password').toString('base64')}`
 
   beforeAll(async () => {
     app = await appBootstrap()
@@ -48,7 +49,7 @@ describe('WebDAV (e2e)', () => {
     const res = await app.inject({
       method: 'PROPFIND',
       url: '/webdav',
-      headers: { authorization: 'Basic am86cGFzc3dvcmQ=', 'content-type': XML_CONTENT_TYPE, Depth: '1' },
+      headers: { authorization: auth, 'content-type': XML_CONTENT_TYPE, Depth: '1' },
       body: `${XML_VERSION_STR}
        <propfind xmlns:D="DAV:">
          <allprop/>
@@ -61,7 +62,7 @@ describe('WebDAV (e2e)', () => {
     const res = await app.inject({
       method: 'PROPFIND',
       url: '/webdav',
-      headers: { authorization: 'Basic am86cGFzc3dvcmQ=', 'content-type': XML_CONTENT_TYPE, Depth: '1' },
+      headers: { authorization: auth, 'content-type': XML_CONTENT_TYPE, Depth: '1' },
       body: `${XML_VERSION_STR}
         <D:propfind xmlns:D="DAV:">
         <D:prop>
@@ -79,7 +80,6 @@ describe('WebDAV (e2e)', () => {
   })
 
   describe('collection locks without inheritance', () => {
-    const auth = 'Basic am86cGFzc3dvcmQ='
     const collectionPath = `/webdav/personal/test-collection-lock-${randomUUID()}`
     let lockToken: string | undefined
 
@@ -112,9 +112,9 @@ describe('WebDAV (e2e)', () => {
       } as any)
       expect(lockRes.statusCode).toBe(200)
       const returnedLockToken = lockRes.headers['lock-token']
-      lockToken = Array.isArray(returnedLockToken) ? returnedLockToken[0] : returnedLockToken
-      expect(lockToken).toBeDefined()
-      if (!lockToken) throw new Error('LOCK response did not provide a lock token')
+      const token = Array.isArray(returnedLockToken) ? returnedLockToken[0] : returnedLockToken
+      if (typeof token !== 'string' || !token) throw new Error('LOCK response did not provide a lock token')
+      lockToken = token
 
       const lockDiscoveryRes = await app.inject({
         method: 'PROPFIND',
@@ -148,7 +148,6 @@ describe('WebDAV (e2e)', () => {
 
   describe('PUT with non-XML Content-Types (stream preservation)', () => {
     const testFilePath = `/webdav/personal/test-content-type-${randomUUID()}.txt`
-    const auth = 'Basic am86cGFzc3dvcmQ='
 
     afterEach(async () => {
       // Cleanup: delete the test file if it exists
