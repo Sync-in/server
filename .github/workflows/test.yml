@@ -69,6 +69,8 @@ jobs:
         run: npm ci
 
       - name: Build backend and frontend
+        env:
+          BUILD_SKIP_PDFJS: '1'
         run: npm run build
 
       - name: Configure test environment
