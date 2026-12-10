@@ -141,7 +141,7 @@
             type="button">
       <svg [lucideIcon]="icons.LucideEllipsis"></svg>
     </button>
-    <ul *dropdownMenu class="dropdown-menu" role="menu">
+    <ul *dropdownMenu class="dropdown-menu file-actions-menu" role="menu">
       @if (selection().length === 1) {
         @if (selection()[0]) {
           <li role="menuitem">

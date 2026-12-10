@@ -47,6 +47,8 @@ import type { FileFavorite, FileFavoriteIdentity } from '@sync-in-server/backend
 import type { FileRecent } from '@sync-in-server/backend/src/applications/files/recents/schemas/file-recent.interface'
 import {
   API_FILES_VERSIONS,
+  API_FILES_VERSIONS_DELETE,
+  API_FILES_VERSIONS_DELETE_ALL,
   API_FILES_VERSIONS_DOWNLOAD,
   API_FILES_VERSIONS_NAME,
   API_FILES_VERSIONS_RESTORE
@@ -194,6 +196,14 @@ export class FilesService {
 
   setVersionName(encodedPath: string, revisionId: string, name: string | null) {
     return this.http.patch<void>(`${API_FILES_VERSIONS_NAME}/${revisionId}/${encodedPath}`, { name })
+  }
+
+  deleteVersion(encodedPath: string, revisionId: string) {
+    return this.http.delete<void>(`${API_FILES_VERSIONS_DELETE}/${revisionId}/${encodedPath}`)
+  }
+
+  deleteAllVersions(encodedPath: string, expectedRevisionId: string) {
+    return this.http.delete<void>(`${API_FILES_VERSIONS_DELETE_ALL}/${expectedRevisionId}/${encodedPath}`)
   }
 
   offerDownload(file: FileModel, reason = 'No preview available for this file') {

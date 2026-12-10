@@ -19,6 +19,8 @@ import {
   FILE_VERSION_CACHE_PREFIX,
   FILE_VERSION_CACHE_TTL,
   FILE_VERSION_DETACHED_NAME,
+  FILE_VERSION_HISTORY_CHANGED,
+  FILE_VERSION_INACTIVE_HISTORY_AGE_MS,
   FILE_VERSION_MOVE_DIRECTORY,
   FILES_EXTERNAL_VERSIONS_HISTORY_DIRECTORY,
   FILES_VERSIONS_DIRECTORY,
@@ -33,6 +35,7 @@ describe(FilesVersionStore.name, () => {
   const shareExternalId = 1
   const { spacesPath } = configuration.applications.files
   const { enabled, minFreeSpace, retention } = configuration.applications.files.versions
+  const historyChanged = { status: 409, response: { message: 'The revision history changed during deletion', code: FILE_VERSION_HISTORY_CHANGED } }
   const cache = { set: vi.fn(), keys: vi.fn(), get: vi.fn(), compareAndSwap: vi.fn() }
   const sharesQueries = { sharesQuotaExternalPaths: vi.fn() }
   const spacesQueries = { spacesQuotaPaths: vi.fn() }
@@ -288,6 +291,207 @@ describe(FilesVersionStore.name, () => {
       expect(cache.set).toHaveBeenCalledExactlyOnceWith(genQuotaCacheKey(shareExternalId, FILE_REPOSITORY.SHARE, true), true, CACHE_QUOTA_TTL)
     }
     await expect(fs.stat(path.join(historyPath, 'revisions'))).rejects.toMatchObject({ code: 'ENOENT' })
+  })
+
+  it('deletes only the selected revision, even when it is named and newest', async () => {
+    const [older, selected] = await createRevisions(historyPath, originalNode, 2)
+    await store.setRevisionName(user, space, selected, 'Keep for review')
+
+    await expect(store.deleteRevision(user, space, selected)).resolves.toBeUndefined()
+
+    const revisions = await store.listRevisions(user, space, 25)
+    expect(revisions.map(({ revisionId }) => revisionId)).toEqual([older])
+    await expect(fs.readFile(filePath, 'utf8')).resolves.toBe('old')
+    await expect(fs.readdir(path.join(storeRoot, 'detached'))).resolves.toEqual([])
+    expect(cache.set).toHaveBeenCalledExactlyOnceWith(genQuotaCacheKey(shareExternalId, FILE_REPOSITORY.SHARE, true), true, CACHE_QUOTA_TTL)
+    await expect(store.deleteRevision(user, space, selected)).rejects.toMatchObject({ status: 404 })
+  })
+
+  it('keeps revisions when bulk deletion encounters a busy history lock', async () => {
+    const [revisionId] = await createRevisions(historyPath, originalNode, 1)
+    cache.compareAndSwap.mockResolvedValueOnce(false)
+
+    await expect(store.deleteAllRevisions(user, space, revisionId)).rejects.toMatchObject({
+      status: 409,
+      response: { message: 'The revision history is busy' }
+    })
+
+    await expect(store.revisionContent(user, space, revisionId)).resolves.toMatchObject({ size: originalNode.fingerprint.size })
+    expect(cache.set).not.toHaveBeenCalled()
+  })
+
+  it('clears all published archives and preserves the live file and its metadata', async () => {
+    const [named, damaged] = await createRevisions(historyPath, originalNode, 3)
+    await store.setRevisionName(user, space, named, 'Keep for review')
+    await fs.unlink(path.join(historyPath, 'revisions', damaged, 'content'))
+    await fs.mkdir(path.join(historyPath, 'revisions', 'unrelated'))
+
+    await expect(store.deleteAllRevisions(user, space, named)).resolves.toBeUndefined()
+    await expect(store.deleteAllRevisions(user, space, named)).rejects.toMatchObject(historyChanged)
+
+    await expect(store.listRevisions(user, space, 25)).resolves.toEqual([])
+    await expect(fs.readdir(path.join(historyPath, 'revisions'))).resolves.toEqual(['unrelated'])
+    await expect(fs.readdir(path.join(storeRoot, 'detached'))).resolves.toEqual([])
+    await expect(fs.readFile(path.join(historyPath, 'node.json'), 'utf8')).resolves.toBe(JSON.stringify(originalNode))
+    await expect(fs.readFile(filePath, 'utf8')).resolves.toBe('old')
+    expect(cache.set).toHaveBeenCalledExactlyOnceWith(genQuotaCacheKey(shareExternalId, FILE_REPOSITORY.SHARE, true), true, CACHE_QUOTA_TTL)
+  })
+
+  it('rejects a stale bulk deletion even if the old revision ID exists under a different lineage', async () => {
+    const [, , expectedRevisionId] = await createRevisions(historyPath, originalNode, 3)
+    const previousHistory = path.join(root, 'previous-history')
+    await fs.rename(historyPath, previousHistory)
+    await expect(store.deleteAllRevisions(user, space, expectedRevisionId)).rejects.toMatchObject(historyChanged)
+    expect(cache.compareAndSwap).not.toHaveBeenCalled()
+
+    const newNode = { ...originalNode, lineageId: 'replacement-lineage' }
+    const replacementRevisions = await createRevisions(historyPath, newNode, 2)
+    await fs.writeFile(path.join(historyPath, 'node.json'), JSON.stringify(newNode))
+    const revisionsPath = path.join(historyPath, 'revisions')
+    // An ID-shaped directory alone does not establish that its manifest belongs to the active history.
+    await fs.cp(path.join(previousHistory, 'revisions', expectedRevisionId), path.join(revisionsPath, expectedRevisionId), { recursive: true })
+    replacementRevisions.push(expectedRevisionId)
+
+    await expect(store.deleteAllRevisions(user, space, expectedRevisionId)).rejects.toMatchObject(historyChanged)
+    expect((await fs.readdir(revisionsPath)).sort()).toEqual(replacementRevisions)
+    expect(cache.set).not.toHaveBeenCalled()
+  })
+
+  it('keeps a revision published after a bulk deletion selects its archives', async () => {
+    const [existingRevision] = await createRevisions(historyPath, originalNode, 2)
+    const write = await store.prepareWrite(user, space, filePath)
+    if (!write?.preparedRevision) throw new Error('Revision was not prepared')
+    const { revisionId } = write.preparedRevision.revision
+    const rename = fs.rename.bind(fs)
+    const firstDetach = vi.spyOn(fs, 'rename').mockImplementationOnce(async (from, to) => {
+      await fs.writeFile(filePath, 'new content')
+      await expect(store.recordWrite(write, user)).resolves.toBe(true)
+      await rename(from, to)
+    })
+    try {
+      await expect(store.deleteAllRevisions(user, space, existingRevision)).resolves.toBeUndefined()
+    } finally {
+      firstDetach.mockRestore()
+    }
+
+    const revisions = await store.listRevisions(user, space, 25)
+    expect(revisions.map((revision) => revision.revisionId)).toEqual([revisionId])
+    await expect(fs.readFile(filePath, 'utf8')).resolves.toBe('new content')
+  })
+
+  it('keeps remaining archives retriable if a bulk purge reports that the history changed', async () => {
+    const [remaining, removed] = await createRevisions(historyPath, originalNode, 2)
+    const rename = fs.rename.bind(fs)
+    const detachError = Object.assign(new Error('Cannot detach revision'), { code: 'ENOENT' })
+    const detach = vi.spyOn(fs, 'rename').mockImplementationOnce(rename).mockRejectedValueOnce(detachError)
+    try {
+      await expect(store.deleteAllRevisions(user, space, removed)).rejects.toMatchObject(historyChanged)
+    } finally {
+      detach.mockRestore()
+    }
+
+    await expect(fs.readdir(path.join(storeRoot, 'detached'))).resolves.toEqual([])
+    await expect(fs.readdir(path.join(historyPath, 'revisions'))).resolves.toEqual([remaining])
+    expect(cache.set).toHaveBeenCalledExactlyOnceWith(genQuotaCacheKey(shareExternalId, FILE_REPOSITORY.SHARE, true), true, CACHE_QUOTA_TTL)
+
+    await expect(store.deleteAllRevisions(user, space, remaining)).resolves.toBeUndefined()
+    await expect(store.listRevisions(user, space, 25)).resolves.toEqual([])
+  })
+
+  it('keeps the tracked author and write time after deleting the last revision and running daily cleanup', async () => {
+    const [revisionId] = await createRevisions(historyPath, originalNode, 1)
+    const actor = new UserModel({ id: 2, login: 'bob', firstName: 'Bob', email: 'bob@example.test' })
+    const nodePath = path.join(historyPath, 'node.json')
+
+    await store.deleteRevision(actor, space, revisionId)
+    await expect(store.listRevisions(actor, space, 25)).resolves.toEqual([])
+    await expect(fs.readFile(nodePath, 'utf8')).resolves.toBe(JSON.stringify(originalNode))
+    await store.pruneRepository(
+      { type: 'external', externalPath: root, relativePath: '' },
+      new Set(),
+      Date.now() + 2 * FILE_VERSION_ABANDONED_GRACE_MS
+    )
+    await expect(fs.readFile(nodePath, 'utf8')).resolves.toBe(JSON.stringify(originalNode))
+    await expect(fs.readFile(filePath, 'utf8')).resolves.toBe('old')
+
+    const write = await store.prepareWrite(actor, space, filePath)
+    if (!write) throw new Error('Overwrite was not tracked')
+    await fs.writeFile(filePath, 'new content')
+    await expect(store.recordWrite(write, actor)).resolves.toBe(true)
+
+    const node = JSON.parse(await fs.readFile(nodePath, 'utf8')) as FileVersionNode
+    expect(node).toMatchObject({ lineageId: originalNode.lineageId, author: { login: actor.login } })
+    const [captured] = await store.listRevisions(actor, space, 25)
+    expect(captured).toMatchObject({ author: originalNode.author, writtenAt: originalNode.writtenAt })
+    const content = await store.revisionContent(actor, space, captured.revisionId)
+    await expect(fs.readFile(content.path, 'utf8')).resolves.toBe('old')
+  })
+
+  it('publishes a prepared revision when cache locking is unavailable', async () => {
+    const write = await store.prepareWrite(user, space, filePath)
+    if (!write?.preparedRevision) throw new Error('Revision was not prepared')
+    await fs.writeFile(filePath, 'new content')
+    cache.compareAndSwap.mockRejectedValue(new Error('Cache unavailable'))
+
+    await expect(store.recordWrite(write, user)).resolves.toBe(true)
+    expect(cache.compareAndSwap).not.toHaveBeenCalled()
+    await expect(store.revisionContent(user, space, write.preparedRevision.revision.revisionId)).resolves.toMatchObject({ size: 3 })
+  })
+
+  it.each([false, true])('expires old tracking metadata and empty mirror parents (empty revisions directory: %s)', async (hasRevisionDir) => {
+    const sourcePath = path.join(root, 'notes', 'nested', 'tracked.txt')
+    await fs.mkdir(path.dirname(sourcePath), { recursive: true })
+    const creation = await store.prepareWrite(user, space, sourcePath)
+    if (!creation) throw new Error('Creation was not tracked')
+    await fs.writeFile(sourcePath, 'old')
+    await store.recordWrite(creation, user)
+    if (hasRevisionDir) await fs.mkdir(path.join(creation.target.historyPath, 'revisions'))
+    const nodePath = path.join(creation.target.historyPath, 'node.json')
+    const nodeMtime = (await fs.stat(nodePath)).mtimeMs
+    const repository = { type: 'external' as const, externalPath: root, relativePath: '' }
+
+    await store.pruneRepository(repository, new Set(), nodeMtime + FILE_VERSION_INACTIVE_HISTORY_AGE_MS - 1)
+    await expect(fs.stat(nodePath)).resolves.toBeDefined()
+
+    await store.pruneRepository(repository, new Set(), nodeMtime + FILE_VERSION_INACTIVE_HISTORY_AGE_MS)
+    await expect(fs.stat(path.join(storeRoot, 'active', 'notes'))).rejects.toMatchObject({ code: 'ENOENT' })
+    await expect(fs.readFile(sourcePath, 'utf8')).resolves.toBe('old')
+  })
+
+  it('keeps old tracking metadata when its history still contains a revision', async () => {
+    const [revisionId] = await createRevisions(historyPath, originalNode, 1)
+    const nodePath = path.join(historyPath, 'node.json')
+    const now = (await fs.stat(nodePath)).mtimeMs + FILE_VERSION_INACTIVE_HISTORY_AGE_MS
+
+    await store.pruneRepository({ type: 'external', externalPath: root, relativePath: '' }, new Set(), now)
+
+    await expect(fs.readFile(nodePath, 'utf8')).resolves.toBe(JSON.stringify(originalNode))
+    await expect(store.revisionContent(user, space, revisionId)).resolves.toBeDefined()
+  })
+
+  it('keeps a populated history moved into an inactive path while daily cleanup is preparing to detach it', async () => {
+    const now = (await fs.stat(path.join(historyPath, 'node.json'))).mtimeMs + FILE_VERSION_INACTIVE_HISTORY_AGE_MS
+    const replacement = path.join(root, 'replacement-history')
+    const replacementNode = { ...originalNode, lineageId: 'replacement-lineage' }
+    const [revisionId] = await createRevisions(replacement, replacementNode, 1)
+    await fs.writeFile(path.join(replacement, 'node.json'), JSON.stringify(replacementNode))
+    const detached = path.join(storeRoot, 'detached')
+    const mkdir = fs.mkdir.bind(fs)
+    const prepareDetach = vi.spyOn(fs, 'mkdir').mockImplementation(async (directory, options) => {
+      if (directory === detached) {
+        await fs.rename(historyPath, path.join(root, 'original-history'))
+        await fs.rename(replacement, historyPath)
+      }
+      return mkdir(directory, options)
+    })
+    try {
+      await store.pruneRepository({ type: 'external', externalPath: root, relativePath: '' }, new Set(), now)
+      expect(prepareDetach).toHaveBeenCalledWith(detached, expect.anything())
+    } finally {
+      prepareDetach.mockRestore()
+    }
+
+    await expect(store.revisionContent(user, space, revisionId)).resolves.toBeDefined()
   })
 
   it('retries a partially removed external revision during the daily cleanup', async () => {

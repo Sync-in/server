@@ -1,7 +1,7 @@
 import {
   Body,
   Controller,
-  ForbiddenException,
+  Delete,
   Get,
   Head,
   HttpCode,
@@ -23,7 +23,6 @@ import { GetSpace } from '../../spaces/decorators/space.decorator.js'
 import { SpaceGuard } from '../../spaces/guards/space.guard.js'
 import type { FastifySpaceRequest } from '../../spaces/interfaces/space-request.interface.js'
 import type { SpaceEnv } from '../../spaces/models/space-env.model.js'
-import { canModifySpaceEnv } from '../../spaces/utils/permissions.js'
 import { USER_ROLE } from '../../users/constants/user.js'
 import { UserHaveRole } from '../../users/decorators/roles.decorator.js'
 import { GetUser } from '../../users/decorators/user.decorator.js'
@@ -33,7 +32,6 @@ import { API_FILES_VERSIONS, FILES_VERSIONS_ROUTE } from './constants/routes.js'
 import { fileVersionNameUpdateSchema, fileVersionRevisionIdSchema, fileVersionsLimitSchema } from './dto/file-versions.dto.js'
 import type { FileVersionNameUpdate, FileVersionsPage } from './interfaces/file-version-access.interface.js'
 import { FilesVersionRestore } from './services/files-version-restore.service.js'
-import { FilesVersionStore } from './services/files-version-store.service.js'
 import { FilesVersions } from './services/files-versions.service.js'
 
 @Controller(API_FILES_VERSIONS)
@@ -41,22 +39,18 @@ import { FilesVersions } from './services/files-versions.service.js'
 @UseGuards(UserRolesGuard, SpaceGuard)
 export class FilesVersionsController {
   constructor(
-    private readonly store: FilesVersionStore,
     private readonly filesVersions: FilesVersions,
     private readonly versionRestore: FilesVersionRestore
   ) {}
 
   @Get('*')
-  async list(
+  list(
     @GetUser() user: UserModel,
     @GetSpace() space: SpaceEnv,
     @Query('limit', { schema: fileVersionsLimitSchema }) limit = 25,
     @Query('before', { schema: fileVersionRevisionIdSchema.optional() }) before?: string
   ): Promise<FileVersionsPage> {
-    return {
-      versions: await this.store.listRevisions(user, space, limit, before),
-      canRestore: canModifySpaceEnv(space)
-    }
+    return this.filesVersions.listRevisions(user, space, limit, before)
   }
 
   @Head(`${FILES_VERSIONS_ROUTE.DOWNLOAD}/:revisionId/*`)
@@ -86,8 +80,6 @@ export class FilesVersionsController {
     @Param('revisionId', { schema: fileVersionRevisionIdSchema }) revisionId: string,
     @Body({ schema: fileVersionNameUpdateSchema }) update: FileVersionNameUpdate
   ): Promise<void> {
-    // Metadata edits can release versions for pruning even when the quota is exceeded.
-    if (!canModifySpaceEnv(space)) throw new ForbiddenException('You are not allowed to do this action')
     return this.filesVersions.setRevisionName(user, space, revisionId, update.name)
   }
 
@@ -100,5 +92,27 @@ export class FilesVersionsController {
     @Param('revisionId', { schema: fileVersionRevisionIdSchema }) revisionId: string
   ): Promise<void> {
     return this.versionRestore.restore(user, space, revisionId)
+  }
+
+  @Delete(`${FILES_VERSIONS_ROUTE.DELETE}/:revisionId/*`)
+  @SkipSpacePermissionsCheck()
+  @HttpCode(HttpStatus.NO_CONTENT)
+  deleteRevision(
+    @GetUser() user: UserModel,
+    @GetSpace() space: SpaceEnv,
+    @Param('revisionId', { schema: fileVersionRevisionIdSchema }) revisionId: string
+  ): Promise<void> {
+    return this.filesVersions.deleteRevision(user, space, revisionId)
+  }
+
+  @Delete(`${FILES_VERSIONS_ROUTE.DELETE_ALL}/:expectedRevisionId/*`)
+  @SkipSpacePermissionsCheck()
+  @HttpCode(HttpStatus.NO_CONTENT)
+  deleteAllRevisions(
+    @GetUser() user: UserModel,
+    @GetSpace() space: SpaceEnv,
+    @Param('expectedRevisionId', { schema: fileVersionRevisionIdSchema }) expectedRevisionId: string
+  ): Promise<void> {
+    return this.filesVersions.deleteAllRevisions(user, space, expectedRevisionId)
   }
 }

@@ -23,13 +23,7 @@
 
 
     > span {
-      display: flex;
-      align-items: center;
-
-      > .lucide {
-        margin-right: 0.4rem;
-        font-size: $font-size-md;
-      }
+      @include app-menu-icon-label;
     }
   }
   > [role='separator'] {

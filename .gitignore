@@ -18,3 +18,4 @@ frontend/bazel-out
 circular-dependencies.png
 backend/src/applications/files/search/assets/ocr-languages/*.traineddata
 .husky/_/
+tsconfig.tsbuildinfo

@@ -1,4 +1,4 @@
-import { HttpException, Injectable, Logger, type StreamableFile } from '@nestjs/common'
+import { ForbiddenException, HttpException, Injectable, Logger, type StreamableFile } from '@nestjs/common'
 import type { FastifyReply } from 'fastify'
 import mime from 'mime-types'
 import { randomUUID } from 'node:crypto'
@@ -6,8 +6,11 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import { toErrorMessage } from '../../../../common/errors.js'
 import { Cache } from '../../../../infrastructure/cache/cache.service.js'
+import { SPACE_ROLE } from '../../../spaces/constants/spaces.js'
 import type { FastifySpaceRequest } from '../../../spaces/interfaces/space-request.interface.js'
 import type { SpaceEnv } from '../../../spaces/models/space-env.model.js'
+import { SpacesQueries } from '../../../spaces/services/spaces-queries.service.js'
+import { canModifySpaceEnv } from '../../../spaces/utils/permissions.js'
 import type { UserModel } from '../../../users/models/user.model.js'
 import { CACHE_QUOTA_TTL } from '../../core/constants/cache.js'
 import type { FileEventType } from '../../core/interfaces/file-event.interface.js'
@@ -15,6 +18,7 @@ import { FileError, SourceCleanupError } from '../../core/models/file-error.js'
 import { existingParentPath, fileName, genHash } from '../../core/utils/files.js'
 import { SendFile } from '../../core/utils/send-file.js'
 import { FILE_VERSION_CACHE_PREFIX, FILE_VERSION_CACHE_TTL } from '../constants/versions.js'
+import type { FileVersionsPage } from '../interfaces/file-version-access.interface.js'
 import type {
   FileVersionDetachGuard,
   FileVersionDetachTarget,
@@ -37,9 +41,15 @@ export class FilesVersions {
 
   constructor(
     private readonly cache: Cache,
-    private readonly store: FilesVersionStore
+    private readonly store: FilesVersionStore,
+    private readonly spacesQueries: SpacesQueries
   ) {
     // The cache groups retention work across workers. The store keeps the history on disk.
+  }
+
+  async listRevisions(user: UserModel, space: SpaceEnv, limit: number, before?: string): Promise<FileVersionsPage> {
+    const versions = await this.store.listRevisions(user, space, limit, before)
+    return { versions, canRestore: canModifySpaceEnv(space), canDelete: await this.canDeleteRevision(user, space) }
   }
 
   async download(req: FastifySpaceRequest, res: FastifyReply, revisionId: string): Promise<StreamableFile> {
@@ -61,8 +71,35 @@ export class FilesVersions {
   }
 
   async setRevisionName(user: UserModel, space: SpaceEnv, revisionId: string, name: string | null): Promise<void> {
+    // Metadata edits can release versions for pruning even when the quota is exceeded.
+    if (!canModifySpaceEnv(space)) throw new ForbiddenException('You are not allowed to do this action')
     const location = await this.store.setRevisionName(user, space, revisionId, name)
     if (name === null) await this.markHistories([location])
+  }
+
+  async deleteRevision(user: UserModel, space: SpaceEnv, revisionId: string): Promise<void> {
+    if (!(await this.canDeleteRevision(user, space))) throw new ForbiddenException('You are not allowed to delete file versions')
+    await this.store.deleteRevision(user, space, revisionId)
+  }
+
+  async deleteAllRevisions(user: UserModel, space: SpaceEnv, expectedRevisionId: string): Promise<void> {
+    if (!(await this.canDeleteRevision(user, space))) throw new ForbiddenException('You are not allowed to delete file versions')
+    await this.store.deleteAllRevisions(user, space, expectedRevisionId)
+  }
+
+  private async canDeleteRevision(user: UserModel, space: SpaceEnv): Promise<boolean> {
+    if (user.isLink || space.inTrashRepository || !space.dbFile || space.dbFile.inTrash) return false
+    const { ownerId, shareExternalId, spaceId } = space.dbFile
+    if (shareExternalId) return user.isAdmin
+    if (ownerId) return user.id === ownerId
+    if (!spaceId) return false
+    if (!space.inSharesRepository) return space.role === SPACE_ROLE.IS_MANAGER
+
+    // A share carries its own permissions. Resolve the caller's role in the backing space.
+    const source = space.root?.file?.space
+    if (source?.id !== spaceId) return false
+    const permissions = await this.spacesQueries.permissions(user.id, source.alias, null)
+    return permissions?.id === spaceId && permissions.role === SPACE_ROLE.IS_MANAGER
   }
 
   async prepareWrite(

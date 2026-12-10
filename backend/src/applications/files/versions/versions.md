@@ -3,14 +3,15 @@
 The filesystem holds the complete history, including revision contents and metadata. Existing application services resolve
 spaces, storage bindings and current permissions. The scheduler uses those services to find storage for retention.
 
-Capture covers personal and collaborative spaces, their external roots and root external shares. The API lists, downloads and restores
-revisions of active regular files. Ordinary and child shares use the history of the backing file under their current permissions.
+Capture covers personal and collaborative spaces, their external roots and root external shares. The API lists, downloads, restores,
+names and deletes revisions of active regular files. Ordinary and child shares use the history of the backing file under their current
+permissions.
 
 ## Listing and access
 
 ### Permissions and routes
 
-Listing, opening, downloading, restoring and naming revisions require access outside a public link. An eligible overwrite through
+Listing, opening, downloading, restoring, naming and deleting revisions require access outside a public link. An eligible overwrite through
 an editable public link can create a revision according to the source's versioning settings.
 
 ```text
@@ -18,13 +19,16 @@ GET      /api/app/spaces/versions/*
 HEAD|GET /api/app/spaces/versions/download/:revisionId/*
 POST     /api/app/spaces/versions/restore/:revisionId/*
 PATCH    /api/app/spaces/versions/name/:revisionId/*
+DELETE   /api/app/spaces/versions/delete/:revisionId/*
+DELETE   /api/app/spaces/versions/delete-all/:expectedRevisionId/*
 ```
 
 ### Listing and downloading
 
-Listing and downloading require read permission. Listing returns `{ versions, canRestore }` with an empty `versions` array if the
-history is absent or empty. Each revision has `revisionId`, `capturedAt`, `writtenAt`, `author`, `size`, and `name` if it has one.
-The `canRestore` field indicates whether the caller has modification permission.
+Listing and downloading require read permission. Listing returns `{ versions, canRestore, canDelete }` with an empty `versions`
+array if the history is absent or empty. Each revision has `revisionId`, `capturedAt`, `writtenAt`, `author`, `size`, and `name` if it
+has one. The `canRestore` field indicates whether the caller has modification permission. The `canDelete` field indicates whether the
+caller can [delete revisions](#deleting-revisions) through the current access path.
 
 | Parameter | Value |
 |---|---|
@@ -52,6 +56,49 @@ Naming or renaming a revision requires modification permission. A body such as `
 `revision.json` manifest. The server trims leading and trailing whitespace and accepts names from 1 to 255 characters after trimming.
 Passing `{ "name": null }` removes the name and queues retention. Naming remains available when the storage quota is exceeded.
 The API returns `204 No Content` on success and `409 Conflict` if another operation holds the history lock.
+
+### Deleting revisions
+
+Deleting a revision requires read permission and the role for the source repository reached through the current access path.
+Ordinary and child shares follow their source.
+
+| Source | Who can delete revisions |
+|---|---|
+| Personal storage | The storage owner |
+| Collaborative space, including its external roots | A manager of that space |
+| Root external share, including access through a child share | A global administrator |
+
+Global administrators accessing a personal or collaborative source follow the same ownership and manager requirements. Independent
+bindings can grant different deletion permissions to the same external history. Removing a revision removes it for every binding to that
+history.
+
+Manual deletion can remove any listed revision, including a named revision or the last revision in the history. The current file
+remains available. A local opt-out leaves deletion available to callers with the required permissions.
+
+The server validates the revision and atomically moves its directory to `detached/purge-<uuid>` under the history lock shared with
+naming and pruning. The API returns `204 No Content` on success. If the revision is missing, it returns `404 Not Found` and the
+interface refreshes the list. If the history lock is busy, it returns `409 Conflict`. The interface reports the temporary lock and
+leaves the confirmation open so the user can retry.
+Once the archive is removed from disk, the server queues a quota refresh when the quota context is available. If disk cleanup fails,
+the daily pass retries it.
+
+Deleting the last revision leaves `node.json` in place. Until [daily cleanup](#daily-cleanup-and-recovery) detaches the history,
+a later overwrite can use the tracked author and write time if the archived content's fingerprint still matches.
+
+The trash button in the Versions panel deletes all revisions of the selected file, including named revisions. The confirmation
+identifies the file and explains that its current contents are kept. This action uses the same permissions as single-revision deletion
+and leaves `node.json` in place.
+
+When the confirmation opens, the panel saves the ID of the newest revision it displays. Under the history lock, the server verifies
+that this revision still belongs to the file before detaching any revision. A stale ID returns `409 Conflict` with code
+`REVISION_HISTORY_CHANGED`.
+The same code applies if the history changes during deletion. Revisions already detached remain removed. The panel closes the
+confirmation and refreshes the list so a new purge requires a new confirmation.
+
+The server selects all revision directories, independently of pagination, and detaches each one. The ID in the request only verifies
+the history. A revision published after the selection may remain. The API returns `204 No Content` on success and `409 Conflict`
+while the history lock is busy. In the latter case, the panel leaves the confirmation open so the user can retry.
+The panel refreshes the list after deletion.
 
 ### Restoration
 
@@ -130,9 +177,10 @@ toward the storage quota.
 After a successful write, `FilesEventManager` uses `FileEvent` to mark a published revision for retention through `FilesVersions`.
 After a failed write, `FilesVersions` marks retention directly if it publishes a revision and schedules a quota refresh if it publishes
 or keeps a copy in `pending`.
-The retention marker contains the repository identity, a relative file path and a concurrency token. The scheduler resolves native paths from
-the login or alias. On external storage, the canonical root path and the relative file path identify the marker across bindings. The scheduler
-checks the current external bindings before applying retention to their markers. It runs on one worker and handles markers every five minutes.
+The retention marker queues work and contains the repository identity, a relative file path and a concurrency token. The history
+lock is acquired separately when pruning runs. The scheduler resolves native paths from the login or alias. On external storage,
+the canonical root path and the relative file path identify the marker across bindings. The scheduler checks the current external
+bindings before applying retention to their markers. It runs on one worker and handles markers every five minutes.
 It keeps a marker for retry if an error interrupts validation or moving a selected revision to `detached/purge-<uuid>`. After the move,
 it can acknowledge the marker if it still matches the one it read. The daily pass resumes deletion and also processes histories whose
 markers were lost.
@@ -141,7 +189,7 @@ markers were lost.
 `detached/purge-<uuid>` before deletion. The daily pass can finish these deletions after an interruption, including when the
 manifest has already been removed.
 
-Naming and pruning share a five-minute cache lock per history. Pruning releases it after moving the selected revisions to
+Naming, manual deletion and pruning share a five-minute cache lock per history. Pruning releases it after moving the selected revisions to
 `detached`, before deleting them. If the lock expires before a selected revision is moved, a concurrent request can name that
 revision successfully and the ongoing purge can still remove it based on its earlier selection. This race is an accepted
 limitation. The lock expires automatically so an interrupted worker cannot leave the history locked indefinitely.
@@ -149,8 +197,18 @@ limitation. The lock expires automatically so an interrupted worker cannot leave
 ### Daily cleanup and recovery
 
 The scheduler discovers repositories and scans the active and trash trees in each real version root once per day. It removes abandoned
-captures in `pending` and detached histories after a 24-hour grace period. History branches move to `detached/<timestamp>-<uuid>`.
-The timestamp records detachment time in epoch milliseconds.
+captures in `pending` and detached obsolete histories after a 24-hour grace period. Obsolete branches move to `detached/<timestamp>-<uuid>`.
+The timestamp records detachment time in epoch milliseconds. The daily scan removes empty mirror folders from the bottom up
+when the corresponding source folders still exist.
+
+The daily pass can detach a metadata-only branch when `node.json` was last modified at least 90 days ago and its `revisions`
+directory is absent or empty. It checks the branch identity before moving it to `detached/purge-<uuid>` and attempts cleanup immediately.
+This leaves the current file in place. The next tracked write starts a new branch. If it captures a revision, the
+[first-revision attribution rule](#metadata) applies.
+
+Both empty-folder cleanup and metadata-only branch cleanup use filesystem checks and can overlap with publication. In a rare overlap,
+cleanup can remove the publication path before a revision is published. The [usual publication failure rules](#staging-and-publication)
+apply.
 
 If the `moves` directory is inaccessible, the daily pass skips orphan detachment in that repository and continues retention for existing
 files and cleanup of `pending` and `detached`. For histories with a valid `node.json`, the daily pass checks revision directories
@@ -257,8 +315,8 @@ filesystems, publication returns `409 Conflict` and preserves the existing file.
 
 ### Concurrent writes
 
-When authorized writes to the same file overlap, more than one write may capture the same previous content. An intermediate state
-can therefore be missing from the history regardless of the retention mode.
+Revision capture is best effort when authorized overwrites of the same file proceed concurrently. More than one write may capture
+the same previous content, so an intermediate state can be missing from the history regardless of the retention mode.
 
 Each complete WebDAV PUT that overwrites an eligible file can capture a revision. WebDAV clients that need to protect an editing session
 acquire an exclusive lock and serialize their writes to the destination. Sync-in checks existing locks on PUT.

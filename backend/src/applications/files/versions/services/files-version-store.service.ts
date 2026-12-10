@@ -10,14 +10,17 @@ import type { SpaceEnv } from '../../../spaces/models/space-env.model.js'
 import { temporaryRootFromSpace } from '../../../spaces/utils/paths.js'
 import { UserModel } from '../../../users/models/user.model.js'
 import { isSafePathSegment } from '../../../users/utils/login.js'
+import { CACHE_QUOTA_TTL } from '../../core/constants/cache.js'
 import { FILE_REPOSITORY } from '../../core/constants/operations.js'
 import type { FileDBProps } from '../../core/interfaces/file-db-props.interface.js'
 import { FileError } from '../../core/models/file-error.js'
-import { filePathIdentity, fileSize, isPathInside, removeFiles, writeFromStream } from '../../core/utils/files.js'
+import { dirHasChildren, filePathIdentity, fileSize, isPathInside, removeFiles, writeFromStream } from '../../core/utils/files.js'
 import { genQuotaCacheKey, quotaCacheKeyFromSpace } from '../../quota/utils/quota.js'
 import {
   FILE_VERSION_ABANDONED_GRACE_MS,
   FILE_VERSION_DETACHED_NAME,
+  FILE_VERSION_HISTORY_CHANGED,
+  FILE_VERSION_INACTIVE_HISTORY_AGE_MS,
   FILE_VERSION_LABEL_MAX_LENGTH,
   FILE_VERSION_MOVE_DIRECTORY,
   FILE_VERSION_PENDING_PREFIX,
@@ -177,6 +180,103 @@ export class FilesVersionStore {
       if (code === 'ENOENT' || code === 'ENOTDIR') throw new NotFoundException('Revision not found', { cause: error })
       if (code === 'ENOSPC' || code === 'EDQUOT') throw new HttpException('Insufficient storage', HttpStatus.INSUFFICIENT_STORAGE, { cause: error })
       throw error
+    }
+  }
+
+  async deleteRevision(user: UserModel, space: SpaceEnv, revisionId: string): Promise<void> {
+    if (!FILE_VERSION_REVISION_NAME.test(revisionId)) throw new NotFoundException('Revision not found')
+    const history = await this.activeRevisionHistory(user, space)
+    if (!history) throw new NotFoundException('Revision not found')
+    const { target, revisions, lineageId } = history
+    let detachedRevision: string | undefined
+    try {
+      detachedRevision = await this.withHistoryLock(lineageId, async () => {
+        const original = await fileStats(revisions)
+        if (!original?.isDirectory() || (await this.readHistoryNode(target.historyPath))?.lineageId !== lineageId) {
+          throw new NotFoundException('Revision not found')
+        }
+        const { directory } = await this.requireRevision(revisions, revisionId, lineageId)
+        const detached = path.join(target.storeRoot, 'detached')
+        await checkDirectory(target.storeAnchor, detached, true)
+        // A move or a recreated file may have replaced the history without taking the lock.
+        const current = await fileStats(revisions)
+        if (!current?.isDirectory() || current.dev !== original.dev || current.ino !== original.ino) {
+          throw new NotFoundException('Revision not found')
+        }
+        // Remove only the requested revision so future captures can still use the tracked metadata.
+        return this.detachRevisionForPurge(directory, detached)
+      })
+      if (!detachedRevision) throw new ConflictException('The revision history is busy')
+    } catch (error) {
+      const { code } = error as NodeJS.ErrnoException
+      if (code === 'ENOENT' || code === 'ENOTDIR') throw new NotFoundException('Revision not found', { cause: error })
+      if (code === 'ENOSPC' || code === 'EDQUOT') throw new HttpException('Insufficient storage', HttpStatus.INSUFFICIENT_STORAGE, { cause: error })
+      throw error
+    }
+
+    await this.cleanupDeletedRevisions(target, [detachedRevision])
+  }
+
+  async deleteAllRevisions(user: UserModel, space: SpaceEnv, expectedRevisionId: string): Promise<void> {
+    const historyChanged = { message: 'The revision history changed during deletion', code: FILE_VERSION_HISTORY_CHANGED }
+    if (!FILE_VERSION_REVISION_NAME.test(expectedRevisionId)) throw new ConflictException(historyChanged)
+    const history = await this.activeRevisionHistory(user, space)
+    if (!history) throw new ConflictException(historyChanged)
+    const { target, revisions, lineageId } = history
+    const detachedRevisions: string[] = []
+    try {
+      const completed = await this.withHistoryLock(lineageId, async () => {
+        const original = await fileStats(revisions)
+        if (!original?.isDirectory() || (await this.readHistoryNode(target.historyPath))?.lineageId !== lineageId) {
+          throw new ConflictException(historyChanged)
+        }
+        // Verify that the file still has a revision the client saw before confirming deletion.
+        await this.requireRevision(revisions, expectedRevisionId, lineageId).catch((error: unknown) => {
+          if (error instanceof NotFoundException) throw new ConflictException(historyChanged, { cause: error })
+          throw error
+        })
+        // A later overwrite can publish a new revision without taking this lock.
+        const names = await this.revisionNames(revisions)
+        if (!names.includes(expectedRevisionId)) throw new ConflictException(historyChanged)
+        const detached = path.join(target.storeRoot, 'detached')
+        await checkDirectory(target.storeAnchor, detached, true)
+        for (const name of names) {
+          const revision = path.join(revisions, name)
+          const candidate = await fileStats(revision)
+          const current = await fileStats(revisions)
+          if (!current?.isDirectory() || current.dev !== original.dev || current.ino !== original.ino) {
+            throw new ConflictException(historyChanged)
+          }
+          if (candidate?.isDirectory()) detachedRevisions.push(await this.detachRevisionForPurge(revision, detached))
+        }
+        return true
+      })
+      if (!completed) throw new ConflictException('The revision history is busy')
+    } catch (error) {
+      const { code } = error as NodeJS.ErrnoException
+      if (code === 'ENOENT' || code === 'ENOTDIR') {
+        throw new ConflictException(historyChanged, { cause: error })
+      }
+      if (code === 'ENOSPC' || code === 'EDQUOT') throw new HttpException('Insufficient storage', HttpStatus.INSUFFICIENT_STORAGE, { cause: error })
+      throw error
+    } finally {
+      await this.cleanupDeletedRevisions(target, detachedRevisions)
+    }
+  }
+
+  private async cleanupDeletedRevisions(target: FileVersionTarget, directories: readonly string[]): Promise<void> {
+    // The daily pass can finish removing a detached revision if cleanup fails.
+    let removed = false
+    for (const directory of directories) {
+      removed = (await this.cleanup(directory)) || removed
+    }
+    if (!removed || !target.quotaEventKey) return
+    try {
+      if (!(await this.cache.set(target.quotaEventKey, true, CACHE_QUOTA_TTL))) {
+        this.logger.warn({ tag: this.cleanupDeletedRevisions.name, msg: `Could not mark ${target.quotaEventKey} for quota refresh` })
+      }
+    } catch (error) {
+      this.logger.warn({ tag: this.cleanupDeletedRevisions.name, msg: toErrorMessage(error) })
     }
   }
 
@@ -663,6 +763,7 @@ export class FilesVersionStore {
     // Stream the mirror and confirm each branch still represents the corresponding source.
     const { storeAnchor, historyPath, sourcePath } = target
     let removed = false
+    let canRemoveEmptyFolder = false
     try {
       if (sourcePath !== sourceRoot) {
         const source = await reconcileFileStats(sourcePath)
@@ -679,13 +780,23 @@ export class FilesVersionStore {
         if (source.isFile()) {
           removed = await this.pruneTemporaryManifests(historyPath, now)
           const node = await this.readHistoryNode(historyPath)
-          if (node) return (await this.pruneRevisions(target, node, now, true)).removed || removed
+          if (node) {
+            removed = (await this.pruneRevisions(target, node, now, true)).removed || removed
+            return (canDetachOrphans && (await this.pruneInactiveHistory(target, now))) || removed
+          }
         }
+        canRemoveEmptyFolder = canDetachOrphans && source.isDirectory()
       }
       for await (const entry of await fs.opendir(historyPath)) {
         if (!entry.isDirectory()) continue
         const child = { ...target, historyPath: path.join(historyPath, entry.name), sourcePath: path.join(sourcePath, entry.name) }
         removed = (await this.pruneHistories(child, sourceRoot, now, canDetachOrphans)) || removed
+      }
+      if (canRemoveEmptyFolder) {
+        // A non-recursive removal leaves entries published during the scan in place.
+        await fs.rmdir(historyPath).catch((error: NodeJS.ErrnoException) => {
+          if (error.code !== 'ENOTEMPTY' && error.code !== 'EEXIST') throw error
+        })
       }
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
@@ -693,6 +804,30 @@ export class FilesVersionStore {
       }
     }
     return removed
+  }
+
+  private async pruneInactiveHistory(target: FileVersionTarget, now: number): Promise<boolean> {
+    const { historyPath, storeAnchor, storeRoot } = target
+    const identity = await fileStats(historyPath)
+    if (!identity?.isDirectory()) return false
+    const node = await fileStats(path.join(historyPath, 'node.json'))
+    if (!node?.isFile() || Number(node.mtimeMs) > now - FILE_VERSION_INACTIVE_HISTORY_AGE_MS) return false
+
+    // Keep unexpected entries and any temporary manifest left by a publisher.
+    const entries = await fs.readdir(historyPath)
+    if (entries.some((entry) => entry !== 'node.json' && entry !== 'revisions')) return false
+    const revisions = path.join(historyPath, 'revisions')
+    const revisionsStats = await fileStats(revisions)
+    if (revisionsStats && (!revisionsStats.isDirectory() || (await dirHasChildren(revisions, false)))) return false
+
+    for await (const _ of this.pendingMoveBranches(target, true)) return false
+    const detached = path.join(storeRoot, 'detached')
+    await checkDirectory(storeAnchor, detached, true)
+    // A move may have installed a different history at this path since the eligibility checks.
+    const current = await fileStats(historyPath)
+    if (!current?.isDirectory() || current.dev !== identity.dev || current.ino !== identity.ino) return false
+    const inactiveHistory = await this.detachRevisionForPurge(historyPath, detached)
+    return this.cleanup(inactiveHistory)
   }
 
   private async pruneTemporaryManifests(directory: string, now: number): Promise<boolean> {
@@ -800,16 +935,20 @@ export class FilesVersionStore {
         if (!current?.isDirectory() || current.dev !== directory.dev || current.ino !== directory.ino) break
         const revisionPath = path.join(revisions, expired)
         if (!(await fileStats(revisionPath))?.isDirectory()) continue
-        // Move the entire revision first so a partial removal can be retried without its manifest.
-        const toRemove = path.join(detached, `purge-${randomUUID()}`)
-        await fs.rename(revisionPath, toRemove)
-        detachedRevisions.push(toRemove)
+        detachedRevisions.push(await this.detachRevisionForPurge(revisionPath, detached))
       } catch (error) {
         this.logger.warn({ tag: this.pruneRevisions.name, msg: toErrorMessage(error) })
         result.needsRetry = true
       }
     }
     return result
+  }
+
+  private async detachRevisionForPurge(revisionPath: string, detached: string): Promise<string> {
+    // Move the entire revision so partial cleanup can be retried without the manifest.
+    const destination = path.join(detached, `purge-${randomUUID()}`)
+    await fs.rename(revisionPath, destination)
+    return destination
   }
 
   private hasRevisionRetention(): boolean {

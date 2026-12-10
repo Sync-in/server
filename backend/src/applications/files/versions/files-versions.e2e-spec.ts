@@ -9,11 +9,11 @@ import path from 'node:path'
 import { configuration } from '../../../configuration/config.environment.js'
 import { Cache } from '../../../infrastructure/cache/cache.service.js'
 import type { SharesQueries } from '../../shares/services/shares-queries.service.js'
-import { SPACE_ALIAS, SPACE_OPERATION, SPACE_PERSONAL, SPACE_REPOSITORY } from '../../spaces/constants/spaces.js'
+import { SPACE_ALIAS, SPACE_OPERATION, SPACE_PERSONAL, SPACE_REPOSITORY, SPACE_ROLE } from '../../spaces/constants/spaces.js'
 import type { FastifySpaceRequest } from '../../spaces/interfaces/space-request.interface.js'
 import { SpaceEnv } from '../../spaces/models/space-env.model.js'
 import { SpacesManager } from '../../spaces/services/spaces-manager.service.js'
-import type { SpacesQueries } from '../../spaces/services/spaces-queries.service.js'
+import { SpacesQueries } from '../../spaces/services/spaces-queries.service.js'
 import { USER_PERMISSION, USER_PERMS_SEP, USER_ROLE } from '../../users/constants/user.js'
 import { UserModel } from '../../users/models/user.model.js'
 import { XML_CONTENT_TYPE } from '../../webdav/constants/webdav.js'
@@ -27,9 +27,16 @@ import { FilesMethods } from '../operations/services/files-methods.service.js'
 import { FilesUploadSessionManager } from '../operations/services/files-upload-session-manager.service.js'
 import type { FilesRecents } from '../recents/services/files-recents.service.js'
 import { FilesTasksManager } from '../tasks/services/files-tasks-manager.service.js'
-import { API_FILES_VERSIONS, API_FILES_VERSIONS_DOWNLOAD, API_FILES_VERSIONS_RESTORE } from './constants/routes.js'
+import {
+  API_FILES_VERSIONS,
+  API_FILES_VERSIONS_DELETE,
+  API_FILES_VERSIONS_DELETE_ALL,
+  API_FILES_VERSIONS_DOWNLOAD,
+  API_FILES_VERSIONS_RESTORE
+} from './constants/routes.js'
 import {
   FILE_VERSION_CACHE_PREFIX,
+  FILE_VERSION_HISTORY_CHANGED,
   FILE_VERSION_MOVE_DIRECTORY,
   FILES_EXTERNAL_VERSIONS_HISTORY_DIRECTORY,
   FILES_VERSIONS_DIRECTORY,
@@ -56,6 +63,7 @@ describe('File versioning (e2e)', () => {
     permissions: [USER_PERMISSION.SHARES, USER_PERMISSION.PERSONAL_SPACE].join(USER_PERMS_SEP)
   })
   const destinations = new Map<string, SpaceEnv>()
+  const spacePermissions = vi.fn<SpacesQueries['permissions']>()
   const cache = { set: vi.fn().mockResolvedValue(true), keys: vi.fn(), get: vi.fn(), compareAndSwap: vi.fn().mockResolvedValue(true) }
   const locks = {
     create: vi.fn().mockResolvedValue([true, { key: 'file-lock' }]),
@@ -99,6 +107,7 @@ describe('File versioning (e2e)', () => {
         FilesVersions,
         FilesVersionRestore,
         { provide: Cache, useValue: cache },
+        { provide: SpacesQueries, useValue: { permissions: spacePermissions } },
         { provide: FilesLockManager, useValue: locks },
         {
           provide: SpacesManager,
@@ -134,6 +143,8 @@ describe('File versioning (e2e)', () => {
 
   beforeEach(() => {
     destinations.clear()
+    requestUser = user
+    spacePermissions.mockReset()
     cache.set.mockClear()
     cache.compareAndSwap.mockClear()
     locks.create.mockClear()
@@ -241,6 +252,36 @@ describe('File versioning (e2e)', () => {
       expect(response.statusCode, response.body).toBe(HttpStatus.OK)
       return response.json<FileVersionsPage>().versions
     }
+
+    it('lets the personal source owner delete through a share and denies other users, including administrators', async () => {
+      await upload(destination, 'POST', 'original')
+      await upload(destination, 'PUT', 'current')
+      const [revision] = await listRevisions()
+      const segments = ['shares', 'personal-file-share']
+      const share = new SpaceEnv({
+        id: 32,
+        alias: segments[1],
+        permissions: SPACE_OPERATION.MODIFY,
+        root: {
+          id: 5,
+          alias: segments[1],
+          name: 'Personal file share',
+          permissions: SPACE_OPERATION.MODIFY,
+          owner: { id: user.id, login: user.login },
+          file: { id: 5, path: destination.dbFile.path, inTrash: false }
+        }
+      })
+      share.setup(user, SPACE_REPOSITORY.SHARES, null, [], segments)
+      destinations.set(share.url, share)
+      const url = `${API_FILES_VERSIONS_DELETE}/${revision.revisionId}/${share.url}`
+      requestUser = new UserModel({ id: 2, role: USER_ROLE.ADMINISTRATOR, permissions: USER_PERMISSION.SHARES })
+      expect((await app.inject({ method: 'DELETE', url })).statusCode).toBe(HttpStatus.FORBIDDEN)
+
+      requestUser = user
+      expect((await app.inject({ method: 'DELETE', url })).statusCode).toBe(HttpStatus.NO_CONTENT)
+      expect(await listRevisions()).toEqual([])
+      await expect(fs.readFile(destination.realPath, 'utf8')).resolves.toBe('current')
+    })
 
     it('keeps the live file on cancellation and completes an overwrite when capture is denied', async () => {
       expect((await upload(destination, 'POST', 'original')).state).toBe('complete')
@@ -436,6 +477,7 @@ describe('File versioning (e2e)', () => {
     const readOnly = `shares/read-only/${FILE_NAME}`
     const editable = `shares/editable/${FILE_NAME}`
     const restoreOldest = `${API_FILES_VERSIONS_RESTORE}/${OLDEST.revisionId}`
+    const deleteOldest = `${API_FILES_VERSIONS_DELETE}/${OLDEST.revisionId}`
 
     let filePath: string
     let historyPath: string
@@ -489,7 +531,8 @@ describe('File versioning (e2e)', () => {
             size: Buffer.byteLength(LATEST.content)
           }
         ],
-        canRestore: false
+        canRestore: false,
+        canDelete: false
       })
 
       const second = await app.inject({ method: 'GET', url: `${API_FILES_VERSIONS}/${readOnly}?limit=1&before=${LATEST.revisionId}` })
@@ -520,7 +563,9 @@ describe('File versioning (e2e)', () => {
           ['GET', `${API_FILES_VERSIONS}/${editable}`],
           ['GET', download],
           ['HEAD', download],
-          ['POST', `${restoreOldest}/${editable}`]
+          ['POST', `${restoreOldest}/${editable}`],
+          ['DELETE', `${deleteOldest}/${editable}`],
+          ['DELETE', `${API_FILES_VERSIONS_DELETE_ALL}/${OLDEST.revisionId}/${editable}`]
         ] as const) {
           expect((await app.inject({ method, url })).statusCode).toBe(HttpStatus.FORBIDDEN)
         }
@@ -537,6 +582,50 @@ describe('File versioning (e2e)', () => {
       const archived = await app.inject({ method: 'GET', url: `${API_FILES_VERSIONS_DOWNLOAD}/${revisionId}/${editable}` })
       expect(archived.statusCode, archived.body).toBe(HttpStatus.OK)
       expect(archived.body).toBe(CURRENT_CONTENT)
+    })
+
+    it('lets only administrators purge the history of an external share, even via read-only access', async () => {
+      const url = `${API_FILES_VERSIONS_DELETE_ALL}/${OLDEST.revisionId}/${readOnly}`
+      expect((await app.inject({ method: 'DELETE', url })).statusCode).toBe(HttpStatus.FORBIDDEN)
+
+      requestUser = new UserModel({ id: 2, role: USER_ROLE.ADMINISTRATOR, permissions: USER_PERMISSION.SHARES })
+      const before = await app.inject({ method: 'GET', url: `${API_FILES_VERSIONS}/${readOnly}` })
+      expect(before.json<FileVersionsPage>()).toMatchObject({ canDelete: true, canRestore: false })
+      const purged = await app.inject({ method: 'DELETE', url })
+      expect(purged.statusCode, purged.body).toBe(HttpStatus.NO_CONTENT)
+      const stale = await app.inject({ method: 'DELETE', url })
+      expect(stale.statusCode, stale.body).toBe(HttpStatus.CONFLICT)
+      expect(stale.json()).toMatchObject({ code: FILE_VERSION_HISTORY_CHANGED })
+
+      const history = await app.inject({ method: 'GET', url: `${API_FILES_VERSIONS}/${editable}` })
+      expect(history.json<FileVersionsPage>().versions).toEqual([])
+      await expect(fs.readFile(filePath, 'utf8')).resolves.toBe(CURRENT_CONTENT)
+    })
+
+    it('uses the backing space role through a share on an external space root', async () => {
+      const source = { id: 42, alias: 'team' }
+      const destination = new SpaceEnv({
+        ...destinations.get(editable),
+        root: {
+          id: 13,
+          alias: 'team-share',
+          name: 'Team share',
+          permissions: SPACE_OPERATION.MODIFY,
+          file: { id: 21, path: FILE_NAME, inTrash: false, space: source, root: { id: 3, externalPath: path.dirname(filePath) } }
+        }
+      })
+      destination.setup(user, SPACE_REPOSITORY.SHARES, null, [], ['shares', 'team-share'])
+      destinations.set(destination.url, destination)
+      spacePermissions.mockResolvedValue({ ...source, role: SPACE_ROLE.IS_MEMBER })
+      const deleteUrl = `${deleteOldest}/${destination.url}`
+      expect((await app.inject({ method: 'DELETE', url: deleteUrl })).statusCode).toBe(HttpStatus.FORBIDDEN)
+
+      spacePermissions.mockResolvedValue({ ...source, role: SPACE_ROLE.IS_MANAGER })
+      const removed = await app.inject({ method: 'DELETE', url: deleteUrl })
+      expect(removed.statusCode, removed.body).toBe(HttpStatus.NO_CONTENT)
+      expect(spacePermissions).toHaveBeenLastCalledWith(user.id, source.alias, null)
+      const throughExternalShare = await app.inject({ method: 'GET', url: `${API_FILES_VERSIONS}/${readOnly}` })
+      expect(throughExternalShare.json<FileVersionsPage>().versions.map(({ revisionId }) => revisionId)).toEqual([LATEST.revisionId])
     })
 
     it('treats a new file under a stale history as having no revisions', async () => {
