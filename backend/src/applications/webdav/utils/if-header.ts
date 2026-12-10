@@ -7,7 +7,14 @@ import { IfHeader } from '../interfaces/if-header.interface.js'
 //                    {"path":"/webdav/specs/","etag":{"mustMatch":true,"value":"\"strong ETag\""}}]
 
 const ifHeaderRegExp = /(?:<([^>]+)>)?\s*\(([^)]+)\)/g
-const ifHeaderInternalRegExp = /((not)|\[([^\]]+)\]|<(DAV:no-lock)>|<([^>]+)>|([^\s]+))/gi
+const ifHeaderInternalRegExp = /((not)|\[([^\]]+)\]|<([^>]+)>|([^\s]+))/gi
+
+// DAV:no-lock is a state token that never matches any current state (RFC 4918 section 10.4.8)
+const DAV_NO_LOCK = 'dav:no-lock'
+
+export function isNoLockToken(token: string): boolean {
+  return token.toLowerCase() === DAV_NO_LOCK
+}
 
 function parseIfHeaderInternal(path: string | undefined, group: string) {
   let match = ifHeaderInternalRegExp.exec(group)
@@ -20,17 +27,13 @@ function parseIfHeaderInternal(path: string | undefined, group: string) {
       // not
       // inverse condition
       mustMatch = false
-    } else if (match[5] || match[6]) {
-      // check if a lock token match
-      state.token = { mustMatch, value: match[5] || match[6] }
+    } else if (match[4] || match[5]) {
+      // check if a lock token match (DAV:no-lock included)
+      state.token = { mustMatch, value: match[4] || match[5] }
       mustMatch = true
     } else if (match[3]) {
       // check if etag is matching
       state.etag = { mustMatch, value: match[3] }
-      mustMatch = true
-    } else if (match[4]) {
-      // check if no lock exists (DAV:no-lock)
-      state.haveLock = { mustMatch: !mustMatch }
       mustMatch = true
     }
     match = ifHeaderInternalRegExp.exec(group)
@@ -59,5 +62,5 @@ export function extractOneToken(ifHeaders?: IfHeader[]): string {
 }
 
 export function extractAllTokens(ifHeaders?: IfHeader[]): string[] {
-  return (ifHeaders ? ifHeaders.map((i: IfHeader) => i.token?.value).filter(Boolean) : []) as string[]
+  return (ifHeaders ? ifHeaders.map((i: IfHeader) => i.token?.value).filter((t) => t && !isNoLockToken(t)) : []) as string[]
 }

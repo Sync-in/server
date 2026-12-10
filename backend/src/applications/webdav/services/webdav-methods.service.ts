@@ -44,7 +44,7 @@ import {
 } from '../constants/webdav.js'
 import { IfHeaderDecorator } from '../decorators/if-header.decorator.js'
 import { type FastifyDAVRequest, type FastifyDAVSpaceRequest } from '../interfaces/webdav.interface.js'
-import { extractAllTokens, extractOneToken } from '../utils/if-header.js'
+import { extractAllTokens, extractOneToken, isNoLockToken } from '../utils/if-header.js'
 import { DAV_ERROR_RES, LOCK_DISCOVERY, LOCK_PROP, MULTI_STATUS, PROP, PROP_STAT } from '../utils/webdav.js'
 import { xmlBuild } from '../utils/xml.js'
 import { WebDAVSpaces } from './webdav-spaces.service.js'
@@ -442,23 +442,10 @@ export class WebDAVMethods {
         lastSpaceEnv = req.space
       }
 
-      if (condition.haveLock) {
-        try {
-          const dbFile = dbFileFromSpace(req.user.id, lastSpaceEnv)
-          const match = !!(await this.filesLockManager.getLocksByPath(dbFile)).length
-          if (condition.haveLock.mustMatch !== match) {
-            errors.push(`have lock condition mismatch (${condition.haveLock.mustMatch} != ${match})`)
-            continue
-          }
-        } catch (e) {
-          errors.push(`have lock condition mismatch : ${toErrorMessage(e)}`)
-          continue
-        }
-      }
-
       if (condition.token) {
-        const token = await this.filesLockManager.getLockByToken(condition.token.value, dbFileFromSpace(req.user.id, lastSpaceEnv))
-        const match = token !== null
+        const match =
+          !isNoLockToken(condition.token.value) &&
+          (await this.filesLockManager.getLockByToken(condition.token.value, dbFileFromSpace(req.user.id, lastSpaceEnv))) !== null
         if (condition.token.mustMatch !== match) {
           errors.push(`lock token condition mismatch (${condition.token.mustMatch} != ${match})`)
           continue

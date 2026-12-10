@@ -1424,7 +1424,7 @@ describe('WebDAVMethods', () => {
         expect(filesManager.copyMove).not.toHaveBeenCalled()
       })
 
-      it('should return 412 when destination If-Header haveLock mismatches', async () => {
+      it('should return 412 when the destination If-Header condition fails', async () => {
         const dstSpace = {
           ...createBaseRequest().space,
           url: '/webdav/test/dest.txt',
@@ -1434,13 +1434,13 @@ describe('WebDAVMethods', () => {
         webDAVSpaces.spaceEnv.mockResolvedValue(dstSpace)
         vi.mocked(isPathExists).mockResolvedValue(true)
         vi.mocked(PathsUtils.dbFileFromSpace).mockReturnValue(dstSpace.dbFile)
-        filesLockManager.getLocksByPath.mockResolvedValue([{ key: 'lock1' }] as any)
+        filesLockManager.getLockByToken.mockResolvedValue(null)
         const req = createBaseRequest({
           method: 'COPY',
           dav: {
             ...createBaseRequest().dav,
             copyMove: { destination: '/webdav/test/dest.txt', isMove: false, overwrite: true },
-            ifHeaders: [{ path: '/webdav/test/dest.txt', haveLock: { mustMatch: false } }]
+            ifHeaders: [{ path: '/webdav/test/dest.txt', token: { mustMatch: true, value: 'opaquelocktoken:missing' } }]
           }
         })
         const res = createMockResponse()
@@ -1634,15 +1634,32 @@ describe('WebDAVMethods', () => {
       })
     })
 
-    describe('haveLock condition', () => {
-      it('should return true when haveLock matches (lock exists, mustMatch=true)', async () => {
-        vi.mocked(PathsUtils.dbFileFromSpace).mockReturnValue({ path: 'file.txt', spaceId: 1, inTrash: false })
-        filesLockManager.getLocksByPath.mockResolvedValue([{ key: 'lock1' }] as any)
+    describe('DAV:no-lock condition', () => {
+      it.each([
+        ['an unlocked', null],
+        ['a locked', { key: 'lock1' }]
+      ])('should return false with 412 for (<DAV:no-lock>) on %s resource', async (_, lock) => {
+        filesLockManager.getLocksByPath.mockResolvedValue(lock ? [lock as any] : [])
+        filesLockManager.getLockByToken.mockResolvedValue(lock as any)
         const req = createBaseRequest({
-          dav: {
-            ...createBaseRequest().dav,
-            ifHeaders: [{ haveLock: { mustMatch: true } }]
-          }
+          dav: { ...createBaseRequest().dav, ifHeaders: IfHeaderUtils.parseIfHeader('(<DAV:no-lock>)') }
+        })
+        const res = createMockResponse()
+
+        const result = await (service as any).evaluateIfHeaders(req, res)
+
+        expect(result).toBe(false)
+        expect(res.statusCode).toBe(HttpStatus.PRECONDITION_FAILED)
+      })
+
+      it.each([
+        ['an unlocked', null],
+        ['a locked', { key: 'lock1' }]
+      ])('should return true for (Not <DAV:no-lock>) on %s resource', async (_, lock) => {
+        filesLockManager.getLocksByPath.mockResolvedValue(lock ? [lock as any] : [])
+        filesLockManager.getLockByToken.mockResolvedValue(lock as any)
+        const req = createBaseRequest({
+          dav: { ...createBaseRequest().dav, ifHeaders: IfHeaderUtils.parseIfHeader('(Not <DAV:no-lock>)') }
         })
         const res = createMockResponse()
 
@@ -1651,13 +1668,12 @@ describe('WebDAVMethods', () => {
         expect(result).toBe(true)
       })
 
-      it('should return true when haveLock matches (no lock, mustMatch=false)', async () => {
-        vi.mocked(PathsUtils.dbFileFromSpace).mockReturnValue({ path: 'file.txt', spaceId: 1, inTrash: false })
-        filesLockManager.getLocksByPath.mockResolvedValue([])
+      it('should let a list with a missing lock token fall back to (Not <DAV:no-lock>)', async () => {
+        filesLockManager.getLockByToken.mockResolvedValue(null)
         const req = createBaseRequest({
           dav: {
             ...createBaseRequest().dav,
-            ifHeaders: [{ haveLock: { mustMatch: false } }]
+            ifHeaders: IfHeaderUtils.parseIfHeader('(<opaquelocktoken:missing>) (Not <DAV:no-lock>)')
           }
         })
         const res = createMockResponse()
@@ -1665,58 +1681,6 @@ describe('WebDAVMethods', () => {
         const result = await (service as any).evaluateIfHeaders(req, res)
 
         expect(result).toBe(true)
-      })
-
-      it('should return false with 412 when haveLock mismatches (lock exists, mustMatch=false)', async () => {
-        vi.mocked(PathsUtils.dbFileFromSpace).mockReturnValue({ path: 'file.txt', spaceId: 1, inTrash: false })
-        filesLockManager.getLocksByPath.mockResolvedValue([{ key: 'lock1' }] as any)
-        const req = createBaseRequest({
-          dav: {
-            ...createBaseRequest().dav,
-            ifHeaders: [{ haveLock: { mustMatch: false } }]
-          }
-        })
-        const res = createMockResponse()
-
-        const result = await (service as any).evaluateIfHeaders(req, res)
-
-        expect(result).toBe(false)
-        expect(res.statusCode).toBe(HttpStatus.PRECONDITION_FAILED)
-      })
-
-      it('should return false with 412 when haveLock mismatches (no lock, mustMatch=true)', async () => {
-        vi.mocked(PathsUtils.dbFileFromSpace).mockReturnValue({ path: 'file.txt', spaceId: 1, inTrash: false })
-        filesLockManager.getLocksByPath.mockResolvedValue([])
-        const req = createBaseRequest({
-          dav: {
-            ...createBaseRequest().dav,
-            ifHeaders: [{ haveLock: { mustMatch: true } }]
-          }
-        })
-        const res = createMockResponse()
-
-        const result = await (service as any).evaluateIfHeaders(req, res)
-
-        expect(result).toBe(false)
-        expect(res.statusCode).toBe(HttpStatus.PRECONDITION_FAILED)
-      })
-
-      it('should return false with 412 when haveLock lookup throws error', async () => {
-        vi.mocked(PathsUtils.dbFileFromSpace).mockReturnValue({ path: 'file.txt', spaceId: 1, inTrash: false })
-        filesLockManager.getLocksByPath.mockRejectedValue(new Error('Database error'))
-        const req = createBaseRequest({
-          dav: {
-            ...createBaseRequest().dav,
-            ifHeaders: [{ haveLock: { mustMatch: true } }]
-          }
-        })
-        const res = createMockResponse()
-
-        const result = await (service as any).evaluateIfHeaders(req, res)
-
-        expect(result).toBe(false)
-        expect(res.statusCode).toBe(HttpStatus.PRECONDITION_FAILED)
-        expect(res.body).toBe('If header condition failed')
       })
     })
 
@@ -1955,13 +1919,13 @@ describe('WebDAVMethods', () => {
       it('should evaluate multiple conditions and return true if any matches', async () => {
         vi.mocked(isPathExists).mockResolvedValue(true)
         vi.mocked(PathsUtils.dbFileFromSpace).mockReturnValue({ path: 'file.txt', spaceId: 1, inTrash: false })
-        filesLockManager.getLocksByPath.mockResolvedValue([])
+        filesLockManager.getLockByToken.mockResolvedValue(null)
         const req = createBaseRequest({
           dav: {
             ...createBaseRequest().dav,
             ifHeaders: [
-              { haveLock: { mustMatch: true } }, // Will fail (no lock)
-              { haveLock: { mustMatch: false } } // Will succeed (no lock)
+              { token: { mustMatch: true, value: 'opaquelocktoken:missing' } }, // Will fail (no such lock)
+              { token: { mustMatch: false, value: 'opaquelocktoken:missing' } } // Will succeed (no such lock)
             ]
           }
         })
