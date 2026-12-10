@@ -111,10 +111,10 @@ describe(Cache.name, () => {
   })
 
   it('should create the key & value with a TTL', async () => {
-    expect(await cache.set('foo', 'bar', 1)).toBe(true)
+    // MariaDB stores expiration in whole seconds, so allow a full second for the first read.
+    expect(await cache.set('foo', 'bar', 2)).toBe(true)
     expect(await cache.get('foo')).toBe('bar')
-    await setTimeout(2000)
-    expect(await cache.has('foo')).toBe(false)
+    await expect.poll(() => cache.has('foo'), { timeout: 3_000 }).toBe(false)
     expect(await cache.get('foo')).toBeUndefined()
   })
 
