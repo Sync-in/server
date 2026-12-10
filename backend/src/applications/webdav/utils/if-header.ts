@@ -30,8 +30,9 @@ function parseIfHeaderInternal(path: string | undefined, group: string) {
     } else if (match[4] || match[5]) {
       const token = match[4] || match[5]
       if (isNoLockToken(token)) {
-        // stored apart so the order of conditions in a list does not matter
-        state.noLock = { mustMatch }
+        // stored apart so the order of conditions in a list does not matter;
+        // a positive <DAV:no-lock> anywhere in the list makes the list fail
+        state.noLock = { mustMatch: mustMatch || state.noLock?.mustMatch === true }
       } else {
         // check if a lock token match
         state.token = { mustMatch, value: token }

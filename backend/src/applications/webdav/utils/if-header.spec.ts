@@ -21,6 +21,12 @@ describe(parseIfHeader.name, () => {
   )
 })
 
+describe(`${parseIfHeader.name} with <DAV:no-lock> and Not <DAV:no-lock> in one list`, () => {
+  it.each(['(<DAV:no-lock> Not <DAV:no-lock>)', '(Not <DAV:no-lock> <DAV:no-lock>)'])('keeps the positive condition: %s', (header) => {
+    expect(parseIfHeader(header)).toEqual([{ noLock: { mustMatch: true } }])
+  })
+})
+
 describe(extractAllTokens.name, () => {
   it.each(['(<opaquelocktoken:abc>) (Not <DAV:no-lock>)', '(<opaquelocktoken:abc> Not <DAV:no-lock>)', '(Not <DAV:no-lock> <opaquelocktoken:abc>)'])(
     'submits the lock token and not DAV:no-lock: %s',
