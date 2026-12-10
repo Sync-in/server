@@ -12,7 +12,7 @@ const ifHeaderInternalRegExp = /((not)|\[([^\]]+)\]|<([^>]+)>|([^\s]+))/gi
 // DAV:no-lock is a state token that never matches any current state (RFC 4918 section 10.4.8)
 const DAV_NO_LOCK = 'dav:no-lock'
 
-export function isNoLockToken(token: string): boolean {
+function isNoLockToken(token: string): boolean {
   return token.toLowerCase() === DAV_NO_LOCK
 }
 
@@ -28,8 +28,14 @@ function parseIfHeaderInternal(path: string | undefined, group: string) {
       // inverse condition
       mustMatch = false
     } else if (match[4] || match[5]) {
-      // check if a lock token match (DAV:no-lock included)
-      state.token = { mustMatch, value: match[4] || match[5] }
+      const token = match[4] || match[5]
+      if (isNoLockToken(token)) {
+        // stored apart so the order of conditions in a list does not matter
+        state.noLock = { mustMatch }
+      } else {
+        // check if a lock token match
+        state.token = { mustMatch, value: token }
+      }
       mustMatch = true
     } else if (match[3]) {
       // check if etag is matching
@@ -62,5 +68,5 @@ export function extractOneToken(ifHeaders?: IfHeader[]): string {
 }
 
 export function extractAllTokens(ifHeaders?: IfHeader[]): string[] {
-  return (ifHeaders ? ifHeaders.map((i: IfHeader) => i.token?.value).filter((t) => t && !isNoLockToken(t)) : []) as string[]
+  return (ifHeaders ? ifHeaders.map((i: IfHeader) => i.token?.value).filter(Boolean) : []) as string[]
 }

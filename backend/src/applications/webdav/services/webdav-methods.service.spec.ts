@@ -1682,6 +1682,20 @@ describe('WebDAVMethods', () => {
 
         expect(result).toBe(true)
       })
+
+      it.each(['(<opaquelocktoken:abc> Not <DAV:no-lock>)', '(Not <DAV:no-lock> <opaquelocktoken:abc>)'])(
+        'should check the lock token next to Not <DAV:no-lock> in the same list: %s',
+        async (header) => {
+          filesLockManager.getLockByToken.mockResolvedValue({ key: 'lock1' } as any)
+          const req = createBaseRequest({ dav: { ...createBaseRequest().dav, ifHeaders: IfHeaderUtils.parseIfHeader(header) } })
+          const res = createMockResponse()
+
+          const result = await (service as any).evaluateIfHeaders(req, res)
+
+          expect(result).toBe(true)
+          expect(filesLockManager.getLockByToken).toHaveBeenCalledWith('opaquelocktoken:abc', expect.anything())
+        }
+      )
     })
 
     describe('token condition', () => {

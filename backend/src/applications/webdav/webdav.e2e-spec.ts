@@ -146,6 +146,75 @@ describe('WebDAV (e2e)', () => {
     })
   })
 
+  describe('PUT with a DAV:no-lock If header', () => {
+    const filePath = `/webdav/personal/test-no-lock-${randomUUID()}.txt`
+    const originalContent = 'original content'
+    let lockToken: string | undefined
+
+    const getContent = async () => {
+      const res = await app.inject({ method: 'GET', url: filePath, headers: { authorization: auth } } as any)
+      expect(res.statusCode).toBe(200)
+      return res.body
+    }
+
+    beforeEach(async () => {
+      const putRes = await app.inject({
+        method: 'PUT',
+        url: filePath,
+        headers: { authorization: auth, 'content-type': 'text/plain' },
+        body: originalContent
+      } as any)
+      expect([201, 204]).toContain(putRes.statusCode)
+    })
+
+    afterEach(async () => {
+      if (lockToken) {
+        await app.inject({ method: 'UNLOCK', url: filePath, headers: { authorization: auth, 'lock-token': lockToken } } as any)
+        lockToken = undefined
+      }
+      await app.inject({ method: 'DELETE', url: filePath, headers: { authorization: auth } } as any)
+    })
+
+    it('returns 412 for (<DAV:no-lock>) on an unlocked file and keeps its content', async () => {
+      const putRes = await app.inject({
+        method: 'PUT',
+        url: filePath,
+        headers: { authorization: auth, 'content-type': 'text/plain', if: '(<DAV:no-lock>)' },
+        body: 'new content'
+      } as any)
+
+      expect(putRes.statusCode).toBe(412)
+      expect(await getContent()).toBe(originalContent)
+    })
+
+    it.each([(token: string) => `(${token} Not <DAV:no-lock>)`, (token: string) => `(Not <DAV:no-lock> ${token})`])(
+      'saves the content of the lock owner with a valid lock token and Not <DAV:no-lock> in one list (%#)',
+      async (ifHeader) => {
+        const lockRes = await app.inject({
+          method: 'LOCK',
+          url: filePath,
+          headers: { authorization: auth, 'content-type': XML_CONTENT_TYPE, timeout: 'Second-60' },
+          body: '<lockinfo xmlns="DAV:"><lockscope><exclusive/></lockscope><locktype><write/></locktype><owner>e2e</owner></lockinfo>'
+        } as any)
+        expect(lockRes.statusCode).toBe(200)
+        const returnedLockToken = lockRes.headers['lock-token']
+        const token = Array.isArray(returnedLockToken) ? returnedLockToken[0] : returnedLockToken
+        if (typeof token !== 'string' || !token) throw new Error('LOCK response did not provide a lock token')
+        lockToken = token
+
+        const putRes = await app.inject({
+          method: 'PUT',
+          url: filePath,
+          headers: { authorization: auth, 'content-type': 'text/plain', if: ifHeader(lockToken) },
+          body: 'new content'
+        } as any)
+
+        expect(putRes.statusCode).toBe(204)
+        expect(await getContent()).toBe('new content')
+      }
+    )
+  })
+
   describe('PUT with non-XML Content-Types (stream preservation)', () => {
     const testFilePath = `/webdav/personal/test-content-type-${randomUUID()}.txt`
 

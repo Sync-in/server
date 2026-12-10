@@ -44,7 +44,7 @@ import {
 } from '../constants/webdav.js'
 import { IfHeaderDecorator } from '../decorators/if-header.decorator.js'
 import { type FastifyDAVRequest, type FastifyDAVSpaceRequest } from '../interfaces/webdav.interface.js'
-import { extractAllTokens, extractOneToken, isNoLockToken } from '../utils/if-header.js'
+import { extractAllTokens, extractOneToken } from '../utils/if-header.js'
 import { DAV_ERROR_RES, LOCK_DISCOVERY, LOCK_PROP, MULTI_STATUS, PROP, PROP_STAT } from '../utils/webdav.js'
 import { xmlBuild } from '../utils/xml.js'
 import { WebDAVSpaces } from './webdav-spaces.service.js'
@@ -442,10 +442,14 @@ export class WebDAVMethods {
         lastSpaceEnv = req.space
       }
 
+      // DAV:no-lock never matches (RFC 4918 section 10.4.8): <DAV:no-lock> fails the list, Not <DAV:no-lock> always holds
+      if (condition.noLock?.mustMatch) {
+        errors.push('DAV:no-lock condition never matches')
+        continue
+      }
+
       if (condition.token) {
-        const match =
-          !isNoLockToken(condition.token.value) &&
-          (await this.filesLockManager.getLockByToken(condition.token.value, dbFileFromSpace(req.user.id, lastSpaceEnv))) !== null
+        const match = (await this.filesLockManager.getLockByToken(condition.token.value, dbFileFromSpace(req.user.id, lastSpaceEnv))) !== null
         if (condition.token.mustMatch !== match) {
           errors.push(`lock token condition mismatch (${condition.token.mustMatch} != ${match})`)
           continue
