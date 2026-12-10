@@ -442,23 +442,14 @@ export class WebDAVMethods {
         lastSpaceEnv = req.space
       }
 
-      if (condition.haveLock) {
-        try {
-          const dbFile = dbFileFromSpace(req.user.id, lastSpaceEnv)
-          const match = !!(await this.filesLockManager.getLocksByPath(dbFile)).length
-          if (condition.haveLock.mustMatch !== match) {
-            errors.push(`have lock condition mismatch (${condition.haveLock.mustMatch} != ${match})`)
-            continue
-          }
-        } catch (e) {
-          errors.push(`have lock condition mismatch : ${toErrorMessage(e)}`)
-          continue
-        }
+      // DAV:no-lock never matches (RFC 4918 section 10.4.8): <DAV:no-lock> fails the list, Not <DAV:no-lock> always holds
+      if (condition.noLock?.mustMatch) {
+        errors.push('DAV:no-lock condition never matches')
+        continue
       }
 
       if (condition.token) {
-        const token = await this.filesLockManager.getLockByToken(condition.token.value, dbFileFromSpace(req.user.id, lastSpaceEnv))
-        const match = token !== null
+        const match = (await this.filesLockManager.getLockByToken(condition.token.value, dbFileFromSpace(req.user.id, lastSpaceEnv))) !== null
         if (condition.token.mustMatch !== match) {
           errors.push(`lock token condition mismatch (${condition.token.mustMatch} != ${match})`)
           continue
