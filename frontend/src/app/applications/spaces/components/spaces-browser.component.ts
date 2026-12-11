@@ -814,9 +814,11 @@ export class SpacesBrowserComponent implements OnInit, AfterViewInit, OnDestroy 
       return
     }
     const open = this.openOnSelect === selectName
-    let f = this.files().find((file) => file.name.toLowerCase() === selectName.toLowerCase())
+    const files = this.files()
+    const foldedName = selectName.toLowerCase()
+    let f = files.find((file) => file.name === selectName) ?? files.find((file) => file.name.toLowerCase() === foldedName)
     if (!f && this.hasRoots()) {
-      f = this.files().find((file) => file.root?.alias.toLowerCase() === selectName.toLowerCase())
+      f = files.find((file) => file.root?.alias.toLowerCase() === foldedName)
     }
     if (f) {
       setTimeout(() => this.scrollView()?.scrollInto(f), 100)

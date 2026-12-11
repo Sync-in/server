@@ -1,6 +1,6 @@
 import { NgTemplateOutlet } from '@angular/common'
 import { HttpErrorResponse, HttpStatusCode } from '@angular/common/http'
-import { Component, computed, DestroyRef, ElementRef, inject, signal, TemplateRef, viewChild } from '@angular/core'
+import { afterNextRender, Component, computed, DestroyRef, ElementRef, inject, Injector, signal, TemplateRef, viewChild } from '@angular/core'
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop'
 import {
   LucideArchiveArrowUp,
@@ -15,6 +15,7 @@ import {
   LucideUserRound
 } from '@lucide/angular'
 import {
+  FILE_VERSION_COPY_DESTINATION_EXISTS,
   FILE_VERSION_HISTORY_CHANGED,
   FILE_VERSION_LABEL_MAX_LENGTH
 } from '@sync-in-server/backend/src/applications/files/versions/constants/versions'
@@ -22,11 +23,12 @@ import type { FileVersionListItem } from '@sync-in-server/backend/src/applicatio
 import { L10N_LOCALE, L10nLocale, L10nTranslateDirective, L10nTranslatePipe } from 'angular-l10n'
 import { BsDropdownModule } from 'ngx-bootstrap/dropdown'
 import { BsModalRef } from 'ngx-bootstrap/modal'
-import { catchError, EMPTY, finalize, of, startWith, Subject, switchMap, take, tap } from 'rxjs'
+import { catchError, EMPTY, finalize, type Observable, of, startWith, Subject, switchMap, take, tap } from 'rxjs'
 import { AutofocusDirective } from '../../../../common/directives/auto-focus.directive'
 import { AutoResizeDirective } from '../../../../common/directives/auto-resize.directive'
 import { TimeDateFormatPipe } from '../../../../common/pipes/time-date-format.pipe'
 import { ToBytesPipe } from '../../../../common/pipes/to-bytes.pipe'
+import { pathSlice } from '../../../../common/utils/functions'
 import { LayoutService } from '../../../../layout/layout.service'
 import { StoreService } from '../../../../store/store.service'
 import { FileModel } from '../../../files/models/file.model'
@@ -35,7 +37,7 @@ import { UserAvatarComponent } from '../../../users/components/utils/user-avatar
 import { userAvatarUrl } from '../../../users/user.functions'
 import type { VersionNameTarget } from '../../interfaces/version-name-target.interface'
 import type { VersionRestore } from '../../interfaces/version-restore.interface'
-import { canShowFileVersions } from '../../utils/file-versions.utils'
+import { canShowFileVersions, suggestedVersionCopyName } from '../../utils/file-versions.utils'
 
 @Component({
   selector: 'app-versions-selection',
@@ -59,7 +61,9 @@ export class VersionsSelectionComponent {
   private readonly layout = inject(LayoutService)
   protected readonly filesService = inject(FilesService)
   private readonly destroyRef = inject(DestroyRef)
+  private readonly injector = inject(Injector)
   private readonly versionsTitle = viewChild<ElementRef<HTMLElement>>('versionsTitle')
+  private readonly copyNameInput = viewChild<ElementRef<HTMLInputElement>>('copyNameInput')
   private readonly pageSize = 25
   private readonly pages = new Subject<string | undefined>()
   private failedBefore?: string
@@ -86,12 +90,21 @@ export class VersionsSelectionComponent {
   protected readonly loadFailed = signal(false)
   protected readonly hasMore = signal(false)
   protected readonly canRestore = signal(false)
+  protected readonly canRestoreCopy = signal(false)
   protected readonly canDelete = computed(() => {
     const encodedPath = this.file()?.encodedPath
     return encodedPath !== undefined && this.deletePermissionPath() === encodedPath
   })
   protected readonly restoring = signal(false)
   protected readonly restoreTarget = signal<VersionRestore | undefined>(undefined)
+  protected readonly restoreAsCopy = signal(false)
+  protected readonly restoreCopyName = signal('')
+  protected readonly copyNameConflict = signal(false)
+  protected readonly restoreUnavailable = computed(() => {
+    const target = this.restoreTarget()
+    if (!target || this.restoring() || target.path !== this.file()?.path) return true
+    return this.restoreAsCopy() ? !this.canRestoreCopy() || this.copyNameConflict() : !this.canRestore()
+  })
   protected readonly nameTarget = signal<VersionNameTarget | undefined>(undefined)
   protected readonly versionName = signal('')
   protected readonly savingName = signal(false)
@@ -110,6 +123,7 @@ export class VersionsSelectionComponent {
           this.versions.set([])
           this.hasMore.set(false)
           this.canRestore.set(false)
+          this.canRestoreCopy.set(false)
           this.deletePermissionPath.set(undefined)
           if (!encodedPath) return EMPTY
 
@@ -166,9 +180,13 @@ export class VersionsSelectionComponent {
 
   confirmRestore(version: FileVersionListItem, template: TemplateRef<unknown>) {
     const file = this.file()
-    if (!file || !this.canRestore() || this.restoring() || this.restoreDialog) return
+    if (!file || !(this.canRestore() || this.canRestoreCopy()) || this.restoring() || this.restoreDialog) return
+
+    this.restoreAsCopy.set(!this.canRestore())
+    this.restoreCopyName.set(this.canRestoreCopy() ? suggestedVersionCopyName(file.name, version.writtenAt ?? version.capturedAt) : '')
+    this.copyNameConflict.set(false)
     this.restoreTarget.set({ file, path: file.path, version })
-    this.restoreDialog = this.layout.openDialog(template, 'sm')
+    this.restoreDialog = this.layout.openDialog(template, 'sm', {}, { ariaLabelledBy: 'version-restore-dialog-title' })
     this.restoreDialog.onHidden?.pipe(take(1)).subscribe(() => {
       this.restoreDialog = undefined
       this.restoreTarget.set(undefined)
@@ -179,16 +197,32 @@ export class VersionsSelectionComponent {
     if (this.restoreDialog) this.layout.closeDialog(null, this.restoreDialog.id)
   }
 
+  protected updateRestoreCopyName(name: string) {
+    this.restoreCopyName.set(name)
+    this.copyNameConflict.set(false)
+  }
+
   restore() {
     const target = this.restoreTarget()
-    if (!target || target.path !== this.file()?.path || !this.canRestore() || this.restoring()) return
+    if (!target || this.restoreUnavailable()) return
 
+    const { encodedPath } = target.file
+    const { revisionId } = target.version
+    const asCopy = this.restoreAsCopy()
+    const request: Observable<{ path: string } | void> = asCopy
+      ? this.filesService.restoreVersionAsCopy(encodedPath, revisionId, this.restoreCopyName())
+      : this.filesService.restoreVersion(encodedPath, revisionId)
     this.restoring.set(true)
-    this.filesService
-      .restoreVersion(target.file.encodedPath, target.version.revisionId)
+    request
       .pipe(
-        switchMap(() => {
+        switchMap((copy) => {
           this.closeRestoreDialog()
+          if (copy) {
+            const fileName = pathSlice(copy.path, -1)
+            this.layout.sendNotification('success', 'Version restored as a copy', fileName)
+            this.store.filesOnEvent.next({ filePath: pathSlice(copy.path, 0, -1), fileName, focus: true, reload: true })
+            return EMPTY
+          }
           this.layout.sendNotification('success', 'Version restored', target.file.name)
           if (this.file()?.path === target.path) this.pages.next(undefined)
           return this.filesService.getFileProps(target.path).pipe(catchError(() => EMPTY))
@@ -203,7 +237,14 @@ export class VersionsSelectionComponent {
           target.file.updateSize(props.file.size)
           this.filesService.notifyFileContentChange(target.file)
         },
-        error: (e: HttpErrorResponse) => this.layout.sendNotification('error', 'Versions', 'Unable to restore version', e)
+        error: (error: HttpErrorResponse) => {
+          if (asCopy && error.status === HttpStatusCode.Conflict && error.error?.code === FILE_VERSION_COPY_DESTINATION_EXISTS) {
+            this.copyNameConflict.set(true)
+            afterNextRender(() => this.copyNameInput()?.nativeElement.focus(), { injector: this.injector })
+          } else {
+            this.layout.sendNotification('error', 'Versions', 'Unable to restore version', error)
+          }
+        }
       })
   }
 
@@ -333,8 +374,9 @@ export class VersionsSelectionComponent {
     this.loadFailed.set(false)
     // Fetch one extra revision to detect the next page without a total count.
     return this.filesService.listVersions(encodedPath, this.pageSize + 1, before).pipe(
-      tap(({ versions, canRestore, canDelete }) => {
+      tap(({ versions, canRestore, canRestoreCopy, canDelete }) => {
         this.canRestore.set(canRestore)
+        this.canRestoreCopy.set(canRestoreCopy)
         this.deletePermissionPath.set(canDelete ? encodedPath : undefined)
         this.hasMore.set(versions.length > this.pageSize)
         const page = versions.slice(0, this.pageSize)

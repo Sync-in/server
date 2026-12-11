@@ -7,6 +7,7 @@ export interface FileVersionListItem extends Pick<FileVersionRevision, 'revision
 export interface FileVersionsPage {
   versions: FileVersionListItem[]
   canRestore: boolean
+  canRestoreCopy: boolean
   canDelete: boolean
 }
 

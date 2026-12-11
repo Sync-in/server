@@ -200,6 +200,13 @@ function truncateUtf8(value: string, maxBytes: number): string {
   return result
 }
 
+export function fileNameWithSuffix(stem: string, suffix: string, extension: string): string {
+  const availableBytes = FILE_NAME_MAX_BYTES - fileNameEncoder.encode(suffix).byteLength
+  const truncatedExtension = truncateUtf8(extension, availableBytes)
+  const truncatedStem = truncateUtf8(stem, availableBytes - fileNameEncoder.encode(truncatedExtension).byteLength)
+  return `${truncatedStem}${suffix}${truncatedExtension}`
+}
+
 export function uniqueNameFromCollection(
   name: string,
   field: string,
@@ -214,11 +221,7 @@ export function uniqueNameFromCollection(
   let finalName = name
   while (existingNames.has(unicodeCaselessIdentity(finalName))) {
     count++
-    const suffix = `-${count}`
-    const availableBytes = FILE_NAME_MAX_BYTES - suffix.length
-    const truncatedExtension = truncateUtf8(extension, availableBytes)
-    const truncatedStem = truncateUtf8(numbering.stem, availableBytes - fileNameEncoder.encode(truncatedExtension).byteLength)
-    finalName = `${truncatedStem}${suffix}${truncatedExtension}`
+    finalName = fileNameWithSuffix(numbering.stem, `-${count}`, extension)
   }
   return finalName
 }

@@ -32,10 +32,12 @@ import {
   API_FILES_VERSIONS_DELETE,
   API_FILES_VERSIONS_DELETE_ALL,
   API_FILES_VERSIONS_DOWNLOAD,
-  API_FILES_VERSIONS_RESTORE
+  API_FILES_VERSIONS_RESTORE,
+  API_FILES_VERSIONS_RESTORE_COPY
 } from './constants/routes.js'
 import {
   FILE_VERSION_CACHE_PREFIX,
+  FILE_VERSION_COPY_DESTINATION_EXISTS,
   FILE_VERSION_HISTORY_CHANGED,
   FILE_VERSION_MOVE_DIRECTORY,
   FILES_EXTERNAL_VERSIONS_HISTORY_DIRECTORY,
@@ -477,6 +479,7 @@ describe('File versioning (e2e)', () => {
     const readOnly = `shares/read-only/${FILE_NAME}`
     const editable = `shares/editable/${FILE_NAME}`
     const restoreOldest = `${API_FILES_VERSIONS_RESTORE}/${OLDEST.revisionId}`
+    const copyOldest = `${API_FILES_VERSIONS_RESTORE_COPY}/${OLDEST.revisionId}`
     const deleteOldest = `${API_FILES_VERSIONS_DELETE}/${OLDEST.revisionId}`
 
     let filePath: string
@@ -532,6 +535,7 @@ describe('File versioning (e2e)', () => {
           }
         ],
         canRestore: false,
+        canRestoreCopy: false,
         canDelete: false
       })
 
@@ -549,6 +553,113 @@ describe('File versioning (e2e)', () => {
       expect(download.statusCode, download.body).toBe(HttpStatus.OK)
       expect(download.headers['content-disposition']).toContain(`filename="${FILE_NAME}"`)
       expect(download.body).toBe(OLDEST.content)
+    })
+
+    it('denies restoring a copy in an accessible read-only directory', async () => {
+      const source = destinations.get(readOnly)!
+      const copyName = 'read-only-copy.txt'
+      for (const name of [null, copyName]) {
+        const segments = name === null ? ['shares', source.alias] : ['shares', source.alias, name]
+        const space = new SpaceEnv(source)
+        space.setup(user, SPACE_REPOSITORY.SHARES, name, [], segments)
+        destinations.set(space.url, space)
+      }
+
+      const history = await app.inject({ method: 'GET', url: `${API_FILES_VERSIONS}/${readOnly}` })
+      expect(history.statusCode, history.body).toBe(HttpStatus.OK)
+      expect(history.json<FileVersionsPage>()).toMatchObject({ canRestoreCopy: false })
+      const denied = await app.inject({ method: 'POST', url: `${copyOldest}/${readOnly}`, payload: { name: copyName } })
+      expect(denied.statusCode, denied.body).toBe(HttpStatus.FORBIDDEN)
+      await expect(fs.stat(path.join(path.dirname(filePath), copyName))).rejects.toMatchObject({ code: 'ENOENT' })
+    })
+
+    it('restores a copy with add-only access and keeps the source and an existing destination intact', async () => {
+      const externalPath = path.dirname(filePath)
+      const alias = 'add-only'
+      const copyName = 'older report.txt'
+      const copyPath = path.join(externalPath, copyName)
+      const permissions = SPACE_OPERATION.ADD
+      for (const name of [null, FILE_NAME, copyName]) {
+        const segments = name === null ? ['shares', alias] : ['shares', alias, name]
+        const space = new SpaceEnv({ id: 21, alias, permissions, root: { id: 21, alias, name: alias, permissions, externalPath } })
+        space.setup(user, SPACE_REPOSITORY.SHARES, name, [], segments)
+        destinations.set(space.url, space)
+      }
+      const source = `shares/${alias}/${FILE_NAME}`
+      const url = `${copyOldest}/${source}`
+      const before = await app.inject({ method: 'GET', url: `${API_FILES_VERSIONS}/${source}` })
+      expect(before.statusCode, before.body).toBe(HttpStatus.OK)
+      expect(before.json<FileVersionsPage>()).toMatchObject({ canRestore: false, canRestoreCopy: true })
+      expect((await app.inject({ method: 'POST', url: `${restoreOldest}/${source}` })).statusCode).toBe(HttpStatus.FORBIDDEN)
+      expect((await app.inject({ method: 'POST', url, payload: { name: '../outside.txt' } })).statusCode).toBe(HttpStatus.BAD_REQUEST)
+
+      const destination = destinations.get(`shares/${alias}/${copyName}`)!
+      destination.storageUsage = 0
+      destination.storageQuota = Buffer.byteLength(OLDEST.content) - 1
+      const payload = { name: copyName }
+      const overQuota = await app.inject({ method: 'POST', url, payload })
+      expect(overQuota.statusCode, overQuota.body).toBe(HttpStatus.INSUFFICIENT_STORAGE)
+      await expect(fs.stat(copyPath)).rejects.toMatchObject({ code: 'ENOENT' })
+      destination.storageQuota = null
+
+      const link = fs.link
+      const concurrentCreation = vi.spyOn(fs, 'link').mockImplementationOnce(async (from, to) => {
+        await fs.writeFile(to, 'created during restore', { flag: 'wx' })
+        return link(from, to)
+      })
+      try {
+        const conflict = await app.inject({ method: 'POST', url, payload })
+        expect(conflict.statusCode, conflict.body).toBe(HttpStatus.CONFLICT)
+        expect(conflict.json()).toMatchObject({ code: FILE_VERSION_COPY_DESTINATION_EXISTS })
+        await expect(fs.readFile(copyPath, 'utf8')).resolves.toBe('created during restore')
+      } finally {
+        concurrentCreation.mockRestore()
+      }
+      await fs.unlink(copyPath)
+
+      const copied = await app.inject({ method: 'POST', url, payload })
+      expect(copied.statusCode, copied.body).toBe(HttpStatus.CREATED)
+      expect(copied.json()).toEqual({ path: `shares/${alias}/${copyName}` })
+      await expect(fs.readFile(copyPath, 'utf8')).resolves.toBe(OLDEST.content)
+      await expect(fs.readFile(filePath, 'utf8')).resolves.toBe(CURRENT_CONTENT)
+      const copyFolder = path.join(path.dirname(historyPath), copyName)
+      expect(JSON.parse(await fs.readFile(path.join(copyFolder, 'node.json'), 'utf8'))).toMatchObject({ author: { login: user.login } })
+      await expect(fs.readdir(copyFolder)).resolves.toEqual(['node.json'])
+      const sourceHistory = await app.inject({ method: 'GET', url: `${API_FILES_VERSIONS}/${source}` })
+      expect(sourceHistory.json<FileVersionsPage>().versions.map(({ revisionId }) => revisionId)).toEqual([LATEST.revisionId, OLDEST.revisionId])
+
+      await fs.writeFile(copyPath, 'already exists')
+      const collision = await app.inject({ method: 'POST', url, payload })
+      expect(collision.statusCode, collision.body).toBe(HttpStatus.CONFLICT)
+      expect(collision.json()).toMatchObject({ code: FILE_VERSION_COPY_DESTINATION_EXISTS })
+      await expect(fs.readFile(copyPath, 'utf8')).resolves.toBe('already exists')
+    })
+
+    it('denies restoring a sibling through an external share of a single file', async () => {
+      const alias = 'single-file'
+      const permissions = SPACE_OPERATION.ADD
+      const share = new SpaceEnv({
+        id: 22,
+        alias,
+        permissions,
+        root: {
+          id: 22,
+          alias,
+          name: alias,
+          permissions,
+          externalPath: path.dirname(filePath),
+          externalParentShareId: 11,
+          file: { id: 22, path: FILE_NAME, inTrash: false }
+        }
+      })
+      share.setup(user, SPACE_REPOSITORY.SHARES, null, [], ['shares', alias])
+      destinations.set(share.url, share)
+      const history = await app.inject({ method: 'GET', url: `${API_FILES_VERSIONS}/${share.url}` })
+      expect(history.statusCode, history.body).toBe(HttpStatus.OK)
+      expect(history.json<FileVersionsPage>()).toMatchObject({ canRestoreCopy: false })
+      const denied = await app.inject({ method: 'POST', url: `${copyOldest}/${share.url}`, payload: { name: 'outside.txt' } })
+      expect(denied.statusCode, denied.body).toBe(HttpStatus.FORBIDDEN)
+      await expect(fs.stat(path.join(path.dirname(filePath), 'outside.txt'))).rejects.toMatchObject({ code: 'ENOENT' })
     })
 
     it('captures public link edits while denying access to revisions', async () => {
@@ -569,6 +680,8 @@ describe('File versioning (e2e)', () => {
         ] as const) {
           expect((await app.inject({ method, url })).statusCode).toBe(HttpStatus.FORBIDDEN)
         }
+        const copy = await app.inject({ method: 'POST', url: `${copyOldest}/${editable}`, payload: { name: 'revision-copy.txt' } })
+        expect(copy.statusCode, copy.body).toBe(HttpStatus.FORBIDDEN)
         await expect(app.get(FilesVersionStore).revisionContent(linkUser, destinations.get(editable)!, OLDEST.revisionId)).rejects.toMatchObject({
           status: HttpStatus.FORBIDDEN
         })

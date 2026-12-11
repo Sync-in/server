@@ -219,7 +219,7 @@
       @if (showVersions()) {
         <li role="menuitem">
           <a (click)="layout.showRSideBarTab(TAB_MENU.VERSIONS, true)" class="dropdown-item">
-            <span l10nTranslate><svg [lucideIcon]="icons.LucideRotateCcwClock"></svg>Version history</span>
+            <span l10nTranslate><svg [lucideIcon]="icons.LucideRotateCcwClock"></svg>Versions</span>
           </a>
         </li>
       }
@@ -712,7 +712,7 @@
   }
   @if (showVersions()) {
     <ng-template (execute)="layout.showRSideBarTab(TAB_MENU.VERSIONS, true)" contextMenuItem>
-      <span l10nTranslate><svg [lucideIcon]="icons.LucideRotateCcwClock"></svg>Version history</span>
+      <span l10nTranslate><svg [lucideIcon]="icons.LucideRotateCcwClock"></svg>Versions</span>
     </ng-template>
   }
   @if (selection().length === 1 && !isTrashRepo()) {

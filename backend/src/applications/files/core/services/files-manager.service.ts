@@ -17,9 +17,13 @@ import { NotificationsManager } from '../../../notifications/services/notificati
 import { SPACE_OPERATION } from '../../../spaces/constants/spaces.js'
 import { FastifySpaceRequest } from '../../../spaces/interfaces/space-request.interface.js'
 import type { SpaceEnv } from '../../../spaces/models/space-env.model.js'
-import { SpaceModel } from '../../../spaces/models/space.model.js'
 import { SpacesManager } from '../../../spaces/services/spaces-manager.service.js'
-import { ensureTemporaryRootFromSpace, trashRelativePathFromSpace, trashTargetFromSpace } from '../../../spaces/utils/paths.js'
+import {
+  ensureTemporaryRootFromSpace,
+  isNativeSpaceFilesRoot,
+  trashRelativePathFromSpace,
+  trashTargetFromSpace
+} from '../../../spaces/utils/paths.js'
 import { canAccessToSpace, haveSpaceEnvPermissions } from '../../../spaces/utils/permissions.js'
 import type { UserModel } from '../../../users/models/user.model.js'
 import type { LOCK_DEPTH } from '../../../webdav/constants/webdav.js'
@@ -272,7 +276,7 @@ export class FilesManager {
     const patchMethod = req.method === HTTP_METHOD.PATCH
     const postMethod = req.method === HTTP_METHOD.POST
     const realParentPath = dirName(space.realPath)
-    const uploadsToSpaceRoot = this.isSpaceFilesRoot(space, space.realPath)
+    const uploadsToSpaceRoot = isNativeSpaceFilesRoot(space, space.realPath)
     const checkedRootNames = new Set<string>()
     const temporaryRoot = await ensureTemporaryRootFromSpace(user, space)
     const uploadLimiter = createUploadStreamLimiter(space, configuration.applications.files.transfers.maxUploadSize)
@@ -1034,13 +1038,8 @@ export class FilesManager {
     return uniqueFilePathFromDir(
       destination,
       { isDirectory, incrementExistingSuffix: true },
-      this.isSpaceFilesRoot(space, dirName(destination)) ? (name) => this.spacesManager.hasRootAlias(space.id, name) : undefined
+      isNativeSpaceFilesRoot(space, dirName(destination)) ? (name) => this.spacesManager.hasRootAlias(space.id, name) : undefined
     )
-  }
-
-  // Only the native files root shares its top-level names with declared roots.
-  private isSpaceFilesRoot(space: SpaceEnv, directory: string): boolean {
-    return space.inFilesRepository && !space.inPersonalSpace && directory === SpaceModel.getFilesPath(space.alias)
   }
 
   async generateThumbnail(space: SpaceEnv, size: number): Promise<FileThumbnail> {

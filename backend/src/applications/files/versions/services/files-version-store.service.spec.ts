@@ -7,6 +7,7 @@ import { configuration } from '../../../../configuration/config.environment.js'
 import { Cache } from '../../../../infrastructure/cache/cache.service.js'
 import { SharesQueries } from '../../../shares/services/shares-queries.service.js'
 import type { SpaceEnv } from '../../../spaces/models/space-env.model.js'
+import { SpacesManager } from '../../../spaces/services/spaces-manager.service.js'
 import { SpacesQueries } from '../../../spaces/services/spaces-queries.service.js'
 import { UserModel } from '../../../users/models/user.model.js'
 import { UsersQueries } from '../../../users/services/users-queries.service.js'
@@ -66,6 +67,7 @@ describe(FilesVersionStore.name, () => {
         FilesVersions,
         { provide: UsersQueries, useValue: { selectUsers: vi.fn().mockResolvedValue([]) } },
         { provide: SpacesQueries, useValue: spacesQueries },
+        { provide: SpacesManager, useValue: createMock<SpacesManager>() },
         { provide: SharesQueries, useValue: sharesQueries },
         { provide: Cache, useValue: cache }
       ]

@@ -50,7 +50,7 @@ export class SpacesNavComponent implements OnDestroy {
       components: [VersionsSelectionComponent],
       icon: LucideRotateCcwClock,
       title: null,
-      menuTitle: 'Version history',
+      menuTitle: 'Versions',
       visible: this.showVersions,
       active: false
     },

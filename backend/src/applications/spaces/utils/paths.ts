@@ -30,6 +30,11 @@ export async function IsRealPathIsDirAndExists(rPath: string) {
   }
 }
 
+export function isNativeSpaceFilesRoot(space: SpaceEnv, directory: string): boolean {
+  // Only the native files root shares its top-level names with declared roots.
+  return space.inFilesRepository && !space.inPersonalSpace && directory === SpaceModel.getFilesPath(space.alias)
+}
+
 export function realPathFromSpace(user: UserModel, space: SpaceEnv, withBasePath: true): string[]
 export function realPathFromSpace(user: UserModel, space: SpaceEnv, withBasePath?: false): string
 export function realPathFromSpace(user: UserModel, space: SpaceEnv, withBasePath: boolean = false): string | string[] {

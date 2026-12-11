@@ -9,6 +9,7 @@ import { Cache } from '../../../../infrastructure/cache/cache.service.js'
 import { SPACE_ROLE } from '../../../spaces/constants/spaces.js'
 import type { FastifySpaceRequest } from '../../../spaces/interfaces/space-request.interface.js'
 import type { SpaceEnv } from '../../../spaces/models/space-env.model.js'
+import { SpacesManager } from '../../../spaces/services/spaces-manager.service.js'
 import { SpacesQueries } from '../../../spaces/services/spaces-queries.service.js'
 import { canModifySpaceEnv } from '../../../spaces/utils/permissions.js'
 import type { UserModel } from '../../../users/models/user.model.js'
@@ -32,6 +33,7 @@ import type {
   FileVersionTarget,
   FileVersionWrite
 } from '../interfaces/file-version.interface.js'
+import { resolveRevisionCopyParent } from '../utils/version-copy.js'
 import { isSameRepository } from '../utils/versions-storage.js'
 import { FilesVersionStore } from './files-version-store.service.js'
 
@@ -42,14 +44,19 @@ export class FilesVersions {
   constructor(
     private readonly cache: Cache,
     private readonly store: FilesVersionStore,
-    private readonly spacesQueries: SpacesQueries
+    private readonly spacesQueries: SpacesQueries,
+    private readonly spacesManager: SpacesManager
   ) {
     // The cache groups retention work across workers. The store keeps the history on disk.
   }
 
   async listRevisions(user: UserModel, space: SpaceEnv, limit: number, before?: string): Promise<FileVersionsPage> {
     const versions = await this.store.listRevisions(user, space, limit, before)
-    return { versions, canRestore: canModifySpaceEnv(space), canDelete: await this.canDeleteRevision(user, space) }
+    const [copyParent, canDelete] = await Promise.all([
+      resolveRevisionCopyParent(this.spacesManager, user, space),
+      this.canDeleteRevision(user, space)
+    ])
+    return { versions, canRestore: canModifySpaceEnv(space), canRestoreCopy: !!copyParent, canDelete }
   }
 
   async download(req: FastifySpaceRequest, res: FastifyReply, revisionId: string): Promise<StreamableFile> {

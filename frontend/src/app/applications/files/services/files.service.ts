@@ -51,7 +51,8 @@ import {
   API_FILES_VERSIONS_DELETE_ALL,
   API_FILES_VERSIONS_DOWNLOAD,
   API_FILES_VERSIONS_NAME,
-  API_FILES_VERSIONS_RESTORE
+  API_FILES_VERSIONS_RESTORE,
+  API_FILES_VERSIONS_RESTORE_COPY
 } from '@sync-in-server/backend/src/applications/files/versions/constants/routes'
 import type { FileVersionsPage } from '@sync-in-server/backend/src/applications/files/versions/interfaces/file-version-access.interface'
 import { API_SPACES_TREE } from '@sync-in-server/backend/src/applications/spaces/constants/routes'
@@ -192,6 +193,10 @@ export class FilesService {
 
   restoreVersion(encodedPath: string, revisionId: string) {
     return this.http.post<void>(`${API_FILES_VERSIONS_RESTORE}/${revisionId}/${encodedPath}`, null)
+  }
+
+  restoreVersionAsCopy(encodedPath: string, revisionId: string, name: string) {
+    return this.http.post<{ path: string }>(`${API_FILES_VERSIONS_RESTORE_COPY}/${revisionId}/${encodedPath}`, { name })
   }
 
   setVersionName(encodedPath: string, revisionId: string, name: string | null) {

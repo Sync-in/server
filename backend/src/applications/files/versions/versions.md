@@ -18,6 +18,7 @@ an editable public link can create a revision according to the source's versioni
 GET      /api/app/spaces/versions/*
 HEAD|GET /api/app/spaces/versions/download/:revisionId/*
 POST     /api/app/spaces/versions/restore/:revisionId/*
+POST     /api/app/spaces/versions/restore-copy/:revisionId/*
 PATCH    /api/app/spaces/versions/name/:revisionId/*
 DELETE   /api/app/spaces/versions/delete/:revisionId/*
 DELETE   /api/app/spaces/versions/delete-all/:expectedRevisionId/*
@@ -25,10 +26,11 @@ DELETE   /api/app/spaces/versions/delete-all/:expectedRevisionId/*
 
 ### Listing and downloading
 
-Listing and downloading require read permission. Listing returns `{ versions, canRestore, canDelete }` with an empty `versions`
+Listing and downloading require read permission. Listing returns `{ versions, canRestore, canRestoreCopy, canDelete }` with an empty `versions`
 array if the history is absent or empty. Each revision has `revisionId`, `capturedAt`, `writtenAt`, `author`, `size`, and `name` if it
-has one. The `canRestore` field indicates whether the caller has modification permission. The `canDelete` field indicates whether the
-caller can [delete revisions](#deleting-revisions) through the current access path.
+has one. The `canRestore` field indicates whether the caller has modification permission. The `canRestoreCopy` field indicates
+whether the caller can add a file to the parent directory through the current access path. The `canDelete` field indicates whether
+the caller can [delete revisions](#deleting-revisions).
 
 | Parameter | Value |
 |---|---|
@@ -113,6 +115,20 @@ file are on different volumes, restoration returns `409 Conflict` and preserves 
 
 Restoration uses the standard file lock for the access path. Independent bindings to the same external file can have different lock
 keys, so restorations through those bindings can overlap.
+
+### Restoring as a copy
+
+The Restore dialog offers to replace the current file or restore a revision as a new file in the same directory. The copy requires
+permission to add files to that directory. A share or space root that exposes only one file does not grant access to its parent.
+The suggested name uses the revision's `writtenAt` timestamp, or `capturedAt` when the write date is unavailable. The date and time
+are formatted in the browser's local time and inserted before the extension. The name remains editable.
+
+`POST /api/app/spaces/versions/restore-copy/:revisionId/*` takes a body such as `{ "name": "Budget (2026-12-11 14-32-05).xlsx" }` and
+returns `201 Created` with `{ path }`, where `path` is the new file's path through the current access. The server checks the
+destination quota, stages the revision, and publishes the copy with an exclusive hard link. The temporary directory and the destination
+must be on the same filesystem, with hard link support. An existing entry or space root alias returns `409 Conflict`.
+The current file and its history remain available.
+The copy is a new file with its own tracking metadata when capture is enabled.
 
 ## Activation, quota and retention
 

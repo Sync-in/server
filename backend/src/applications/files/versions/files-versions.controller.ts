@@ -29,7 +29,12 @@ import { GetUser } from '../../users/decorators/user.decorator.js'
 import { UserRolesGuard } from '../../users/guards/roles.guard.js'
 import type { UserModel } from '../../users/models/user.model.js'
 import { API_FILES_VERSIONS, FILES_VERSIONS_ROUTE } from './constants/routes.js'
-import { fileVersionNameUpdateSchema, fileVersionRevisionIdSchema, fileVersionsLimitSchema } from './dto/file-versions.dto.js'
+import {
+  fileVersionNameUpdateSchema,
+  fileVersionRestoreCopySchema,
+  fileVersionRevisionIdSchema,
+  fileVersionsLimitSchema
+} from './dto/file-versions.dto.js'
 import type { FileVersionNameUpdate, FileVersionsPage } from './interfaces/file-version-access.interface.js'
 import { FilesVersionRestore } from './services/files-version-restore.service.js'
 import { FilesVersions } from './services/files-versions.service.js'
@@ -92,6 +97,17 @@ export class FilesVersionsController {
     @Param('revisionId', { schema: fileVersionRevisionIdSchema }) revisionId: string
   ): Promise<void> {
     return this.versionRestore.restore(user, space, revisionId)
+  }
+
+  @Post(`${FILES_VERSIONS_ROUTE.RESTORE_COPY}/:revisionId/*`)
+  @SkipSpacePermissionsCheck()
+  restoreCopy(
+    @GetUser() user: UserModel,
+    @GetSpace() space: SpaceEnv,
+    @Param('revisionId', { schema: fileVersionRevisionIdSchema }) revisionId: string,
+    @Body({ schema: fileVersionRestoreCopySchema }) copy: { name: string }
+  ): Promise<{ path: string }> {
+    return this.versionRestore.restoreCopy(user, space, revisionId, copy.name)
   }
 
   @Delete(`${FILES_VERSIONS_ROUTE.DELETE}/:revisionId/*`)
