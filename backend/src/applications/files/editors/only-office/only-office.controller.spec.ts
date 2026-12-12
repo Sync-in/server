@@ -5,7 +5,6 @@ import { ContextManager } from '../../../../infrastructure/context/services/cont
 import { SpaceGuard } from '../../../spaces/guards/space.guard.js'
 import { SpacesManager } from '../../../spaces/services/spaces-manager.service.js'
 import { FILE_MODE } from '../../core/constants/operations.js'
-import { FilesMethods } from '../../operations/services/files-methods.service.js'
 import { ONLY_OFFICE_CONTEXT } from './only-office.constants.js'
 import { OnlyOfficeManager } from './only-office-manager.service.js'
 import { OnlyOfficeController } from './only-office.controller.js'
@@ -16,11 +15,8 @@ describe(OnlyOfficeController.name, () => {
 
   const filesOnlyOfficeManagerMock = {
     getSettings: vi.fn(),
+    getDocument: vi.fn(),
     callBack: vi.fn()
-  }
-
-  const filesMethodsMock = {
-    headOrGet: vi.fn()
   }
 
   beforeEach(async () => {
@@ -29,7 +25,6 @@ describe(OnlyOfficeController.name, () => {
       controllers: [OnlyOfficeController],
       providers: [
         { provide: OnlyOfficeManager, useValue: filesOnlyOfficeManagerMock },
-        { provide: FilesMethods, useValue: filesMethodsMock },
         { provide: SpacesManager, useValue: {} },
         ContextManager,
         ContextInterceptor
@@ -83,22 +78,22 @@ describe(OnlyOfficeController.name, () => {
   })
 
   describe('onlyOfficeDocument', () => {
-    it('should delegate to filesMethods.headOrGet with req and res', async () => {
+    it('should delegate document retrieval to the manager', async () => {
       const req: any = { params: { '*': 'path/to/file' } }
       const res: any = { header: vi.fn(), status: vi.fn().mockReturnThis() }
       const stream: any = { readable: true }
-      filesMethodsMock.headOrGet.mockResolvedValue(stream)
+      filesOnlyOfficeManagerMock.getDocument.mockResolvedValue(stream)
 
       const result = await controller.onlyOfficeDocument(req, res)
 
-      expect(filesMethodsMock.headOrGet).toHaveBeenCalledTimes(1)
-      expect(filesMethodsMock.headOrGet).toHaveBeenCalledWith(req, res)
+      expect(filesOnlyOfficeManagerMock.getDocument).toHaveBeenCalledTimes(1)
+      expect(filesOnlyOfficeManagerMock.getDocument).toHaveBeenCalledWith(req, res)
       expect(result).toBe(stream)
     })
   })
 
   describe('onlyOfficeCallBack', () => {
-    it('should call manager.callBack with user, space, token and fileId (fid)', async () => {
+    it('should forward callback data to the manager', async () => {
       const user: any = { id: 3 }
       const space: any = { id: 'space-3' }
       const token = 'jwt-token'

@@ -1,14 +1,17 @@
 import { HttpService } from '@nestjs/axios'
-import { HttpException, HttpStatus } from '@nestjs/common'
+import { HttpException, HttpStatus, StreamableFile } from '@nestjs/common'
 import { JwtService } from '@nestjs/jwt'
 import { Test, TestingModule } from '@nestjs/testing'
 import { AxiosResponse } from 'axios'
+import type { FastifyReply } from 'fastify'
 import { Readable } from 'stream'
 import { Mocked } from 'vitest'
 import { TOKEN_TYPE } from '../../../../authentication/interfaces/token.interface.js'
+import { currentTimeStamp } from '../../../../common/shared.js'
 import { configuration } from '../../../../configuration/config.environment.js'
 import { Cache } from '../../../../infrastructure/cache/cache.service.js'
 import { ContextManager } from '../../../../infrastructure/context/services/context-manager.service.js'
+import type { FastifySpaceRequest } from '../../../spaces/interfaces/space-request.interface.js'
 import type { SpaceEnv } from '../../../spaces/models/space-env.model.js'
 import type { UserModel } from '../../../users/models/user.model.js'
 import { ACTION } from '../../../../common/constants.js'
@@ -19,8 +22,10 @@ import { LockConflict } from '../../locks/models/file-lock-error.js'
 import { FilesLockManager } from '../../locks/services/files-lock-manager.service.js'
 import { maxFileSizeExceededError } from '../../core/utils/errors.js'
 import * as filesUtils from '../../core/utils/files.js'
+import { FilesMethods } from '../../operations/services/files-methods.service.js'
 import { OnlyOfficeManager } from './only-office-manager.service.js'
 import { ONLY_OFFICE_APP_LOCK } from './only-office.constants.js'
+import { API_ONLY_OFFICE_DOCUMENT } from './only-office.routes.js'
 
 vi.mock('../../core/utils/files.js')
 vi.mock('../../../users/utils/avatar.js', () => ({
@@ -33,6 +38,7 @@ describe(OnlyOfficeManager.name, () => {
   let httpService: Mocked<HttpService>
   let jwtService: Mocked<JwtService>
   let filesLockManager: Mocked<FilesLockManager>
+  let filesMethods: Mocked<FilesMethods>
   let onlyOfficeEnabled: boolean
   let onlyOfficeExternalServer: string | null
 
@@ -112,7 +118,8 @@ describe(OnlyOfficeManager.name, () => {
             removeLock: vi.fn(),
             isPathLocked: vi.fn()
           }
-        }
+        },
+        { provide: FilesMethods, useValue: { headOrGet: vi.fn() } }
       ]
     }).compile()
 
@@ -122,6 +129,7 @@ describe(OnlyOfficeManager.name, () => {
     httpService = module.get(HttpService)
     jwtService = module.get(JwtService)
     filesLockManager = module.get(FilesLockManager)
+    filesMethods = module.get(FilesMethods)
   })
 
   afterEach(() => {
@@ -132,9 +140,81 @@ describe(OnlyOfficeManager.name, () => {
 
   it('builds the conversion endpoint without a double slash', () => {
     configuration.applications.files.editors.onlyoffice.externalServer = 'https://office.example.test/subpath/'
-    const configuredService = new OnlyOfficeManager(httpService, {} as ContextManager, cache, jwtService, filesLockManager)
+    const configuredService = new OnlyOfficeManager(httpService, {} as ContextManager, cache, jwtService, filesLockManager, filesMethods)
 
     expect((configuredService as any).convertUrl).toBe('https://office.example.test/subpath/ConvertService.ashx')
+  })
+
+  describe('getDocument', () => {
+    const publicUrl = 'https://sync.example'
+    const req = {
+      headers: { authorization: 'Bearer office-token' },
+      params: { '*': 'space/lébà.docx' },
+      url: `${API_ONLY_OFFICE_DOCUMENT}/space/l%C3%A9b%C3%A0.docx?token=sync-in-token`
+    } as unknown as FastifySpaceRequest
+    const res = {} as FastifyReply
+    let previousPublicUrl: typeof configuration.server.publicUrl
+
+    beforeEach(() => {
+      previousPublicUrl = configuration.server.publicUrl
+      configuration.server.publicUrl = publicUrl
+    })
+
+    afterEach(() => {
+      configuration.server.publicUrl = previousPublicUrl
+    })
+
+    it('serves the signed request through a private URL when a public URL is configured', async () => {
+      jwtService.verifyAsync.mockResolvedValue({ exp: currentTimeStamp() + 60, payload: { url: `http://192.168.1.10:8080${req.url}` } })
+      const stream = new StreamableFile(Buffer.from('document'))
+      filesMethods.headOrGet.mockResolvedValue(stream)
+
+      await expect(service.getDocument(req, res)).resolves.toBe(stream)
+
+      expect(jwtService.verifyAsync).toHaveBeenCalledWith('office-token', { secret: configuration.applications.files.editors.onlyoffice.secret })
+      expect(filesMethods.headOrGet).toHaveBeenCalledWith(req, res)
+    })
+
+    it('serves the same document when the path encoding and other query parameters differ', async () => {
+      jwtService.verifyAsync.mockResolvedValue({
+        exp: currentTimeStamp() + 60,
+        payload: { url: `${publicUrl}${req.url.replace('l%C3%A9b%C3%A0.docx', 'l%c3%a9b%c3%a0.docx')}` }
+      })
+      const request = { ...req, url: `${req.url}&cache=1` }
+      const stream = new StreamableFile(Buffer.from('document'))
+      filesMethods.headOrGet.mockResolvedValue(stream)
+
+      await expect(service.getDocument(request, res)).resolves.toBe(stream)
+      expect(filesMethods.headOrGet).toHaveBeenCalledWith(request, res)
+    })
+
+    it('rejects a request without an OnlyOffice bearer token', async () => {
+      await expect(service.getDocument({ ...req, headers: {} }, res)).rejects.toMatchObject({ status: HttpStatus.UNAUTHORIZED })
+
+      expect(jwtService.verifyAsync).not.toHaveBeenCalled()
+      expect(filesMethods.headOrGet).not.toHaveBeenCalled()
+    })
+
+    it('rejects a verified token without an expiration', async () => {
+      jwtService.verifyAsync.mockResolvedValue({ payload: { url: `${publicUrl}${req.url}` } })
+
+      await expect(service.getDocument(req, res)).rejects.toMatchObject({ status: HttpStatus.UNAUTHORIZED })
+
+      expect(filesMethods.headOrGet).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      req.url.replace('sync-in-token', 'another-token'),
+      req.url.replace('l%C3%A9b%C3%A0.docx', 'another.docx'),
+      req.url.replace('/document/', '/callback/'),
+      `${req.url}&token=another-token`
+    ])('rejects a token signed for a different request target (%s)', async (requestTarget) => {
+      jwtService.verifyAsync.mockResolvedValue({ exp: currentTimeStamp() + 60, payload: { url: `${publicUrl}${requestTarget}` } })
+
+      await expect(service.getDocument(req, res)).rejects.toMatchObject({ status: HttpStatus.UNAUTHORIZED })
+
+      expect(filesMethods.headOrGet).not.toHaveBeenCalled()
+    })
   })
 
   describe('getSettings', () => {
@@ -272,6 +352,12 @@ describe(OnlyOfficeManager.name, () => {
       vi.mocked(filesUtils.fileSize).mockResolvedValue(12)
       vi.mocked(filesUtils.copyFileContent).mockResolvedValue(undefined)
       vi.mocked(filesUtils.removeFiles).mockResolvedValue(undefined)
+    })
+
+    it('rejects a callback with an invalid OnlyOffice token', async () => {
+      jwtService.verifyAsync.mockRejectedValue(new Error('Invalid signature'))
+
+      await expect(service.callBack(mockUser, mockSpaceEnv, mockToken)).rejects.toMatchObject({ status: HttpStatus.UNAUTHORIZED })
     })
 
     const mockSuccessfulDownload = () => {

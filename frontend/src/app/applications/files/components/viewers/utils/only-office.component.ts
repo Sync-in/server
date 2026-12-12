@@ -1,5 +1,5 @@
 import { Component, DestroyRef, inject, input, OnChanges, OnDestroy, OnInit, output, SimpleChanges } from '@angular/core'
-import type { OnlyOfficeConfig } from '@sync-in-server/backend/src/applications/files/editors/only-office/only-office.interface'
+import type { OnlyOfficeConfig } from '@sync-in-server/backend/src/applications/files/editors/only-office/only-office.interfaces'
 import loadScript from './only-office.utils'
 
 @Component({

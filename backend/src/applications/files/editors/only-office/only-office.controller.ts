@@ -10,7 +10,6 @@ import { SpaceEnv } from '../../../spaces/models/space-env.model.js'
 import { GetUser } from '../../../users/decorators/user.decorator.js'
 import type { UserTheme } from '../../../users/interfaces/user-preferences.interface.js'
 import { UserModel } from '../../../users/models/user.model.js'
-import { FilesMethods } from '../../operations/services/files-methods.service.js'
 import { OnlyOfficeEnvironment } from './only-office-environment.decorator.js'
 import { OnlyOfficeManager } from './only-office-manager.service.js'
 import type { OnlyOfficeReqDto } from './only-office.dtos.js'
@@ -19,10 +18,7 @@ import { themeQueryParameterSchema } from './only-office.schema.js'
 
 @Controller(API_ONLY_OFFICE)
 export class OnlyOfficeController {
-  constructor(
-    private readonly filesMethods: FilesMethods,
-    private readonly filesOnlyOfficeManager: OnlyOfficeManager
-  ) {}
+  constructor(private readonly filesOnlyOfficeManager: OnlyOfficeManager) {}
 
   @Get(`${ONLY_OFFICE_ROUTE.SETTINGS}/*`)
   @UseGuards(SpaceGuard)
@@ -37,7 +33,7 @@ export class OnlyOfficeController {
   @Get(`${ONLY_OFFICE_ROUTE.DOCUMENT}/*`)
   @OnlyOfficeEnvironment()
   onlyOfficeDocument(@Request() req: FastifySpaceRequest, @Res({ passthrough: true }) res: FastifyReply): Promise<StreamableFile> {
-    return this.filesMethods.headOrGet(req, res)
+    return this.filesOnlyOfficeManager.getDocument(req, res)
   }
 
   @Post(`${ONLY_OFFICE_ROUTE.CALLBACK}/*`)

@@ -1,16 +1,18 @@
 import { HttpService } from '@nestjs/axios'
-import { HttpException, HttpStatus, Injectable, Logger } from '@nestjs/common'
+import { HttpException, HttpStatus, Injectable, Logger, type StreamableFile, UnauthorizedException } from '@nestjs/common'
 import { JwtService } from '@nestjs/jwt'
 import { AxiosResponse, isAxiosError } from 'axios'
+import type { FastifyReply } from 'fastify'
 import https from 'https'
 import crypto from 'node:crypto'
 import os from 'node:os'
 import path from 'node:path'
+import { ExtractJwt } from 'passport-jwt'
 import type { JwtIdentityPayload } from '../../../../authentication/interfaces/jwt-payload.interface.js'
 import { TOKEN_TYPE } from '../../../../authentication/interfaces/token.interface.js'
 import { toErrorMessage } from '../../../../common/errors.js'
 import { convertHumanTimeToSeconds } from '../../../../common/functions.js'
-import { encodeUrl } from '../../../../common/shared.js'
+import { decodeUrl, encodeUrl } from '../../../../common/shared.js'
 import { configuration } from '../../../../configuration/config.environment.js'
 import { Cache } from '../../../../infrastructure/cache/cache.service.js'
 import { ContextManager } from '../../../../infrastructure/context/services/context-manager.service.js'
@@ -50,11 +52,12 @@ import {
   ONLY_OFFICE_TOKEN_QUERY_PARAM_NAME
 } from './only-office.constants.js'
 import { OnlyOfficeReqDto } from './only-office.dtos.js'
-import { OnlyOfficeCallBack, OnlyOfficeConfig, OnlyOfficeConvertForm } from './only-office.interface.js'
+import type { OnlyOfficeCallBack, OnlyOfficeConfig, OnlyOfficeConvertForm, OnlyOfficeDownloadToken } from './only-office.interfaces.js'
 import { API_ONLY_OFFICE_CALLBACK, API_ONLY_OFFICE_DOCUMENT } from './only-office.routes.js'
 import { FileEvent } from '../../core/events/file-events.js'
 import { ACTION } from '../../../../common/constants.js'
 import { createUploadStreamLimiter, parseContentLength } from '../../core/utils/upload-file.js'
+import { FilesMethods } from '../../operations/services/files-methods.service.js'
 
 @Injectable()
 export class OnlyOfficeManager {
@@ -77,7 +80,8 @@ export class OnlyOfficeManager {
     private readonly contextManager: ContextManager,
     private readonly cache: Cache,
     private readonly jwt: JwtService,
-    private readonly filesLockManager: FilesLockManager
+    private readonly filesLockManager: FilesLockManager,
+    private readonly filesMethods: FilesMethods
   ) {}
 
   async getSettings(user: UserModel, space: SpaceEnv, req: FastifySpaceRequest, theme?: UserTheme): Promise<OnlyOfficeReqDto> {
@@ -122,8 +126,45 @@ export class OnlyOfficeManager {
     return config
   }
 
+  async getDocument(req: FastifySpaceRequest, res: FastifyReply): Promise<StreamableFile> {
+    // Streams the document after verifying that the document server signed the requested path and Sync-in token.
+    const token = ExtractJwt.fromAuthHeaderAsBearerToken()(req)
+    if (!token) {
+      throw new UnauthorizedException()
+    }
+    try {
+      const downloadToken = await this.jwt.verifyAsync<OnlyOfficeDownloadToken>(token, { secret: this.officeConfig.secret })
+      if (!Number.isFinite(downloadToken?.exp) || typeof downloadToken.payload?.url !== 'string') {
+        throw new UnauthorizedException()
+      }
+
+      const signedUrl = new URL(downloadToken.payload.url)
+      const documentPrefix = `${API_ONLY_OFFICE_DOCUMENT}/`
+      const extractDocumentToken = ExtractJwt.fromUrlQueryParameter(ONLY_OFFICE_TOKEN_QUERY_PARAM_NAME)
+      const documentToken = extractDocumentToken(req)
+      const matchesDocumentUrl =
+        ['http:', 'https:'].includes(signedUrl.protocol) &&
+        signedUrl.pathname.startsWith(documentPrefix) &&
+        decodeUrl(signedUrl.pathname.slice(documentPrefix.length)) === req.params['*']
+      const matchesDocumentToken =
+        typeof documentToken === 'string' && documentToken.length > 0 && documentToken === extractDocumentToken({ url: signedUrl.href })
+
+      if (!matchesDocumentUrl || !matchesDocumentToken) {
+        throw new UnauthorizedException()
+      }
+    } catch {
+      throw new UnauthorizedException()
+    }
+    return this.filesMethods.headOrGet(req, res)
+  }
+
   async callBack(user: UserModel, space: SpaceEnv, token: string) {
-    const callBackData: OnlyOfficeCallBack = await this.jwt.verifyAsync(token, { secret: this.officeConfig.secret })
+    let callBackData: OnlyOfficeCallBack
+    try {
+      callBackData = await this.jwt.verifyAsync<OnlyOfficeCallBack>(token, { secret: this.officeConfig.secret })
+    } catch {
+      throw new UnauthorizedException()
+    }
     try {
       switch (callBackData.status) {
         case 1:

@@ -187,6 +187,11 @@ export interface OnlyOfficeConfig {
   }
 }
 
+export interface OnlyOfficeDownloadToken {
+  exp?: number
+  payload?: { url?: string }
+}
+
 export interface OnlyOfficeCallBack {
   /* documentation :  https://api.onlyoffice.com/docs/docs-api/usage-api/callback-handler/ */
   key: string // document key
