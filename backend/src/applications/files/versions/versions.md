@@ -48,9 +48,16 @@ validated history and checks the manifest and regular content before serving a d
 
 ### Previewing revisions
 
-The Versions sidebar lists revisions for a single active file and opens supported formats in a read-only viewer. For office documents,
-preview requires a compatible configured editor. OnlyOffice, EuroOffice and Collabora can open the selected revision in a separate
-read-only session.
+The Versions sidebar lists revisions for a single active file and opens supported formats in a read-only viewer. The viewer shows a
+Versions button when the version APIs are enabled and the file has an accessible revision. A local opt-out leaves existing revisions
+available. The button opens the same history panel inside the viewer. Selecting a row switches between the current file and its
+revisions. The menu on each revision offers download, naming, restoration and deletion according to the current access permissions.
+Deleting the displayed revision returns the viewer to the current file. To restore a revision as a copy, use the Versions sidebar
+in the file browser.
+
+Office previews require a compatible configured editor. OnlyOffice, EuroOffice and Collabora use read-only sessions for revisions and
+for the current file reopened from the history panel. The text and Markdown editors show the Versions button in edit mode. Opening a
+revision releases the editing lock and switches to read-only mode. Pending changes must be saved before switching versions.
 
 ### Naming revisions
 

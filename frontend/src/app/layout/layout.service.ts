@@ -421,7 +421,7 @@ export class LayoutService {
     )
   }
 
-  private closeModalInterceptor(): Promise<void> {
+  closeModalInterceptor(allowEscape = true): Promise<void> {
     const reason = this.bsModal['lastDismissReason']
     if (reason == 'browser-back-navigation-clicked') {
       // Avoid browser navigation when a modal is open
@@ -433,7 +433,7 @@ export class LayoutService {
     } else if (reason === 'esc') {
       // Each modal listens to Escape. Closing one updates the modal count synchronously,
       // which can make the same event close the next modal as it continues propagating.
-      if (!this.escapeCloseInProgress && this.atLeastOneModalOpen()) {
+      if (allowEscape && !this.escapeCloseInProgress && this.atLeastOneModalOpen()) {
         this.escapeCloseInProgress = true
         queueMicrotask(() => (this.escapeCloseInProgress = false))
         // Manual closing to keep `modalRefs` up to date

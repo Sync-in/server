@@ -49,7 +49,7 @@ describe(OnlyOfficeController.name, () => {
   })
 
   describe('onlyOfficeSettings', () => {
-    it('passes the requested revision to the settings manager', async () => {
+    it.each([undefined, '1'] as const)('passes the requested revision and readOnly=%s to the settings manager', async (readOnly) => {
       const user: any = { id: 1 }
       const space: any = { id: 'space-1' }
       const req: any = { headers: {}, params: {}, query: {}, user, space }
@@ -57,10 +57,10 @@ describe(OnlyOfficeController.name, () => {
       const expected = { config: 'ok', mode: FILE_MODE.VIEW }
       filesOnlyOfficeManagerMock.getSettings.mockResolvedValue(expected)
 
-      const result = await controller.onlyOfficeSettings(req, revisionId)
+      const result = await controller.onlyOfficeSettings(req, revisionId, readOnly)
 
       expect(filesOnlyOfficeManagerMock.getSettings).toHaveBeenCalledTimes(1)
-      expect(filesOnlyOfficeManagerMock.getSettings).toHaveBeenCalledWith(user, space, req, revisionId)
+      expect(filesOnlyOfficeManagerMock.getSettings).toHaveBeenCalledWith(user, space, req, revisionId, readOnly === '1')
       expect(result).toBe(expected)
     })
 
@@ -73,7 +73,7 @@ describe(OnlyOfficeController.name, () => {
 
       const result = await controller.onlyOfficeSettings(req)
 
-      expect(filesOnlyOfficeManagerMock.getSettings).toHaveBeenCalledWith(user, space, req, undefined)
+      expect(filesOnlyOfficeManagerMock.getSettings).toHaveBeenCalledWith(user, space, req, undefined, false)
       expect(result).toBe(expected)
     })
   })

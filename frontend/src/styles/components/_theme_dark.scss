@@ -58,7 +58,7 @@
 }
 
 @mixin skin-dark-right-sidebar() {
-  .control-sidebar-theme-dark {
+  :is(.control-sidebar-theme-dark, .files-viewer-history) {
     background: $sidebar-dark-apps-menu-bg;
     border-left: .5px solid $sidebar-dark-icons-menu-border-color;
 
@@ -529,20 +529,21 @@
     border-color: var(--app-menu-surface-border) !important;
     box-shadow: $dark-menu-surface-shadow !important;
 
-    > button.ngx-context-menu-item {
-      color: var(--app-menu-item-color) !important;
-      background-color: transparent !important;
-
-      &:is(:hover, :focus-visible, .active, :active):not(.disabled, :disabled) {
-        color: var(--app-menu-item-hover-color) !important;
-        background-color: var(--app-menu-item-hover-bg) !important;
-        box-shadow: inset 0 0 0 1px var(--app-menu-item-hover-border) !important;
-      }
-    }
-
     > [role='separator'] {
       border-top-color: var(--app-menu-surface-border) !important;
     }
+  }
+  .ngx-contextmenu > button.ngx-context-menu-item,
+  .viewer-history-action {
+    color: var(--app-menu-item-color) !important;
+    background-color: transparent !important;
+  }
+  .ngx-contextmenu > button.ngx-context-menu-item:is(:hover, :focus-visible, .active, :active):not(.disabled, :disabled),
+  .viewer-history-action:is(:hover, :focus-visible, .active, :active):not(:disabled),
+  .viewer-version-card:is(.selected, :hover, :has(:focus-visible)) {
+    color: var(--app-menu-item-hover-color) !important;
+    background-color: var(--app-menu-item-hover-bg) !important;
+    box-shadow: inset 0 0 0 1px var(--app-menu-item-hover-border) !important;
   }
   .dialog-tab-card,
   .dialog-check-card {

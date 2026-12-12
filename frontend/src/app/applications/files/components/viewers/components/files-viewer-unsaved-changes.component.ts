@@ -1,9 +1,10 @@
 import { Component, input, output } from '@angular/core'
 import { L10nTranslateDirective } from 'angular-l10n'
+import { AutofocusDirective } from '../../../../../common/directives/auto-focus.directive'
 
 @Component({
   selector: 'app-files-viewer-unsaved-changes',
-  imports: [L10nTranslateDirective],
+  imports: [AutofocusDirective, L10nTranslateDirective],
   styles: [
     `
       :host {
@@ -53,17 +54,37 @@ import { L10nTranslateDirective } from 'angular-l10n'
   ],
   template: `
     <div class="files-viewer-unsaved-changes" role="alertdialog">
-      <button (click)="saveAndExit.emit()" class="btn btn-sm btn-primary" type="button" l10nTranslate>Save And Exit</button>
-      <button (click)="closeWithoutSaving.emit()" [disabled]="saving()" class="btn btn-sm btn-danger" type="button" l10nTranslate>
-        Close Without Saving
+      <button (click)="confirmSave.emit()" [disabled]="beforeVersionSwitch() && !canSave()" class="btn btn-sm btn-primary" type="button">
+        @if (beforeVersionSwitch()) {
+          <span l10nTranslate>Save</span>
+        } @else {
+          <span l10nTranslate>Save And Exit</span>
+        }
       </button>
-      <button (click)="keepEditing.emit()" class="btn btn-sm btn-default" type="button" l10nTranslate>Cancel</button>
+      @if (!beforeVersionSwitch()) {
+        <button (click)="closeWithoutSaving.emit()" [disabled]="saving()" class="btn btn-sm btn-danger" type="button" l10nTranslate>
+          Close Without Saving
+        </button>
+      }
+      <button
+        (click)="keepEditing.emit()"
+        class="btn btn-sm btn-default"
+        type="button"
+        appAutofocus
+        [autoFocus]="beforeVersionSwitch()"
+        [autoSelect]="false"
+        l10nTranslate
+      >
+        Cancel
+      </button>
     </div>
   `
 })
 export class FilesViewerUnsavedChangesComponent {
   readonly saving = input(false)
-  readonly saveAndExit = output<void>()
+  readonly canSave = input.required<boolean>()
+  readonly beforeVersionSwitch = input(false)
+  readonly confirmSave = output<void>()
   readonly closeWithoutSaving = output<void>()
   readonly keepEditing = output<void>()
 }

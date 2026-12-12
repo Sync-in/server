@@ -16,22 +16,15 @@ import { OnlyOfficeComponent } from './utils/only-office.component'
 @Component({
   selector: 'app-files-viewer-only-office',
   imports: [OnlyOfficeComponent],
-  styles: [
-    `
-      // fix onlyoffice iframe blinking when we hide and show via the windows manager
-      .doc-placeholder {
-        display: none !important;
-      }
-    `
-  ],
   template: `
     @if (documentConfig(); as config) {
       <div [style.height.px]="currentHeight()" [style.color-scheme]="layout.getCurrentTheme()">
         <app-files-onlyoffice-document
-          [id]="docId()"
+          [id]="docId"
           [editorName]="officeEditorName()"
           [documentServerUrl]="config.documentServerUrl"
           [config]="config.config"
+          (changesSent)="changesSent.emit()"
           (loadError)="loadError($event)"
         ></app-files-onlyoffice-document>
       </div>
@@ -39,17 +32,17 @@ import { OnlyOfficeComponent } from './utils/only-office.component'
   `
 })
 export class FilesViewerOnlyOfficeComponent implements OnInit, OnDestroy {
-  // OnlyOffice tracks instances by DOM ID, so each open revision window needs its own.
-  private static nextRevisionViewerId = 0
-  private readonly revisionViewerId = ++FilesViewerOnlyOfficeComponent.nextRevisionViewerId
+  // OnlyOffice tracks instances by DOM ID, even when two viewers show the same file.
+  private static nextViewerId = 0
   readonly file = input.required<FileModel>()
+  readonly previewOnly = input(false)
   readonly fileChange = output<FileModel>()
+  readonly loadFailed = output<void>()
+  readonly changesSent = output<void>()
   readonly fileChangeHandler = input<FileChangeHandler | undefined>()
   readonly isReadonly = model.required<boolean>()
   readonly currentHeight = input.required<number>()
-  protected readonly docId = computed(() =>
-    this.file().revisionPreview ? `viewer-revision-${this.revisionViewerId}` : `viewer-doc-${this.file().id}`
-  )
+  protected readonly docId = `viewer-doc-${++FilesViewerOnlyOfficeComponent.nextViewerId}`
   protected readonly documentConfig = signal<OnlyOfficeReqDto | null>(null)
   private readonly http = inject(HttpClient)
   private readonly destroyRef = inject(DestroyRef)
@@ -63,14 +56,13 @@ export class FilesViewerOnlyOfficeComponent implements OnInit, OnDestroy {
     const revisionId = this.file().revisionPreview?.revisionId
     this.http
       .get<OnlyOfficeReqDto>(`${API_ONLY_OFFICE_SETTINGS}/${this.file().encodedPath}`, {
-        params: revisionId ? { revisionId } : {}
+        params: { ...(revisionId && { revisionId }), ...(this.previewOnly() && { readOnly: '1' }) }
       })
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (data) => {
           if (!data) {
-            this.layout.closeDialog()
-            this.layout.sendNotification('error', 'Unable to open document', 'Settings are missing')
+            this.handleLoadError('Unable to open document', 'Settings are missing')
             return
           }
           let lockChanged = false
@@ -91,7 +83,7 @@ export class FilesViewerOnlyOfficeComponent implements OnInit, OnDestroy {
                 fullName: this.store.user().fullName,
                 email: this.store.user().email
               },
-              app: this.store.server().files.editors.onlyoffice ? ONLY_OFFICE_APP_LOCK : EURO_OFFICE_APP_LOCK,
+              app: this.officeEditorName(),
               isExclusive: false
             })
             lockChanged = true
@@ -106,19 +98,23 @@ export class FilesViewerOnlyOfficeComponent implements OnInit, OnDestroy {
           this.documentConfig.set(data)
         },
         error: (e: HttpErrorResponse) => {
-          this.layout.closeDialog()
-          this.layout.sendNotification(
-            'error',
+          this.handleLoadError(
             'Unable to open document',
-            e.status === 404 ? this.layout.translateString('office_editor_load_error', { editor: this.officeEditorName() }) : e.error.message
+            e.status === 404
+              ? this.layout.translateString('office_editor_load_error', { editor: this.officeEditorName() })
+              : (e.error?.message ?? e.message)
           )
         }
       })
   }
 
   loadError(e: { title: string; titleArgs: { editor: string }; message: string }): void {
-    this.layout.closeDialog()
-    this.layout.sendNotification('error', this.layout.translateString(e.title, e.titleArgs), e.message)
+    this.handleLoadError(this.layout.translateString(e.title, e.titleArgs), e.message)
+  }
+
+  private handleLoadError(title: string, message: string) {
+    this.layout.sendNotification('error', title, message)
+    this.loadFailed.emit()
   }
 
   ngOnDestroy() {
@@ -126,7 +122,7 @@ export class FilesViewerOnlyOfficeComponent implements OnInit, OnDestroy {
       this.filesService.reconcileMetadataAfterEditorClose(this.file(), this.fileChangeHandler())
     }
     if (!this.isReadonly() && this.file().lock && this.file().lock.owner.login === this.store.user().login) {
-      // Remove lock
+      // Clear the local lock badge. The document server's callback releases the server lock.
       this.file().removeLock()
       this.file().updateNbBadges()
       this.fileChangeHandler()?.(this.file())

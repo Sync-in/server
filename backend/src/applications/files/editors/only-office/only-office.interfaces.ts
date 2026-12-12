@@ -10,9 +10,10 @@ export interface OnlyOfficeRevision {
 
 export interface OnlyOfficeIdentity extends JwtIdentityPayload {
   onlyOfficeRevision?: OnlyOfficeRevision
+  onlyOfficePreview?: string
 }
 
-export type OnlyOfficeUser = UserModel & Pick<OnlyOfficeIdentity, 'onlyOfficeRevision'>
+export type OnlyOfficeUser = UserModel & Pick<OnlyOfficeIdentity, 'onlyOfficeRevision' | 'onlyOfficePreview'>
 
 export interface FastifyOnlyOfficeRequest extends FastifySpaceRequest {
   user: OnlyOfficeUser

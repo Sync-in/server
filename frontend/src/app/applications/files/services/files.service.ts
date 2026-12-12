@@ -1,12 +1,7 @@
 import { HttpClient, HttpErrorResponse, HttpParams, HttpResponse } from '@angular/common/http'
 import { inject, Injectable, signal } from '@angular/core'
 import { TAR_EXTENSION, TAR_GZ_EXTENSION } from '@sync-in-server/backend/src/applications/files/core/constants/compress'
-import {
-  FILE_MODE,
-  FILE_OPERATION,
-  FORCE_AS_FILE_OWNER,
-  SEND_FILE_ERROR_MSG
-} from '@sync-in-server/backend/src/applications/files/core/constants/operations'
+import { FILE_OPERATION, FORCE_AS_FILE_OWNER, SEND_FILE_ERROR_MSG } from '@sync-in-server/backend/src/applications/files/core/constants/operations'
 import {
   API_FILES_FAVORITES,
   API_FILES_OPERATION,
@@ -54,7 +49,10 @@ import {
   API_FILES_VERSIONS_RESTORE,
   API_FILES_VERSIONS_RESTORE_COPY
 } from '@sync-in-server/backend/src/applications/files/versions/constants/routes'
-import type { FileVersionsPage } from '@sync-in-server/backend/src/applications/files/versions/interfaces/file-version-access.interface'
+import type {
+  FileVersionListItem,
+  FileVersionsPage
+} from '@sync-in-server/backend/src/applications/files/versions/interfaces/file-version-access.interface'
 import { API_SPACES_TREE } from '@sync-in-server/backend/src/applications/spaces/constants/routes'
 import { SPACE_OPERATION, SPACE_REPOSITORY } from '@sync-in-server/backend/src/applications/spaces/constants/spaces'
 import { encodeUrl, forbiddenChars, isValidFileName, unicodeCaselessIdentity } from '@sync-in-server/backend/src/common/shared'
@@ -181,6 +179,34 @@ export class FilesService {
 
   versionDownloadUrl(encodedPath: string, revisionId: string): string {
     return `${API_FILES_VERSIONS_DOWNLOAD}/${revisionId}/${encodedPath}`
+  }
+
+  revisionPreviewFile(file: FileModel, version: FileVersionListItem): FileModel {
+    // Viewers can update their file model. Keep revision metadata separate from the current file.
+    const preview = Object.assign(Object.create(FileModel.prototype) as FileModel, file, {
+      lock: undefined,
+      markdownFragment: undefined,
+      revisionPreview: {
+        revisionId: version.revisionId,
+        url: this.versionDownloadUrl(file.encodedPath, version.revisionId),
+        capturedAt: version.capturedAt,
+        name: version.name
+      }
+    })
+    preview.updateSize(version.size)
+    return preview
+  }
+
+  async checkVersionPreview(file: FileModel): Promise<boolean> {
+    try {
+      await this.checkViewerAvailability(file)
+      const result = await this.viewerHook(file)
+      if (result.action === 'open') return true
+      this.offerDownload(file, result.message)
+    } catch (error) {
+      this.sendOpenDocumentError(file, error)
+    }
+    return false
   }
 
   canOpenRevision(file: FileModel | undefined): boolean {
@@ -500,16 +526,39 @@ export class FilesService {
     )
   }
 
-  async openViewerDialog(file: FileModel, directoryFiles: FileModel[], permissions: string, fileChangeHandler?: FileChangeHandler): Promise<void> {
+  async openViewerDialog(
+    file: FileModel,
+    directoryFiles: FileModel[],
+    permissions: string,
+    fileChangeHandler?: FileChangeHandler,
+    sourceFile?: FileModel
+  ): Promise<void> {
     try {
-      if (!this.useTextProbeAsAvailabilityCheck(file) || this.canOpenWithPhotopea(file)) {
-        const response = await firstValueFrom(this.http.head(file.dataUrl, { observe: 'response' }))
-        if (this.syncFileMetadata(file, response)) fileChangeHandler?.(file)
-      }
-      await this.openViewerAfterAvailabilityCheck(file, directoryFiles, permissions, fileChangeHandler)
+      if (this.reuseLocalViewer(file, permissions, fileChangeHandler)) return
+
+      // Fetch the current file's permissions so the viewer can return from a read-only revision to edit mode.
+      const [response, viewerPermissions] = await Promise.all([
+        this.checkViewerAvailability(file),
+        file.revisionPreview && sourceFile
+          ? firstValueFrom(
+              this.getFileProps(sourceFile.path).pipe(
+                map((props) => props.permissions),
+                catchError(() => of(''))
+              )
+            )
+          : permissions
+      ])
+      if (response && this.syncFileMetadata(file, response)) fileChangeHandler?.(file)
+      await this.openViewerAfterAvailabilityCheck(file, directoryFiles, viewerPermissions, fileChangeHandler, sourceFile)
     } catch (error) {
       this.sendOpenDocumentError(file, error)
     }
+  }
+
+  private checkViewerAvailability(file: FileModel): Promise<HttpResponse<unknown> | null> {
+    return this.useTextProbeAsAvailabilityCheck(file) && !this.canOpenWithPhotopea(file)
+      ? Promise.resolve(null)
+      : firstValueFrom(this.http.head(file.dataUrl, { observe: 'response' }))
   }
 
   reconcileMetadataAfterEditorClose(file: FileModel, fileChangeHandler?: FileChangeHandler, delay = this.editorMetadataReconciliationDelay): void {
@@ -529,7 +578,8 @@ export class FilesService {
     file: FileModel,
     directoryFiles: FileModel[],
     permissions: string,
-    fileChangeHandler?: FileChangeHandler
+    fileChangeHandler?: FileChangeHandler,
+    sourceFile?: FileModel
   ): Promise<void> {
     const photopeaAvailable = this.canOpenWithPhotopea(file)
     const openDirectlyInPhotopea = photopeaAvailable && (PHOTOPEA_PROJECT_EXTENSIONS.has(file.getExtension()) || !file.isImage)
@@ -539,13 +589,14 @@ export class FilesService {
       return
     }
 
+    const canModify = permissions.includes(SPACE_OPERATION.MODIFY)
     const officeEditorProvider = this.store.server().files.editors.onlyoffice ? ONLY_OFFICE_EDITOR : EURO_OFFICE_EDITOR
     const canChoosePdfViewer =
       !file.revisionPreview &&
       hookResult?.shortMime === SHORT_MIME.PDF &&
       file.isEditable &&
       this.store.server().files.editors[officeEditorProvider] &&
-      permissions.includes(SPACE_OPERATION.MODIFY) &&
+      canModify &&
       !file.lock?.isExclusive
     const editorProvider: FileEditorProviders = { collabora: false, drawio: false, eurooffice: false, onlyoffice: false }
     let imageViewer: ImageViewer = openDirectlyInPhotopea ? 'photopea' : 'preview'
@@ -570,16 +621,17 @@ export class FilesService {
     if (imageViewer === 'photopea') hookedShortMime = SHORT_MIME.IMAGE
     // Client-side editable viewers use this flag; office editors enforce permissions on the backend.
     const canEditViewer =
-      !file.revisionPreview &&
-      permissions.includes(SPACE_OPERATION.MODIFY) &&
-      (imageViewer === 'preview' || PHOTOPEA_FORMAT_BY_EXTENSION.has(file.getExtension()))
-    const isWriteable = canEditViewer && !file.lock?.isExclusive
-    const mode: FILE_MODE = isWriteable ? FILE_MODE.EDIT : FILE_MODE.VIEW
+      (!file.revisionPreview || !!sourceFile) && canModify && (imageViewer === 'preview' || PHOTOPEA_FORMAT_BY_EXTENSION.has(file.getExtension()))
+    const isWriteable = canEditViewer && !(sourceFile ?? file).lock?.isExclusive
     const { FilesViewerDialogComponent } = await import('../components/dialogs/files-viewer-dialog.component')
+    // Another request may have opened the file while the viewer was loading.
+    if (this.reuseLocalViewer(file, permissions, fileChangeHandler, hookedShortMime)) return
+
+    const dialogId = file.viewerDialogId(hookedShortMime)
     // Restore the existing viewer before warning about an exclusive lock.
     if (file.lock?.isExclusive) {
-      const existingViewer = this.layout.modalRefs.get(file.viewerDialogId())?.content
-      if (existingViewer instanceof FilesViewerDialogComponent && this.layout.restoreDialog(file.viewerDialogId())) {
+      const existingViewer = this.layout.modalRefs.get(dialogId)?.content
+      if (existingViewer instanceof FilesViewerDialogComponent && this.layout.restoreDialog(dialogId)) {
         existingViewer.fileChangeHandler = fileChangeHandler
         return
       }
@@ -603,8 +655,7 @@ export class FilesService {
     }
 
     // Office settings report lock conflicts when the user has permission to edit.
-    const officeChecksLock =
-      permissions.includes(SPACE_OPERATION.MODIFY) && (editorProvider.collabora || editorProvider.onlyoffice || editorProvider.eurooffice)
+    const officeChecksLock = canModify && (editorProvider.collabora || editorProvider.onlyoffice || editorProvider.eurooffice)
     if (
       file.lock?.isExclusive &&
       !officeChecksLock &&
@@ -614,19 +665,28 @@ export class FilesService {
     }
 
     const modalRef = this.layout.openDialog(FilesViewerDialogComponent, 'full', {
-      id: file.viewerDialogId(),
+      id: dialogId,
       initialState: {
         currentFile: file,
-        directoryFiles: directoryFiles,
-        mode: mode,
-        isWriteable: isWriteable,
+        sourceFile,
+        directoryFiles,
+        isWriteable,
         hookedShortMime,
-        editorProvider: editorProvider,
+        editorProvider,
         imageViewer,
         fileChangeHandler
       } satisfies Partial<FilesViewerDialogComponentState>
     })
     modalRef.content!.fileChangeHandler = fileChangeHandler
+  }
+
+  private reuseLocalViewer(file: FileModel, permissions: string, fileChangeHandler?: FileChangeHandler, shortMime: string = file.shortMime): boolean {
+    if (!file.supportsLocalVersionBrowsing(shortMime)) return false
+    const viewer: FilesViewerDialogComponentState | undefined = this.layout.modalRefs.get(file.path)?.content
+    if (!viewer?.showRequestedFile || !this.layout.restoreDialog(file.path)) return false
+
+    viewer.showRequestedFile(file, permissions.includes(SPACE_OPERATION.MODIFY), fileChangeHandler)
+    return true
   }
 
   private compatibleOfficeEditors(file: FileModel) {

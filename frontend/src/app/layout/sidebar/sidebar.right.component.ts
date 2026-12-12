@@ -28,7 +28,7 @@ export class SideBarRightComponent {
   private readonly store = inject(StoreService)
   protected readonly menuTabs = computed(() =>
     this.tabs().filter((tab) => {
-      if (!tab.icon) return false
+      if (!tab.icon || (tab.visible && !tab.visible())) return false
       switch (tab.label) {
         case TAB_MENU.NOTIFICATIONS:
           return this.store.notifications().length > 0

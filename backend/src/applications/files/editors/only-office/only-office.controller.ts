@@ -13,6 +13,7 @@ import {
   UseInterceptors
 } from '@nestjs/common'
 import { type FastifyReply } from 'fastify'
+import { z } from 'zod'
 import { ContextInterceptor } from '../../../../infrastructure/context/interceptors/context.interceptor.js'
 import { SPACE_OPERATION } from '../../../spaces/constants/spaces.js'
 import { OverrideSpacePermission } from '../../../spaces/decorators/space-override-permission.decorator.js'
@@ -37,9 +38,10 @@ export class OnlyOfficeController {
   @UseInterceptors(ContextInterceptor)
   onlyOfficeSettings(
     @Request() req: FastifySpaceRequest,
-    @Query('revisionId', { schema: fileVersionRevisionIdSchema.optional() }) revisionId?: string
+    @Query('revisionId', { schema: fileVersionRevisionIdSchema.optional() }) revisionId?: string,
+    @Query('readOnly', { schema: z.literal('1').optional() }) readOnly?: '1'
   ): Promise<OnlyOfficeReqDto> {
-    return this.filesOnlyOfficeManager.getSettings(req.user, req.space, req, revisionId)
+    return this.filesOnlyOfficeManager.getSettings(req.user, req.space, req, revisionId, readOnly === '1')
   }
 
   @Get(`${ONLY_OFFICE_ROUTE.DOCUMENT}/*`)

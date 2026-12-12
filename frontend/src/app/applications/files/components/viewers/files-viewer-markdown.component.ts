@@ -195,21 +195,19 @@ export class FilesViewerMarkdownComponent extends FilesViewerEditableBase implem
     if (event.key === 'Escape' || event.key === 'Esc') {
       event.preventDefault()
       event.stopImmediatePropagation()
-      if (this.isSearchPanelOpen()) {
+      if (this.isSearchPanelOpen() && !this.versionPreviewConfirmationOpen()) {
         this.toggleSearch()
       } else if (this.warnOnUnsavedChanges()) {
-        this.warnOnUnsavedChanges.set(false)
-      } else if (this.isModified()) {
-        this.warnOnUnsavedChanges.set(true)
+        this.dismissUnsavedChanges()
       } else {
-        this.onClose().catch(console.error)
+        this.requestClose()
       }
       return
     }
 
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
       event.preventDefault()
-      this.save()
+      this.saveFromShortcut()
       return
     }
 

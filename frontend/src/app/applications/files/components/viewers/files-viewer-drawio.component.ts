@@ -1,5 +1,5 @@
-import { HttpClient, HttpErrorResponse } from '@angular/common/http'
-import { Component, ElementRef, HostListener, inject, input, OnInit, signal, viewChild } from '@angular/core'
+import { HttpErrorResponse } from '@angular/common/http'
+import { Component, computed, ElementRef, HostListener, inject, input, OnInit, signal, viewChild } from '@angular/core'
 import { outputToObservable, takeUntilDestroyed } from '@angular/core/rxjs-interop'
 import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser'
 import type { DrawioSettingsDto } from '@sync-in-server/backend/src/applications/files/editors/drawio/drawio.dtos'
@@ -13,7 +13,6 @@ import { firstValueFrom, take } from 'rxjs'
 import { StoreService } from '../../../../store/store.service'
 import { MAX_CLIENT_EDITOR_FILE_SIZE } from '../../files.constants'
 import type { FileModel } from '../../models/file.model'
-import { FilesUploadService } from '../../services/files-upload.service'
 import { FilesViewerSaveAsComponent } from './components/files-viewer-save-as.component'
 import { FilesViewerUnsavedChangesComponent } from './components/files-viewer-unsaved-changes.component'
 import { FilesViewerEditableBase } from './files-viewer-editable-base'
@@ -54,9 +53,11 @@ import type { DrawioEditorEvent, DrawioInitializationMode } from './interfaces/f
       } @else if (warnOnUnsavedChanges()) {
         <app-files-viewer-unsaved-changes
           [saving]="isSaving()"
-          (saveAndExit)="saveAndExit()"
+          [beforeVersionSwitch]="versionPreviewConfirmationOpen()"
+          [canSave]="canSave()"
+          (confirmSave)="confirmUnsavedChanges()"
           (closeWithoutSaving)="onClose()"
-          (keepEditing)="warnOnUnsavedChanges.set(false)"
+          (keepEditing)="dismissUnsavedChanges()"
         />
       }
       @if (iframeSrc()) {
@@ -66,6 +67,7 @@ import type { DrawioEditorEvent, DrawioInitializationMode } from './interfaces/f
             #editorFrame
             class="drawio-viewer__frame"
             [src]="iframeSrc()"
+            [attr.inert]="editorPaused() ? '' : null"
             title="Draw.io"
             allow="clipboard-read *; clipboard-write *; fullscreen"
             sandbox="allow-downloads allow-forms allow-modals allow-popups allow-same-origin allow-scripts"
@@ -77,6 +79,7 @@ import type { DrawioEditorEvent, DrawioInitializationMode } from './interfaces/f
             #editorFrame
             class="drawio-viewer__frame"
             [src]="iframeSrc()"
+            [attr.inert]="editorPaused() ? '' : null"
             title="Draw.io"
             allow="clipboard-read *; clipboard-write *; fullscreen"
             sandbox="allow-downloads allow-forms allow-modals allow-popups allow-scripts"
@@ -90,6 +93,7 @@ import type { DrawioEditorEvent, DrawioInitializationMode } from './interfaces/f
 })
 export class FilesViewerDrawioComponent extends FilesViewerEditableBase implements OnInit {
   readonly directoryFiles = input.required<FileModel[]>()
+  readonly switchingVersion = input(false)
   protected readonly loading = signal(true)
   protected readonly loadFailed = signal(false)
   protected readonly iframeSrc = signal<SafeResourceUrl | null>(null)
@@ -97,9 +101,7 @@ export class FilesViewerDrawioComponent extends FilesViewerEditableBase implemen
   private existingFileNames: string[] = []
   private suggestedFileName = ''
   private readonly editorFrame = viewChild<ElementRef<HTMLIFrameElement>>('editorFrame')
-  private readonly httpClient = inject(HttpClient)
   private readonly sanitizer = inject(DomSanitizer)
-  private readonly filesUploadService = inject(FilesUploadService)
   private readonly store = inject(StoreService)
   private content = ''
   private savedContent = ''
@@ -109,24 +111,35 @@ export class FilesViewerDrawioComponent extends FilesViewerEditableBase implemen
   // Coalesce those events into one follow-up upload containing the latest XML.
   private savePending = false
   private closeAfterSave = false
-  private closeCheckPending = false
+  private readonly afterExport = signal<(() => void) | undefined>(undefined)
+  // Keep the iframe from accepting input while checking or switching away from its current content.
+  protected readonly editorPaused = computed(
+    () => this.switchingVersion() || this.isPreparingVersionPreview() || this.versionPreviewConfirmationOpen()
+  )
   private initializationMode: DrawioInitializationMode | null = null
   private saveAsModalRef: BsModalRef<FilesViewerSaveAsComponent> | null = null
-
-  // FilesViewerEditableBase has a protected constructor, but Angular components must remain publicly constructible.
-  constructor() {
-    super()
-  }
 
   ngOnInit() {
     if (this.isImportedFormat()) {
       this.existingFileNames = this.directoryFiles().map((file) => file.name)
       this.suggestedFileName = this.getSuggestedFileName()
     }
-    this.httpClient.get<DrawioSettingsDto>(`${API_DRAWIO_SETTINGS}/${this.file().encodedPath}`).subscribe({
+    this.http.get<DrawioSettingsDto>(`${API_DRAWIO_SETTINGS}/${this.file().encodedPath}`).subscribe({
       next: (settings) => this.initializeEditor(settings),
       error: (e: HttpErrorResponse) => this.handleLoadError(e)
     })
+  }
+
+  @HostListener('document:keydown.escape', ['$event'])
+  protected onEscape(event: Event) {
+    if (this.isImportedFormat() || (this.isReadonlyView() && !this.hasPendingChanges()) || !this.isActiveDialog()) return
+    event.preventDefault()
+    event.stopImmediatePropagation()
+    if (this.warnOnUnsavedChanges()) {
+      this.dismissUnsavedChanges()
+    } else {
+      this.requestClose()
+    }
   }
 
   @HostListener('window:message', ['$event'])
@@ -214,20 +227,13 @@ export class FilesViewerDrawioComponent extends FilesViewerEditableBase implemen
     }
   }
 
-  protected saveAndExit() {
-    this.warnOnUnsavedChanges.set(false)
-    if (this.isImportedFormat()) {
-      this.openSaveAs()
+  protected override confirmUnsavedChanges() {
+    if (this.versionPreviewConfirmationOpen()) {
+      super.confirmUnsavedChanges()
       return
     }
-    this.closeAfterSave = true
-    if (this.isSaving()) return
-    if (this.isModified()) {
-      this.save()
-    } else {
-      this.closeAfterSave = false
-      this.onClose().catch(console.error)
-    }
+    this.dismissUnsavedChanges()
+    this.queueSave(this.content, true)
   }
 
   private configureIframe() {
@@ -279,13 +285,29 @@ export class FilesViewerDrawioComponent extends FilesViewerEditableBase implemen
     this.isModified.set(this.content !== this.savedContent)
   }
 
-  protected override requestClose() {
-    if (this.isSaving() || this.closeCheckPending || this.saveAsModalRef) return
+  override requestClose() {
+    if (this.switchingVersion() || this.isSaving() || this.afterExport() || this.saveAsModalRef) return
     if (this.loading() || this.isReadonlyView()) {
       super.requestClose()
       return
     }
-    this.closeCheckPending = true
+    this.exportCurrentContent(() => super.requestClose())
+  }
+
+  protected override isPreparingVersionPreview(): boolean {
+    return !!this.afterExport() || (!this.isReadonlyView() && !this.isImportedFormat() && this.loading())
+  }
+
+  override promptSaveBeforeVersionPreview(preview: () => void): boolean {
+    if (this.isReadonlyView() || this.isImportedFormat() || this.loadFailed()) return super.promptSaveBeforeVersionPreview(preview)
+    this.exportCurrentContent(() => {
+      if (!super.promptSaveBeforeVersionPreview(preview)) preview()
+    })
+    return true
+  }
+
+  private exportCurrentContent(afterExport: () => void) {
+    this.afterExport.set(afterExport)
     // Flush the active cell editor before exporting; autosave may not contain the latest keystrokes yet.
     this.postToEditor({ action: 'resetEditor' })
     this.postToEditor({ action: 'export', format: 'xml' })
@@ -314,7 +336,7 @@ export class FilesViewerDrawioComponent extends FilesViewerEditableBase implemen
     this.isSaving.set(true)
     this.saveAsModalRef?.content?.setSaving(true)
     this.saveAsModalRef?.content?.setError('')
-    this.filesUploadService.uploadNewFileContent(directoryPath, fileName, this.content).subscribe({
+    this.filesUpload.uploadNewFileContent(directoryPath, fileName, this.content).subscribe({
       next: () => {
         this.isSaving.set(false)
         this.isModified.set(false)
@@ -336,10 +358,10 @@ export class FilesViewerDrawioComponent extends FilesViewerEditableBase implemen
   private async loadImportedContent() {
     const extension = this.file().getExtension()
     if (extension === 'vsdx') {
-      const content = await firstValueFrom(this.httpClient.get(this.file().dataUrl, { responseType: 'arraybuffer' }))
+      const content = await firstValueFrom(this.http.get(this.file().dataUrl, { responseType: 'arraybuffer' }))
       this.content = await this.toDataUrl(content, 'application/vnd.visio')
     } else {
-      this.content = await firstValueFrom(this.httpClient.get(this.file().dataUrl, { responseType: 'text' }))
+      this.content = await firstValueFrom(this.http.get(this.file().dataUrl, { responseType: 'text' }))
     }
     this.initializationMode = 'import'
     this.configureIframe()
@@ -375,20 +397,25 @@ export class FilesViewerDrawioComponent extends FilesViewerEditableBase implemen
   }
 
   private handleExport(xml: string | undefined) {
-    if (typeof xml !== 'string') return
+    if (typeof xml !== 'string') {
+      this.afterExport.set(undefined)
+      return
+    }
     if (this.initializationMode) {
       this.completeInitialization(xml)
       return
     }
-    if (!this.closeCheckPending) return
-    this.closeCheckPending = false
-    this.trackChanges(xml)
-    super.requestClose()
+    const afterExport = this.afterExport()
+    if (!afterExport) return
+    this.afterExport.set(undefined)
+    // For native diagrams, autosave reports any edit committed by resetEditor before the export response.
+    if (this.isImportedFormat()) this.trackChanges(xml)
+    afterExport()
   }
 
   private openSaveAs() {
     if (this.saveAsModalRef) return
-    this.warnOnUnsavedChanges.set(false)
+    this.dismissUnsavedChanges()
     const modalRef: BsModalRef<FilesViewerSaveAsComponent> = this.layout.openDialog(
       FilesViewerSaveAsComponent,
       'sm',
@@ -438,15 +465,17 @@ export class FilesViewerDrawioComponent extends FilesViewerEditableBase implemen
     })
   }
 
-  private postToEditor(message: object) {
+  private postToEditor(message: Record<string, unknown>) {
     // The sandboxed local editor has an opaque origin ("null"), so postMessage cannot target its HTTP origin.
     const targetOrigin = this.editorOrigin === 'null' ? '*' : this.editorOrigin
-    this.editorFrame()?.nativeElement.contentWindow?.postMessage(JSON.stringify(message), targetOrigin)
+    // The lightbox expects a structured create message. Embed mode uses JSON strings.
+    const payload = message['action'] === 'create' ? message : JSON.stringify(message)
+    this.editorFrame()?.nativeElement.contentWindow?.postMessage(payload, targetOrigin)
   }
 
   private handleLoadError(error: unknown) {
     this.initializationMode = null
-    this.closeCheckPending = false
+    this.afterExport.set(undefined)
     this.loading.set(false)
     this.loadFailed.set(true)
     const message = error instanceof HttpErrorResponse ? error.error?.message || error.message : `${error}`

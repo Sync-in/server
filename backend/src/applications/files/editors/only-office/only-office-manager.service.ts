@@ -58,7 +58,6 @@ import type {
   OnlyOfficeConvertForm,
   OnlyOfficeDownloadToken,
   OnlyOfficeIdentity,
-  OnlyOfficeRevision,
   OnlyOfficeUser
 } from './only-office.interfaces.js'
 import { API_ONLY_OFFICE_CALLBACK, API_ONLY_OFFICE_DOCUMENT } from './only-office.routes.js'
@@ -96,7 +95,13 @@ export class OnlyOfficeManager {
     private readonly versionStore: FilesVersionStore
   ) {}
 
-  async getSettings(user: UserModel, space: SpaceEnv, req: FastifySpaceRequest, revisionId?: string): Promise<OnlyOfficeReqDto> {
+  async getSettings(
+    user: UserModel,
+    space: SpaceEnv,
+    req: FastifySpaceRequest,
+    revisionId?: string,
+    readOnly = false
+  ): Promise<OnlyOfficeReqDto> {
     if (!(await isPathExists(space.realPath))) {
       throw new HttpException('Document not found', HttpStatus.BAD_REQUEST)
     }
@@ -108,8 +113,11 @@ export class OnlyOfficeManager {
       throw new HttpException('Document not supported', HttpStatus.BAD_REQUEST)
     }
     if (revisionId) await this.versionStore.revisionContent(user, space, revisionId)
+    // OnlyOffice caches documents by key. A separate key isolates the preview from the editing session.
+    // The live ETag invalidates the cached preview after a restore.
+    const previewKey = revisionId ?? (readOnly ? `preview:${genEtag(null, space.realPath, false)}` : undefined)
     let hasLock: false | FileLockProps = false
-    let mode: FILE_MODE = !revisionId && canModifySpaceEnv(space) ? FILE_MODE.EDIT : FILE_MODE.VIEW
+    let mode: FILE_MODE = !previewKey && canModifySpaceEnv(space) ? FILE_MODE.EDIT : FILE_MODE.VIEW
     if (mode === FILE_MODE.EDIT) {
       // Check lock conflicts
       try {
@@ -130,11 +138,14 @@ export class OnlyOfficeManager {
     }
     const userAgent = req.headers['user-agent']
     const isMobile = this.mobileRegex.test(typeof userAgent === 'string' ? userAgent : '')
-    const authToken = await this.genAuthToken(user, revisionId ? { spaceUrl: space.url, revisionId } : undefined)
+    const authToken = await this.genAuthToken(user, {
+      ...(revisionId && { onlyOfficeRevision: { spaceUrl: space.url, revisionId } }),
+      ...(readOnly && !revisionId && { onlyOfficePreview: space.url })
+    })
     const encodedSpaceUrl = encodeUrl(space.url)
     const fileUrl = this.buildUrl(API_ONLY_OFFICE_DOCUMENT, encodedSpaceUrl, authToken)
-    const callBackUrl = revisionId ? undefined : this.buildUrl(API_ONLY_OFFICE_CALLBACK, encodedSpaceUrl, authToken)
-    const config = await this.genConfiguration(user, space, mode, fileUrl, fileExtension, callBackUrl, isMobile, hasLock, revisionId)
+    const callBackUrl = previewKey ? undefined : this.buildUrl(API_ONLY_OFFICE_CALLBACK, encodedSpaceUrl, authToken)
+    const config = await this.genConfiguration(user, space, mode, fileUrl, fileExtension, callBackUrl, isMobile, hasLock, previewKey)
     config.config.token = await this.genPayloadToken(config.config)
     return config
   }
@@ -172,11 +183,16 @@ export class OnlyOfficeManager {
       if (req.user.onlyOfficeRevision.spaceUrl !== req.space.url) throw new ForbiddenException('Document does not match the revision session')
       return this.filesVersions.download(req, res, req.user.onlyOfficeRevision.revisionId)
     }
+    if (req.user.onlyOfficePreview && req.user.onlyOfficePreview !== req.space.url) {
+      throw new ForbiddenException('Document does not match the preview session')
+    }
     return this.filesMethods.headOrGet(req, res)
   }
 
   async callBack(user: OnlyOfficeUser, space: SpaceEnv, token: string) {
+    // Enforce read-only preview tokens independently of the user's write permissions on the live file.
     if (user.onlyOfficeRevision) throw new HttpException('File revisions are read-only', HttpStatus.FORBIDDEN)
+    if (user.onlyOfficePreview) throw new HttpException('File preview is read-only', HttpStatus.FORBIDDEN)
     let callBackData: OnlyOfficeCallBack
     try {
       callBackData = await this.jwt.verifyAsync<OnlyOfficeCallBack>(token, { secret: this.officeConfig.secret })
@@ -191,8 +207,7 @@ export class OnlyOfficeManager {
           this.logger.debug({ tag: this.callBack.name, msg: `document is being edited : ${space.url}` })
           break
         case 2:
-          // No active users on the document
-          await this.checkFileLock(user, space, callBackData)
+          // Keep the editor lock until the final write finishes.
           if (callBackData.notmodified) {
             this.logger.debug({ tag: this.callBack.name, msg: `document was edited but closed with no changes : ${space.url}` })
           } else {
@@ -240,7 +255,7 @@ export class OnlyOfficeManager {
     callBackUrl: string | undefined,
     isMobile: boolean,
     hasLock: false | FileLockProps,
-    revisionId?: string
+    previewKey?: string
   ): Promise<OnlyOfficeReqDto> {
     const canEdit = mode === FILE_MODE.EDIT
     const documentType = ONLY_OFFICE_EXTENSIONS.get(fileExtension)
@@ -255,8 +270,7 @@ export class OnlyOfficeManager {
         document: {
           title: path.basename(space.relativeUrl),
           fileType: fileExtension,
-          // OnlyOffice caches content by key, so archived bytes need a key separate from the live document.
-          key: revisionId ? genHash(`${genUniqHashFromFileDBProps(space.dbFile)}:${revisionId}`, 'sha256') : await this.getDocumentKey(space),
+          key: previewKey ? genHash(`${genUniqHashFromFileDBProps(space.dbFile)}:${previewKey}`, 'sha256') : await this.getDocumentKey(space),
           permissions: {
             download: true,
             edit: canEdit,
@@ -287,7 +301,7 @@ export class OnlyOfficeManager {
           customization: {
             about: false,
             autosave: false,
-            forcesave: !revisionId,
+            forcesave: !previewKey,
             zoom: documentType === 'slide' ? 60 : 90,
             help: false,
             features: { featuresTips: false },
@@ -308,7 +322,7 @@ export class OnlyOfficeManager {
     return this.jwt.signAsync(payload, { secret: this.officeConfig.secret, expiresIn: 60 })
   }
 
-  private genAuthToken(user: UserModel, onlyOfficeRevision?: OnlyOfficeRevision): Promise<string> {
+  private genAuthToken(user: UserModel, documentScope: Pick<OnlyOfficeIdentity, 'onlyOfficeRevision' | 'onlyOfficePreview'>): Promise<string> {
     // use refresh expiration to allow long sessions
     return this.jwt.signAsync(
       {
@@ -321,7 +335,7 @@ export class OnlyOfficeManager {
           language: user.language,
           role: user.role,
           applications: user.applications,
-          ...(onlyOfficeRevision && { onlyOfficeRevision })
+          ...documentScope
         } satisfies OnlyOfficeIdentity
       },
       {
@@ -369,7 +383,7 @@ export class OnlyOfficeManager {
 
   private async removeFileLock(userId: number, space: SpaceEnv): Promise<void> {
     for (const lock of await this.filesLockManager.getLocksByPath(space.dbFile)) {
-      if (lock.owner.id === userId) {
+      if (lock.owner.id === userId && lock.app === this.officeAppLock) {
         await this.filesLockManager.removeLock(space.dbFile, lock)
       }
     }

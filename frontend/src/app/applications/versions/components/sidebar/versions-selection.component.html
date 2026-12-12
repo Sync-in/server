@@ -1,109 +1,169 @@
-<div class="sidebar-component-title app-top-menu-tool-bar justify-content-between position-relative">
-  <div class="sidebar-component-title-side"></div>
-  <div #versionsTitle class="sidebar-component-title-label" role="heading" aria-level="2" tabindex="-1" l10nTranslate>Versions</div>
-  <div class="sidebar-component-title-side gap-1">
-    <button (click)="refresh()" [disabled]="!file() || loading()" class="btn btn-default" type="button"
-            [attr.aria-label]="'Refresh' | translate:locale.language"
-            [attr.title]="'Refresh' | translate:locale.language">
-      <svg [lucideIcon]="icons.LucideRotateCw" [class.icon-spin]="loading()" aria-hidden="true"></svg>
-    </button>
-    @if (canDelete() && versions().length) {
-      <button (click)="confirmDelete(confirmVersionDelete, null)" [disabled]="deleteUnavailable()" class="btn btn-default text-danger" type="button"
-              [attr.aria-label]="'Delete all versions' | translate:locale.language"
-              [attr.title]="'Delete all versions' | translate:locale.language">
-        <svg [lucideIcon]="icons.LucideTrash" aria-hidden="true"></svg>
-      </button>
+@if (viewerFile(); as sourceFile) {
+  @defer (when viewerHistoryOpen()) {
+    <div class="viewer-history position-relative" [id]="viewerHistoryId">
+      <ng-container *ngTemplateOutlet="historyHeader"></ng-container>
+      <div class="selection-panel viewer-history-list fs-sm pt-2" [attr.aria-busy]="loading()">
+        <ng-container *ngTemplateOutlet="historyList; context: { $implicit: sourceFile }"></ng-container>
+      </div>
+    </div>
+  }
+} @else {
+  <ng-container *ngTemplateOutlet="historyHeader"></ng-container>
+  @if (file(); as selectedFile) {
+    <div class="selection-panel fs-sm pt-2" [attr.aria-busy]="loading()" appAutoResize>
+      <ng-container *ngTemplateOutlet="historyList; context: { $implicit: selectedFile }"></ng-container>
+    </div>
+  }
+}
+
+<ng-template #historyHeader>
+  <div class="sidebar-component-title app-top-menu-tool-bar justify-content-between position-relative"
+       [class.flex-shrink-0]="viewerFile()" [class.selection-panel]="viewerFile()" [class.py-0]="viewerFile()">
+    @if (!viewerFile()) {
+      <div class="sidebar-component-title-side"></div>
     }
-  </div>
-</div>
-
-@if (file(); as selectedFile) {
-  <div class="selection-panel fs-sm pt-2" [attr.aria-busy]="loading()" appAutoResize>
-    <ul class="list-unstyled mb-0">
-      @for (version of versions(); track version.revisionId) {
-        @let author = version.author;
-        <li class="app-small-card rounded" [class.mb-1]="!$last">
-          <div class="d-flex align-items-center gap-2 py-1 px-1">
-            <app-user-avatar class="flex-shrink-0" aria-hidden="true"
-                             [user]="author?.login ? { login: author.login, fullName: author.fullName, email: author.email, avatarUrl: avatarUrl(author.login) } : null"
-                             [width]="28" [height]="28" container="body"
-                             [fallbackIcon]="icons.LucideUserRound" fallbackLabel="Unknown author"></app-user-avatar>
-            <div class="version-details flex-grow-1">
-              @if (version.name) {
-                <div class="fw-semibold text-truncate" [title]="version.name">{{ version.name }}</div>
-              }
-              <div [class.fw-semibold]="!version.name" [class.fs-xs]="!!version.name">{{ version.capturedAt | amDateFormat:'LLL' }}</div>
-              <div class="fs-xs text-truncate">
-                {{ author?.fullName || ('Unknown author' | translate:locale.language) }} · {{ version.size | toBytes:1:true }}
-              </div>
-            </div>
-            <div dropdown container="body">
-              <button type="button" class="btn btn-xs btn-default" dropdownToggle
-                      [attr.aria-label]="'Version actions' | translate:locale.language">
-                <svg [lucideIcon]="icons.LucideEllipsis" aria-hidden="true"></svg>
-              </button>
-              <ul *dropdownMenu class="dropdown-menu dropdown-menu-right file-actions-menu">
-                @if (canOpen()) {
-                  <li><button type="button" class="dropdown-item" (click)="openRevision(version)">
-                    <span l10nTranslate><svg [lucideIcon]="icons.LucideEye" aria-hidden="true"></svg>View</span>
-                  </button></li>
-                }
-                <li><a class="dropdown-item" [href]="filesService.versionDownloadUrl(selectedFile.encodedPath, version.revisionId)"
-                       download>
-                  <span l10nTranslate><svg [lucideIcon]="icons.LucideHardDriveDownload" aria-hidden="true"></svg>Download</span>
-                </a></li>
-                @if (canRestore()) {
-                  <li><button type="button" class="dropdown-item" [disabled]="loading() || savingName()"
-                              (click)="editVersionName(version, versionNameDialog)">
-                    <span>
-                      <svg [lucideIcon]="icons.LucideSpellCheck" aria-hidden="true"></svg>
-                      {{ (version.name ? 'Rename' : 'Set name') | translate:locale.language }}
-                    </span>
-                  </button></li>
-                }
-                @if (canRestore() || canRestoreCopy()) {
-                  <li><button type="button" class="dropdown-item" [disabled]="restoring()"
-                              (click)="confirmRestore(version, confirmVersionRestore)">
-                    <span l10nTranslate><svg [lucideIcon]="icons.LucideArchiveArrowUp" aria-hidden="true"></svg>Restore</span>
-                  </button></li>
-                }
-                @if (canDelete()) {
-                  <li><button type="button" class="dropdown-item" [disabled]="deleteUnavailable()"
-                              (click)="confirmDelete(confirmVersionDelete, version)">
-                    <span l10nTranslate><svg [lucideIcon]="icons.LucideTrash" class="text-danger" aria-hidden="true"></svg>Delete</span>
-                  </button></li>
-                }
-              </ul>
-            </div>
-          </div>
-        </li>
+    <div #versionsTitle class="sidebar-component-title-label" [class.visually-hidden]="viewerFile()"
+         role="heading" aria-level="2" tabindex="-1" l10nTranslate>Versions</div>
+    @if (viewerFile(); as sourceFile) {
+      <div class="app-small-card viewer-version-card version-details rounded flex-grow-1 me-2 fs-sm" [class.selected]="!activeRevisionId()">
+        <div class="d-flex align-items-center px-1">
+          <button type="button" class="viewer-version-preview version-details d-flex align-items-center gap-2 flex-grow-1 text-start"
+                [attr.aria-current]="activeRevisionId() ? null : 'true'" [disabled]="viewerSwitchBlocked()"
+                  (click)="showCurrentVersion()">
+            <img class="flex-shrink-0" [src]="sourceFile.mimeUrl" width="28" height="28" alt="" (error)="sourceFile.fallBackMimeUrl()">
+            <span class="fw-semibold text-truncate" l10nTranslate>Current version</span>
+          </button>
+        </div>
+      </div>
+    }
+    <div class="sidebar-component-title-side gap-1">
+      <button (click)="refresh()" [disabled]="!file() || loading()" class="btn" type="button"
+              [class.btn-default]="!viewerFile()" [class.viewer-history-action]="viewerFile()"
+              [attr.aria-label]="'Refresh' | translate:locale.language"
+              [attr.title]="'Refresh' | translate:locale.language">
+        <svg [lucideIcon]="icons.LucideRotateCw" [class.icon-spin]="loading()" aria-hidden="true"></svg>
+      </button>
+      @if (canDelete() && versions().length) {
+        <button (click)="confirmDelete(confirmVersionDelete, null)" [disabled]="deleteUnavailable(null)" class="btn" type="button"
+                [class.btn-default]="!viewerFile()" [class.viewer-history-action]="viewerFile()"
+                [attr.aria-label]="'Delete all versions' | translate:locale.language"
+                [attr.title]="'Delete all versions' | translate:locale.language">
+          <svg [lucideIcon]="icons.LucideTrash" class="text-danger" aria-hidden="true"></svg>
+        </button>
       }
-    </ul>
-
-    <div class="text-center mt-2" aria-live="polite">
-      @if (loading()) {
-        <span class="visually-hidden" l10nTranslate>Loading...</span>
-      } @else if (loadFailed()) {
-        <p class="text-danger mb-2" l10nTranslate>Unable to load versions</p>
-        <button type="button" class="btn btn-sm btn-default" (click)="retry()" l10nTranslate>Retry</button>
-      } @else if (hasMore()) {
-        <button type="button" class="btn btn-sm btn-default" (click)="loadMore()" l10nTranslate>Load more</button>
-      } @else if (!versions().length) {
-        <span class="text-muted" l10nTranslate>No versions recorded</span>
+      @if (viewerFile()) {
+        <button #closeHistoryButton (click)="closeHistory.emit()" class="btn viewer-history-action" type="button"
+                [attr.aria-label]="'Close' | translate:locale.language"
+                [attr.title]="'Close' | translate:locale.language">
+          <svg [lucideIcon]="icons.LucideX" aria-hidden="true"></svg>
+        </button>
       }
     </div>
   </div>
-}
+</ng-template>
+
+<ng-template #historyList let-selectedFile>
+  <ul class="list-unstyled mb-0">
+    @for (version of versions(); track version.revisionId) {
+      @let selected = activeRevisionId() === version.revisionId;
+      <li class="app-small-card rounded" [class.mb-1]="!$last" [class.viewer-version-card]="viewerFile()"
+          [class.selected]="viewerFile() && selected">
+        <div class="d-flex align-items-center gap-2 py-1 px-1">
+          <ng-template #versionMetadata>
+            <app-user-avatar class="flex-shrink-0" aria-hidden="true"
+                             [user]="version.author && version.author.login ? {
+                               login: version.author.login,
+                               fullName: version.author.fullName,
+                               email: version.author.email,
+                               avatarUrl: avatarUrl(version.author.login)
+                             } : null"
+                             [width]="28" [height]="28" container="body"
+                             [fallbackIcon]="icons.LucideUserRound" fallbackLabel="Unknown author"></app-user-avatar>
+            <span class="version-details d-block flex-grow-1">
+              @if (version.name) {
+                <span class="d-block fw-semibold text-truncate" [title]="version.name">{{ version.name }}</span>
+              }
+              <span class="d-block" [class.fw-semibold]="!version.name" [class.fs-xs]="!!version.name">{{ version.capturedAt | amDateFormat:'LLL' }}</span>
+              <span class="d-block fs-xs text-truncate">
+                {{ version.author?.fullName || ('Unknown author' | translate:locale.language) }} · {{ version.size | toBytes:1:true }}
+              </span>
+            </span>
+          </ng-template>
+          @if (viewerFile()) {
+            <button #previewButton type="button" class="viewer-version-preview version-details d-flex align-items-center gap-2 flex-grow-1 text-start"
+                    [attr.aria-current]="selected ? 'true' : null"
+                    [disabled]="viewerSwitchBlocked() || !canOpen()" (click)="openRevision(version, previewButton)">
+              <ng-container *ngTemplateOutlet="versionMetadata"></ng-container>
+            </button>
+          } @else {
+            <ng-container *ngTemplateOutlet="versionMetadata"></ng-container>
+          }
+          <div dropdown [container]="viewerFile() ? '#' + viewerHistoryId : 'body'" [placement]="viewerFile() ? 'bottom end' : undefined">
+            <button #versionActions type="button" class="btn btn-xs btn-default" dropdownToggle
+                    [attr.aria-label]="'Version actions' | translate:locale.language">
+              <svg [lucideIcon]="icons.LucideEllipsis" aria-hidden="true"></svg>
+            </button>
+            <ul *dropdownMenu class="dropdown-menu dropdown-menu-right file-actions-menu">
+              @if (!viewerFile() && canOpen()) {
+                <li><button type="button" class="dropdown-item" (click)="openRevision(version)">
+                  <span l10nTranslate><svg [lucideIcon]="icons.LucideEye" aria-hidden="true"></svg>View</span>
+                </button></li>
+              }
+              <li><a class="dropdown-item" [href]="filesService.versionDownloadUrl(selectedFile.encodedPath, version.revisionId)"
+                     download>
+                <span l10nTranslate><svg [lucideIcon]="icons.LucideHardDriveDownload" aria-hidden="true"></svg>Download</span>
+              </a></li>
+              @if (canRestore()) {
+                <li><button type="button" class="dropdown-item" [disabled]="loading() || savingName()"
+                            (click)="editVersionName(version, versionNameDialog)">
+                  <span>
+                    <svg [lucideIcon]="icons.LucideSpellCheck" aria-hidden="true"></svg>
+                    {{ (version.name ? 'Rename' : 'Set name') | translate:locale.language }}
+                  </span>
+                </button></li>
+              }
+              @if (canRestore() || canRestoreCopy()) {
+                <li><button type="button" class="dropdown-item" [disabled]="!canStartRestore()"
+                            (click)="confirmRestore(version, confirmVersionRestore, versionActions)">
+                  <span l10nTranslate><svg [lucideIcon]="icons.LucideArchiveArrowUp" aria-hidden="true"></svg>Restore</span>
+                </button></li>
+              }
+              @if (canDelete()) {
+                <li><button type="button" class="dropdown-item" [disabled]="deleteUnavailable(version)"
+                            (click)="confirmDelete(confirmVersionDelete, version)">
+                  <span l10nTranslate><svg [lucideIcon]="icons.LucideTrash" class="text-danger" aria-hidden="true"></svg>Delete</span>
+                </button></li>
+              }
+            </ul>
+          </div>
+        </div>
+      </li>
+    }
+  </ul>
+
+  <div class="text-center mt-2" aria-live="polite">
+    @if (loading()) {
+      <span class="visually-hidden" l10nTranslate>Loading...</span>
+    } @else if (loadFailed()) {
+      <p class="text-danger mb-2" l10nTranslate>Unable to load versions</p>
+      <button type="button" class="btn btn-sm btn-default" (click)="retry()" l10nTranslate>Retry</button>
+    } @else if (hasMore()) {
+      <button type="button" class="btn btn-sm btn-default" (click)="loadMore()" l10nTranslate>Load more</button>
+    } @else if (!versions().length) {
+      <span class="text-muted" l10nTranslate>No versions recorded</span>
+    }
+  </div>
+</ng-template>
 
 <ng-template #confirmVersionRestore>
   @if (restoreTarget(); as target) {
-    @let unavailable = restoring() || target.path !== file()?.path;
+    @let unavailable = restoring() || viewerRestoreBlocked() || target.path !== file()?.path;
     <div class="modal-header">
       <h4 id="version-restore-dialog-title" class="modal-title" l10nTranslate>Restore this version?</h4>
       <button type="button" class="btn-close btn-close-white" [attr.aria-label]="'Close' | translate:locale.language"
               [disabled]="restoring()" (click)="closeRestoreDialog()"></button>
     </div>
-    <form (submit)="$event.preventDefault(); restore()" [attr.aria-busy]="restoring()">
+    <form (submit)="$event.preventDefault(); restore()">
       <div class="modal-body">
         <ng-container *ngTemplateOutlet="dialogFileHeading; context: { $implicit: target.file }"></ng-container>
         @if (canRestore() && canRestoreCopy()) {
@@ -133,22 +193,32 @@
         <ng-container *ngTemplateOutlet="dialogVersionCard; context: { $implicit: target.version, title: 'Version to restore' }"></ng-container>
         @if (restoreAsCopy()) {
           <p class="mt-3 mb-2" l10nTranslate>The version will be saved as a new file in the same folder.</p>
-          @let nameConflict = copyNameConflict();
           <label for="version-restore-copy-name" class="form-label" l10nTranslate>File name</label>
           <input id="version-restore-copy-name" #copyNameInput type="text" class="form-control" autocomplete="off" required
-                 [value]="restoreCopyName()" [disabled]="unavailable || !canRestoreCopy()" [class.is-invalid]="nameConflict"
-                 [attr.aria-invalid]="nameConflict" [attr.aria-describedby]="nameConflict ? 'version-restore-copy-name-error' : null"
+                 [value]="restoreCopyName()" [disabled]="unavailable || !canRestoreCopy()" [class.is-invalid]="copyNameConflict()"
+                 [attr.aria-invalid]="copyNameConflict()" [attr.aria-describedby]="copyNameConflict() ? 'version-restore-copy-name-error' : null"
                  (input)="updateRestoreCopyName(copyNameInput.value)" appAutofocus [autoFocus]="!canRestore()" [autoSelect]="!canRestore()">
           <div id="version-restore-copy-name-error" class="fs-sm text-danger" aria-live="polite">
-            @if (nameConflict) {
+            @if (copyNameConflict()) {
               <span l10nTranslate>This name is already used</span>
             }
           </div>
         } @else {
           <p class="mt-3 mb-0" l10nTranslate>The contents of the current file will be replaced with this version.</p>
+          @if (mustCloseEditorToRestore()) {
+            <p class="mt-2 mb-0" l10nTranslate>Save any changes in the editor before leaving edit mode.</p>
+          }
         }
+        <div role="status">
+          @if (waitingForRestoreLock()) {
+            <p class="d-flex align-items-center gap-2 mt-3 mb-0">
+              <strong l10nTranslate>Waiting for the file lock to be released…</strong>
+              <span class="spinner-border spinner-border-sm flex-shrink-0" aria-hidden="true"></span>
+            </p>
+          }
+        </div>
       </div>
-      <div class="modal-footer">
+      <div class="modal-footer" [attr.aria-busy]="restoring()">
         <button type="button" class="btn btn-secondary" [disabled]="restoring()" (click)="closeRestoreDialog()" l10nTranslate>Cancel</button>
         <button type="submit" class="btn btn-primary" [disabled]="restoreUnavailable()">
           {{ (restoreAsCopy() ? 'Restore as a copy' : 'Restore') | translate:locale.language }}
@@ -179,7 +249,7 @@
       <button type="button" class="btn btn-secondary" [disabled]="deleting()" (click)="closeDeleteDialog()"
               appAutofocus [autoSelect]="false" l10nTranslate>Cancel</button>
       <button type="button" class="btn btn-danger"
-              [disabled]="deleteUnavailable() || !canDelete() || target.encodedPath !== file()?.encodedPath"
+              [disabled]="deleteUnavailable(target.version) || !canDelete() || target.encodedPath !== file()?.encodedPath"
               (click)="deleteVersions()" l10nTranslate>Delete permanently</button>
     </div>
   }

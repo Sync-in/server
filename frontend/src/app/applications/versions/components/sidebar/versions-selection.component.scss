@@ -2,6 +2,48 @@
   min-width: 0;
 }
 
+.viewer-history {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.viewer-history-list {
+  min-height: 0;
+  overflow: hidden auto;
+  scrollbar-width: thin;
+}
+
+.viewer-history-action {
+  --bs-btn-active-border-color: transparent;
+  --bs-btn-disabled-border-color: transparent;
+}
+
+.viewer-version-card:has(.viewer-version-preview:focus-visible) {
+  outline: 1px solid var(--app-action-state-color);
+  outline-offset: -1px;
+}
+
+.viewer-version-preview {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+
+  &:enabled {
+    cursor: pointer;
+  }
+
+  &:focus-visible {
+    outline: none;
+  }
+
+  &:disabled {
+    opacity: .65;
+  }
+}
+
 .version-restore-arrow {
   width: 22px;
   height: 22px;

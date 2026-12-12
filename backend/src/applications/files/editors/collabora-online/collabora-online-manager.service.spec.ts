@@ -158,7 +158,8 @@ describe(CollaboraOnlineManager.name, () => {
       )
       expect(jwtService.signAsync).toHaveBeenCalledWith(
         expect.objectContaining({
-          tokenType: TOKEN_TYPE.COLLABORA_ONLINE
+          tokenType: TOKEN_TYPE.COLLABORA_ONLINE,
+          identity: expect.objectContaining({ postMessageOrigin: 'https://domain.com' })
         }),
         expect.any(Object)
       )
@@ -225,6 +226,35 @@ describe(CollaboraOnlineManager.name, () => {
       })
       await expect(service.saveDocument(request)).rejects.toThrow('File revisions are read-only')
       await expect(service.manageLock(request, {} as FastifyReply)).rejects.toThrow('File revisions are read-only')
+    })
+
+    it('serves the current file in a read-only preview session without checking editor locks', async () => {
+      const space = { ...mockSpace, envPermissions: SPACE_OPERATION.MODIFY } as SpaceEnv
+      const mtime = new Date('2025-01-01T12:00:00.000Z')
+      vi.mocked(fs.stat).mockResolvedValueOnce({ size: 42, mtime } as Awaited<ReturnType<typeof fs.stat>>)
+      vi.mocked(filesUtils.genEtag).mockReturnValue('current-etag')
+      vi.mocked(filesUtils.genHash).mockReturnValueOnce('live-preview-id')
+
+      const settings = await service.getSettings(mockUser, space, undefined, true)
+      expect(settings).toMatchObject({ documentServerUrl: expect.stringContaining('live-preview-id'), mode: FILE_MODE.VIEW, hasLock: false })
+      expect(filesUtils.genHash).toHaveBeenCalledWith('file-hash-123:preview:current-etag', 'sha256')
+      expect(filesLockManager.checkConflicts).not.toHaveBeenCalled()
+      expect(jwtService.signAsync).toHaveBeenCalledWith(
+        expect.objectContaining({ identity: expect.objectContaining({ readOnly: true, dbFileHash: 'live-preview-id' }) }),
+        expect.any(Object)
+      )
+
+      const request = { user: { ...mockUser, readOnly: true }, space } as FastifyCollaboraOnlineSpaceRequest
+      await expect(service.checkFileInfo(request)).resolves.toMatchObject({
+        Size: 42,
+        ReadOnly: true,
+        UserCanWrite: false,
+        SupportsUpdate: false,
+        SupportsLocks: false
+      })
+      expect(revisionContent).not.toHaveBeenCalled()
+      await expect(service.saveDocument(request)).rejects.toThrow('File preview is read-only')
+      await expect(service.manageLock(request, {} as FastifyReply)).rejects.toThrow('File preview is read-only')
     })
 
     it('should return settings with view mode when lock conflict exists', async () => {
@@ -318,7 +348,7 @@ describe(CollaboraOnlineManager.name, () => {
       }
 
       const mockRequest = {
-        user: mockUser,
+        user: { ...mockUser, postMessageOrigin: 'https://domain.com' },
         space: {
           ...mockSpace,
           envPermissions: SPACE_OPERATION.MODIFY
@@ -343,6 +373,7 @@ describe(CollaboraOnlineManager.name, () => {
         UserId: '1',
         UserFriendlyName: 'Test User (test@example.com)',
         ReadOnly: false,
+        PostMessageOrigin: 'https://domain.com',
         UserExtraInfo: { avatar: 'base64-avatar' },
         UserCanNotWriteRelative: true,
         UserCanWrite: true,

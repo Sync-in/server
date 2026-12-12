@@ -7,7 +7,7 @@ import type { FastifyReply } from 'fastify'
 import { Readable } from 'stream'
 import { Mocked } from 'vitest'
 import { TOKEN_TYPE } from '../../../../authentication/interfaces/token.interface.js'
-import { currentTimeStamp } from '../../../../common/shared.js'
+import { currentTimeStamp, SERVER_NAME } from '../../../../common/shared.js'
 import { configuration } from '../../../../configuration/config.environment.js'
 import { Cache } from '../../../../infrastructure/cache/cache.service.js'
 import { ContextManager } from '../../../../infrastructure/context/services/context-manager.service.js'
@@ -18,6 +18,7 @@ import { ACTION } from '../../../../common/constants.js'
 import { DEPTH, LOCK_SCOPE } from '../../../webdav/constants/webdav.js'
 import { FILE_MODE } from '../../core/constants/operations.js'
 import { FileEvent } from '../../core/events/file-events.js'
+import type { FileLock } from '../../locks/interfaces/file-lock.interface.js'
 import { LockConflict } from '../../locks/models/file-lock-error.js'
 import { FilesLockManager } from '../../locks/services/files-lock-manager.service.js'
 import { maxFileSizeExceededError } from '../../core/utils/errors.js'
@@ -182,6 +183,7 @@ describe(OnlyOfficeManager.name, () => {
     const req = {
       headers: { authorization: 'Bearer office-token' },
       params: { '*': 'space/lébà.docx' },
+      space: { url: 'space/lébà.docx' },
       user: mockUser,
       url: `${API_ONLY_OFFICE_DOCUMENT}/space/l%C3%A9b%C3%A0.docx?token=sync-in-token`
     } as unknown as FastifyOnlyOfficeRequest
@@ -224,8 +226,7 @@ describe(OnlyOfficeManager.name, () => {
     it('serves a signed revision request only for the path bound to the session', async () => {
       const request = {
         ...req,
-        user: { ...req.user, onlyOfficeRevision: { spaceUrl: mockSpaceEnv.url, revisionId: 'revision-id' } } as OnlyOfficeUser,
-        space: mockSpaceEnv
+        user: { ...mockUser, onlyOfficeRevision: { spaceUrl: req.space.url, revisionId: 'revision-id' } } as OnlyOfficeUser
       }
       const stream = new StreamableFile(Buffer.from('revision'))
       jwtService.verifyAsync.mockResolvedValue({ exp: currentTimeStamp() + 60, payload: { url: `${publicUrl}${request.url}` } })
@@ -233,10 +234,24 @@ describe(OnlyOfficeManager.name, () => {
 
       await expect(service.getDocument(request, res)).resolves.toBe(stream)
       await expect(
-        service.getDocument({ ...request, space: { ...mockSpaceEnv, url: 'space/other.docx' } as SpaceEnv }, res)
+        service.getDocument({ ...request, space: { url: 'space/other.docx' } as SpaceEnv }, res)
       ).rejects.toThrow('Document does not match the revision session')
       expect(downloadRevision).toHaveBeenCalledExactlyOnceWith(request, res, 'revision-id')
       expect(filesMethods.headOrGet).not.toHaveBeenCalled()
+    })
+
+    it('serves a signed live preview request only for the path bound to the session', async () => {
+      const request = { ...req, user: { ...mockUser, onlyOfficePreview: req.space.url } as OnlyOfficeUser }
+      const stream = new StreamableFile(Buffer.from('document'))
+      jwtService.verifyAsync.mockResolvedValue({ exp: currentTimeStamp() + 60, payload: { url: `${publicUrl}${request.url}` } })
+      filesMethods.headOrGet.mockResolvedValueOnce(stream)
+
+      await expect(service.getDocument(request, res)).resolves.toBe(stream)
+      await expect(
+        service.getDocument({ ...request, space: { url: 'space/other.docx' } as SpaceEnv }, res)
+      ).rejects.toThrow('Document does not match the preview session')
+      expect(filesMethods.headOrGet).toHaveBeenCalledExactlyOnceWith(request, res)
+      expect(downloadRevision).not.toHaveBeenCalled()
     })
 
     it('rejects a request without an OnlyOffice bearer token', async () => {
@@ -298,6 +313,31 @@ describe(OnlyOfficeManager.name, () => {
       )
       await expect(service.callBack({ ...mockUser, onlyOfficeRevision } as OnlyOfficeUser, mockSpaceEnv, 'token')).rejects.toThrow(
         'File revisions are read-only'
+      )
+    })
+
+    it('serves the current file with a scoped preview token and no editor callback', async () => {
+      vi.mocked(filesUtils.genUniqHashFromFileDBProps).mockReturnValueOnce('current-file-id')
+      vi.mocked(filesUtils.genHash).mockReturnValueOnce('live-preview-key')
+
+      const settings = await service.getSettings(mockUser, mockSpaceEnv, mockRequest, undefined, true)
+
+      expect(settings.config.document).toMatchObject({ key: 'live-preview-key', permissions: { edit: false } })
+      expect(settings.config.editorConfig).toMatchObject({ mode: FILE_MODE.VIEW, customization: { forcesave: false } })
+      expect(settings.config.editorConfig?.callbackUrl).toBeUndefined()
+      expect(settings.hasLock).toBe(false)
+      expect(filesUtils.genHash).toHaveBeenCalledWith('current-file-id:preview:mock-etag', 'sha256')
+      expect(filesLockManager.checkConflicts).not.toHaveBeenCalled()
+      expect(revisionContent).not.toHaveBeenCalled()
+      expect(jwtService.signAsync).toHaveBeenCalledWith(
+        expect.objectContaining({
+          tokenType: TOKEN_TYPE.ONLY_OFFICE,
+          identity: expect.objectContaining({ onlyOfficePreview: mockSpaceEnv.url })
+        }),
+        expect.any(Object)
+      )
+      await expect(service.callBack({ ...mockUser, onlyOfficePreview: mockSpaceEnv.url } as OnlyOfficeUser, mockSpaceEnv, 'token')).rejects.toThrow(
+        'File preview is read-only'
       )
     })
 
@@ -414,6 +454,15 @@ describe(OnlyOfficeManager.name, () => {
   describe('callBack', () => {
     const mockToken = 'mock-callback-token'
     const mockDocumentUrl = 'http://localhost:3000/onlyoffice/document.docx?md5=abc123&expires=1739400549&shardkey=-33120641&filename=document.docx'
+    const mockOfficeLock: FileLock = {
+      lockId: 'lock-id',
+      owner: { id: mockUser.id, login: mockUser.login, email: mockUser.email, fullName: mockUser.fullName },
+      dbFilePath: 'space/document.docx',
+      key: 'lock-key',
+      app: ONLY_OFFICE_APP_LOCK,
+      depth: DEPTH.RESOURCE,
+      expiration: currentTimeStamp() + 300
+    }
 
     beforeEach(() => {
       filesLockManager.removeLock.mockResolvedValue(true)
@@ -566,12 +615,25 @@ describe(OnlyOfficeManager.name, () => {
         actions: [{ type: 0, userid: '1' }],
         users: undefined
       })
-      filesLockManager.getLocksByPath.mockResolvedValue([{ key: 'lock-key', owner: { id: 1 } }] as any)
+      filesLockManager.getLocksByPath.mockResolvedValue([mockOfficeLock])
 
       const result = await service.callBack(mockUser, mockSpaceEnv, mockToken)
 
       expect(result).toEqual({ error: 0 })
       expect(filesLockManager.removeLock).toHaveBeenCalledWith(mockSpaceEnv.dbFile, expect.objectContaining({ key: 'lock-key' }))
+    })
+
+    it('should keep a restore lock owned by the disconnecting user', async () => {
+      jwtService.verifyAsync.mockResolvedValue({
+        status: 1,
+        actions: [{ type: 0, userid: '1' }]
+      })
+      filesLockManager.getLocksByPath.mockResolvedValue([{ ...mockOfficeLock, key: 'restore-lock-key', app: SERVER_NAME }])
+
+      const result = await service.callBack(mockUser, mockSpaceEnv, mockToken)
+
+      expect(result).toEqual({ error: 0 })
+      expect(filesLockManager.removeLock).not.toHaveBeenCalled()
     })
 
     it('should return error when callback fails', async () => {

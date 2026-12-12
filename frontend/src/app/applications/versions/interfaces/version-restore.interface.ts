@@ -6,3 +6,8 @@ export interface VersionRestore {
   path: string
   version: FileVersionListItem
 }
+
+export interface RestoredVersionFile {
+  file: FileModel
+  permissions?: string
+}

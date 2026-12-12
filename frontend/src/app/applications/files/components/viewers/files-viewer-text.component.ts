@@ -70,10 +70,6 @@ export class FilesViewerTextComponent extends FilesViewerEditableBase implements
   private focusRafId: number | null = null
   private savedContent = ''
 
-  constructor() {
-    super()
-  }
-
   @HostListener('document:keydown', ['$event'])
   onKeyDown(event: KeyboardEvent) {
     if (!this.isActiveDialog()) return
@@ -81,14 +77,12 @@ export class FilesViewerTextComponent extends FilesViewerEditableBase implements
     if (event.key === 'Escape' || event.key === 'Esc') {
       event.preventDefault()
       event.stopImmediatePropagation()
-      if (this.isSearchPanelOpen()) {
+      if (this.isSearchPanelOpen() && !this.versionPreviewConfirmationOpen()) {
         this.toggleSearch()
       } else if (this.warnOnUnsavedChanges()) {
-        this.warnOnUnsavedChanges.set(false)
-      } else if (this.isModified()) {
-        this.warnOnUnsavedChanges.set(true)
+        this.dismissUnsavedChanges()
       } else {
-        this.onClose().catch(console.error)
+        this.requestClose()
       }
       return
     }
@@ -97,7 +91,7 @@ export class FilesViewerTextComponent extends FilesViewerEditableBase implements
       switch (event.key.toLowerCase()) {
         case 's':
           event.preventDefault()
-          this.save()
+          this.saveFromShortcut()
           return
         case 'f':
           event.preventDefault()

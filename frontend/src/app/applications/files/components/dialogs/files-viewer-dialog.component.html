@@ -1,21 +1,66 @@
-<div class="modal-header">
-  <h4 class="modal-title me-auto">
-    <svg [lucideIcon]="isReadonly() ? icons.LucideEye : icons.LucidePencil"></svg>
+<div class="modal-header files-viewer-header">
+  <h4 class="modal-title text-truncate">
+    <svg [lucideIcon]="isReadonly() || documentRevisionPreview() ? icons.LucideEye : icons.LucidePencil"></svg>
     <span>{{ currentFileState()!.name }}</span>
-    @if (revisionTitleSuffix(); as suffix) {
-      <small class="ms-2">{{ suffix }}</small>
+    @if (!showVersionToggle()) {
+      @if (revisionTitleSuffix()) {
+        <small class="ms-2">{{ revisionTitleSuffix() }}</small>
+      }
     }
   </h4>
-  <button
-    (click)="onMinimize()"
-    aria-label="Minimize"
-    class="btn-minimize btn-minimize-white"
-    type="button"
-  ></button>
-  <button (click)="onClose()" aria-label="Close" class="btn-close btn-close-white ms-3" type="button"></button>
+  <div class="files-viewer-header-actions ms-auto">
+    @if (showVersionToggle()) {
+      @let revision = activeRevision();
+      @let versionTitle = revision ? (revision.name || (revision.capturedAt | amDateFormat:'lll')) : ('Current version' | translate:locale.language);
+      <button #historyToggle type="button" class="btn btn-sm btn-outline-light files-viewer-version-toggle"
+              [class.active]="historyOpen()" [attr.aria-expanded]="historyOpen()"
+              [disabled]="versionPreviewConfirmationOpen()"
+              [attr.aria-label]="('Versions' | translate:locale.language) + ' · ' + versionTitle"
+              (click)="toggleHistory()">
+        <svg [lucideIcon]="icons.LucideHistory" aria-hidden="true"></svg>
+        <span class="text-truncate">{{ versionTitle }}</span>
+      </button>
+    }
+    <button
+      (click)="onMinimize()"
+      aria-label="Minimize"
+      class="btn-minimize btn-minimize-white"
+      type="button"
+    ></button>
+    <button (click)="onClose()" aria-label="Close" class="btn-close btn-close-white" type="button"></button>
+  </div>
 </div>
 @if (currentFileState(); as currentFile) {
-  <div class="modal-body">
+  <div class="modal-body files-viewer-layout">
+    @for (view of [{ file: currentFile, generation: viewerGeneration() }]; track view.generation) {
+      <ng-container [ngTemplateOutlet]="viewer" [ngTemplateOutletContext]="{ $implicit: view.file }"></ng-container>
+    }
+    @if (versionedFile(); as file) {
+      <div class="files-viewer-history-viewport">
+        <aside class="files-viewer-history" [class.files-viewer-history-open]="historyOpen()"
+               [attr.inert]="historyOpen() ? null : ''" [style.height.px]="currentHeight()">
+          <app-versions-selection
+            [attr.inert]="versionPreviewConfirmationOpen() ? '' : null"
+            [class.opacity-50]="versionPreviewConfirmationOpen()"
+            [viewerFile]="file"
+            [viewerHistoryOpen]="historyOpen()"
+            [viewerSwitchBlocked]="versionSwitchBlocked()"
+            [viewerRestoreBlocked]="versionRestoreBlocked()"
+            [mustCloseEditorToRestore]="mustCloseEditorToRestore()"
+            [promptViewerSave]="promptSaveBeforeVersionAction"
+            [prepareViewerRestore]="prepareViewerRestore"
+            [activeRevisionId]="activeRevision()?.revisionId"
+            (previewRevision)="selectVersion($event)"
+            (restoredFile)="onVersionRestored($event)"
+            (closeHistory)="closeHistory()"
+          />
+        </aside>
+      </div>
+    }
+  </div>
+}
+
+<ng-template #viewer let-currentFile>
     <ng-template #viewerLoading>
       <div [style.height.px]="currentHeight()" class="d-flex align-items-center justify-content-center" role="status">
         <span class="spinner-border text-primary" aria-hidden="true"></span>
@@ -32,14 +77,14 @@
         @if (imageViewer === 'photopea') {
           @defer (on immediate) {
             <app-files-viewer-photopea
+              #editableViewer
+              [dialogId]="openedFile.dialogId"
               [currentHeight]="currentHeight()"
               [file]="currentFile"
               [fileChangeHandler]="fileChangeHandler"
               [isWriteable]="isWriteableState()"
-              [modalClosing]="modalClosing()"
               [(isReadonly)]="isReadonly"
               (fileChange)="notifyFileChange($event)"
-              (viewerReady)="editableViewerReady.set(true)"
             />
           } @loading (after 100ms; minimum 200ms) {
             <ng-container [ngTemplateOutlet]="viewerLoading"></ng-container>
@@ -50,7 +95,7 @@
           @defer (on immediate) {
             <app-files-viewer-image
               [file]="currentFile"
-              (fileChange)="currentFileState.set($event)"
+              (fileChange)="onGalleryFileChange($event)"
               [directoryImages]="directoryImages()"
             ></app-files-viewer-image>
           } @loading (after 100ms; minimum 200ms) {
@@ -79,29 +124,60 @@
         }
       }
       @case (SHORT_MIME.DOCUMENT) {
-        @if (editorProviderState()!.collabora) {
+        @let previewOnly = !currentFile.revisionPreview && (documentEditingEnded() || (historyPreview() && !canWriteFile()));
+        @if (editorProvider.collabora) {
           @defer (on immediate) {
             <app-files-viewer-collabora-online
+              [class.invisible]="!!documentRevisionPreview()"
               [currentHeight]="currentHeight()"
               [file]="currentFile"
+              [previewOnly]="previewOnly"
               (fileChange)="notifyFileChange($event)"
+              (saveRequested)="historyRefreshRequests.next()"
+              (loadFailed)="onClose()"
               [fileChangeHandler]="fileChangeHandler"
               [(isReadonly)]="isReadonly"
-            ></app-files-viewer-collabora-online>
+            />
+            @if (documentRevisionPreview(); as previewFile) {
+              @for (preview of [previewFile]; track preview.revisionPreview?.revisionId) {
+                <app-files-viewer-collabora-online
+                  class="position-absolute top-0 start-0 w-100"
+                  [currentHeight]="currentHeight()"
+                  [file]="preview"
+                  [isReadonly]="true"
+                  (loadFailed)="onDocumentPreviewLoadFailed(preview)"
+                />
+              }
+            }
           } @loading (after 100ms; minimum 200ms) {
             <ng-container [ngTemplateOutlet]="viewerLoading"></ng-container>
           } @error {
             <ng-container [ngTemplateOutlet]="viewerError"></ng-container>
           }
-        } @else if (editorProviderState()!.onlyoffice || editorProviderState()!.eurooffice) {
+        } @else if (editorProvider.onlyoffice || editorProvider.eurooffice) {
           @defer (on immediate) {
             <app-files-viewer-only-office
+              [class.invisible]="!!documentRevisionPreview()"
               [currentHeight]="currentHeight()"
               [file]="currentFile"
+              [previewOnly]="previewOnly"
               (fileChange)="notifyFileChange($event)"
+              (loadFailed)="onClose()"
+              (changesSent)="historyRefreshRequests.next()"
               [fileChangeHandler]="fileChangeHandler"
               [(isReadonly)]="isReadonly"
-            ></app-files-viewer-only-office>
+            />
+            @if (documentRevisionPreview(); as previewFile) {
+              @for (preview of [previewFile]; track preview.revisionPreview?.revisionId) {
+                <app-files-viewer-only-office
+                  class="position-absolute top-0 start-0 w-100"
+                  [currentHeight]="currentHeight()"
+                  [file]="preview"
+                  [isReadonly]="true"
+                  (loadFailed)="onDocumentPreviewLoadFailed(preview)"
+                />
+              }
+            }
           } @loading (after 100ms; minimum 200ms) {
             <ng-container [ngTemplateOutlet]="viewerLoading"></ng-container>
           } @error {
@@ -115,14 +191,17 @@
       @case (SHORT_MIME.DIAGRAM) {
         @defer (on immediate) {
           <app-files-viewer-drawio
+            #editableViewer
+            [dialogId]="openedFile.dialogId"
             [currentHeight]="currentHeight() - 5"
-            [directoryFiles]="directoryFilesState()"
+            [directoryFiles]="directoryFiles"
             [file]="currentFile"
             (fileChange)="notifyFileChange($event)"
+            (contentSaved)="history()?.refresh()"
+            (versionPreviewCanceled)="history()?.focusPreviewTrigger()"
             [fileChangeHandler]="fileChangeHandler"
             [isWriteable]="isWriteableState()"
-            [modalClosing]="modalClosing()"
-            (viewerReady)="editableViewerReady.set(true)"
+            [switchingVersion]="switchingVersion()"
             [(isReadonly)]="isReadonly"
           >
           </app-files-viewer-drawio>
@@ -135,13 +214,15 @@
       @case (SHORT_MIME.MARKDOWN) {
         @defer (on immediate) {
           <app-files-viewer-markdown
+            #editableViewer
+            [dialogId]="openedFile.dialogId"
             [currentHeight]="currentHeight()"
             [file]="currentFile"
             (fileChange)="notifyFileChange($event)"
+            (contentSaved)="history()?.refresh()"
+            (versionPreviewCanceled)="history()?.focusPreviewTrigger()"
             [fileChangeHandler]="fileChangeHandler"
             [isWriteable]="isWriteableState()"
-            [modalClosing]="modalClosing()"
-            (viewerReady)="editableViewerReady.set(true)"
             [(isReadonly)]="isReadonly"
           >
           </app-files-viewer-markdown>
@@ -154,13 +235,15 @@
       @default {
         @defer (on immediate) {
           <app-files-viewer-text
+            #editableViewer
+            [dialogId]="openedFile.dialogId"
             [currentHeight]="currentHeight()"
             [file]="currentFile"
             (fileChange)="notifyFileChange($event)"
+            (contentSaved)="history()?.refresh()"
+            (versionPreviewCanceled)="history()?.focusPreviewTrigger()"
             [fileChangeHandler]="fileChangeHandler"
             [isWriteable]="isWriteableState()"
-            [modalClosing]="modalClosing()"
-            (viewerReady)="editableViewerReady.set(true)"
             [(isReadonly)]="isReadonly"
           >
           </app-files-viewer-text>
@@ -171,5 +254,4 @@
         }
       }
     }
-  </div>
-}
+</ng-template>

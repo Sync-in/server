@@ -152,17 +152,12 @@ export class FilesVersionStore {
   }
 
   async revisionContent(user: UserModel, space: SpaceEnv, revisionId: string): Promise<FileVersionContent> {
-    // Resolve only revisions belonging to the current file's history.
-    if (!FILE_VERSION_REVISION_NAME.test(revisionId)) throw new NotFoundException('Revision not found')
-    const history = await this.activeRevisionHistory(user, space)
-    if (!history) throw new NotFoundException('Revision not found')
+    const history = await this.requireActiveHistoryForRevision(user, space, revisionId)
     return (await this.requireRevision(history.revisions, revisionId, history.lineageId)).content
   }
 
   async setRevisionName(user: UserModel, space: SpaceEnv, revisionId: string, name: string | null): Promise<FileVersionLocation> {
-    if (!FILE_VERSION_REVISION_NAME.test(revisionId)) throw new NotFoundException('Revision not found')
-    const history = await this.activeRevisionHistory(user, space)
-    if (!history) throw new NotFoundException('Revision not found')
+    const history = await this.requireActiveHistoryForRevision(user, space, revisionId)
     try {
       const location = await this.withHistoryLock(history.lineageId, async () => {
         const { directory, revision } = await this.requireRevision(history.revisions, revisionId, history.lineageId)
@@ -184,9 +179,7 @@ export class FilesVersionStore {
   }
 
   async deleteRevision(user: UserModel, space: SpaceEnv, revisionId: string): Promise<void> {
-    if (!FILE_VERSION_REVISION_NAME.test(revisionId)) throw new NotFoundException('Revision not found')
-    const history = await this.activeRevisionHistory(user, space)
-    if (!history) throw new NotFoundException('Revision not found')
+    const history = await this.requireActiveHistoryForRevision(user, space, revisionId)
     const { target, revisions, lineageId } = history
     let detachedRevision: string | undefined
     try {
@@ -288,6 +281,13 @@ export class FilesVersionStore {
     const content = await this.readRevisionContent(directory, revision)
     if (!content) throw new NotFoundException('Revision not found')
     return { directory, revision, content }
+  }
+
+  private async requireActiveHistoryForRevision(user: UserModel, space: SpaceEnv, revisionId: string) {
+    if (!FILE_VERSION_REVISION_NAME.test(revisionId)) throw new NotFoundException('Revision not found')
+    const history = await this.activeRevisionHistory(user, space)
+    if (!history) throw new NotFoundException('Revision not found')
+    return history
   }
 
   private async activeRevisionHistory(user: UserModel, space: SpaceEnv) {

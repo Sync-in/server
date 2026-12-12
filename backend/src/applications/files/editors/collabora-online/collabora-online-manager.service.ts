@@ -69,7 +69,7 @@ export class CollaboraOnlineManager {
     private readonly versionStore: FilesVersionStore
   ) {}
 
-  async getSettings(user: UserModel, space: SpaceEnv, revisionId?: string): Promise<CollaboraOnlineReqDto> {
+  async getSettings(user: UserModel, space: SpaceEnv, revisionId?: string, readOnly = false): Promise<CollaboraOnlineReqDto> {
     await this.checkSpace(space)
     const fileExtension = getExtensionWithoutDot(space.realPath)
     if (!COLLABORA_ONLINE_EXTENSIONS.has(fileExtension)) {
@@ -77,11 +77,13 @@ export class CollaboraOnlineManager {
     }
     const dbFileHash = genUniqHashFromFileDBProps(space.dbFile)
     if (revisionId) await this.versionStore.revisionContent(user, space, revisionId)
-    // Collabora groups WOPI sessions by document ID, so each revision needs its own ID.
-    const documentId = revisionId ? genHash(`${dbFileHash}:${revisionId}`, 'sha256') : dbFileHash
+    // Collabora groups sessions by WOPI document ID. Give each preview a separate ID.
+    // The ETag changes the live preview ID after a restore.
+    const previewKey = revisionId ?? (readOnly ? `preview:${genEtag(null, space.realPath, false)}` : undefined)
+    const documentId = previewKey ? genHash(`${dbFileHash}:${previewKey}`, 'sha256') : dbFileHash
 
     let hasLock: false | FileLockProps = false
-    let mode: FILE_MODE = !revisionId && canModifySpaceEnv(space) ? FILE_MODE.EDIT : FILE_MODE.VIEW
+    let mode: FILE_MODE = !previewKey && canModifySpaceEnv(space) ? FILE_MODE.EDIT : FILE_MODE.VIEW
     if (mode === FILE_MODE.EDIT) {
       // Check lock conflicts
       try {
@@ -105,12 +107,13 @@ export class CollaboraOnlineManager {
       throw new UnauthorizedException()
     }
     const tokenExpiresAt = Math.min(now + this.expiration, user.exp)
-    const authToken = await this.genAuthToken(user, space, documentId, tokenExpiresAt, revisionId)
+    const authToken = await this.genAuthToken(user, space, documentId, tokenExpiresAt, revisionId, readOnly)
     return { documentServerUrl: this.getDocumentUrl(documentId, authToken, tokenExpiresAt), mode, hasLock }
   }
 
   async checkFileInfo(req: FastifyCollaboraOnlineSpaceRequest): Promise<CollaboraOnlineCheckFileInfo> {
     const revision = req.user.revisionId ? await this.versionStore.revisionContent(req.user, req.space, req.user.revisionId) : undefined
+    const readOnly = !!revision || req.user.readOnly === true
     const file = revision
       ? { size: revision.size, lastModified: revision.capturedAt, version: req.params.dbFileHash! }
       : await fs.stat(req.space.realPath).then((stats) => ({
@@ -129,22 +132,23 @@ export class CollaboraOnlineManager {
       LastModifiedTime: file.lastModified,
       UserId: `${req.user.id}`,
       UserFriendlyName: `${req.user.fullName} (${req.user.email})`,
-      ReadOnly: !!revision,
+      ReadOnly: readOnly,
+      ...(!readOnly && req.user.postMessageOrigin && { PostMessageOrigin: req.user.postMessageOrigin }),
       UserExtraInfo: { avatar: await getAvatarBase64(req.user.login) },
       UserCanNotWriteRelative: true,
-      UserCanWrite: !revision && canModifySpaceEnv(req.space),
+      UserCanWrite: !readOnly && canModifySpaceEnv(req.space),
       UserCanRename: false,
-      SupportsUpdate: !revision,
+      SupportsUpdate: !readOnly,
       SupportsRename: false,
       SupportsExport: true,
-      SupportsCoauth: !revision,
-      SupportsLocks: !revision,
-      SupportsGetLock: !revision
+      SupportsCoauth: !readOnly,
+      SupportsLocks: !readOnly,
+      SupportsGetLock: !readOnly
     } satisfies CollaboraOnlineCheckFileInfo
   }
 
   async saveDocument(req: FastifyCollaboraOnlineSpaceRequest): Promise<CollaboraSaveDocumentDto> {
-    if (req.user.revisionId) throw new HttpException('File revisions are read-only', HttpStatus.FORBIDDEN)
+    this.assertWritableSession(req.user)
     await this.checkSpace(req.space)
     await this.checkTimeStampFromHeaders(req)
     const tmpFilePath = await uniqueFilePathFromDir(path.join(os.tmpdir(), fileName(req.space.realPath)))
@@ -206,7 +210,7 @@ export class CollaboraOnlineManager {
   }
 
   async manageLock(req: FastifyCollaboraOnlineSpaceRequest, res: FastifyReply) {
-    if (req.user.revisionId) throw new HttpException('File revisions are read-only', HttpStatus.FORBIDDEN)
+    this.assertWritableSession(req.user)
     const lockAction = req.headers[COLLABORA_HEADERS.Action] as COLLABORA_LOCK_ACTION
     switch (lockAction) {
       case COLLABORA_LOCK_ACTION.LOCK: {
@@ -284,7 +288,16 @@ export class CollaboraOnlineManager {
     return editorUrl.toString()
   }
 
-  private genAuthToken(user: UserModel, space: SpaceEnv, dbFileHash: string, exp: number, revisionId?: string): Promise<string> {
+  private genAuthToken(
+    user: UserModel,
+    space: SpaceEnv,
+    dbFileHash: string,
+    exp: number,
+    revisionId: string | undefined,
+    readOnly: boolean
+  ): Promise<string> {
+    // CheckFileInfo comes from the Collabora server. Carry the Sync-in embedding origin in the token for PostMessageOrigin.
+    const publicOrigin = this.contextManager.publicOriginUrl()
     return this.jwt.signAsync(
       {
         tokenType: TOKEN_TYPE.COLLABORA_ONLINE,
@@ -299,13 +312,21 @@ export class CollaboraOnlineManager {
           applications: user.applications,
           spaceUrl: space.url,
           dbFileHash,
-          ...(revisionId && { revisionId })
+          ...(!revisionId && !readOnly && publicOrigin && { postMessageOrigin: new URL(publicOrigin).origin }),
+          ...(revisionId && { revisionId }),
+          ...(readOnly && { readOnly: true as const })
         }
       } satisfies JwtPayloadCollaboraOnline,
       {
         secret: configuration.auth.token.access.secret
       }
     )
+  }
+
+  private assertWritableSession(user: FastifyCollaboraOnlineSpaceRequest['user']): void {
+    // Enforce the session mode on WOPI writes and locks regardless of the user's file permissions.
+    if (user.revisionId) throw new HttpException('File revisions are read-only', HttpStatus.FORBIDDEN)
+    if (user.readOnly) throw new HttpException('File preview is read-only', HttpStatus.FORBIDDEN)
   }
 
   private lockTokenFromHeaders(req: FastifyCollaboraOnlineSpaceRequest): string {

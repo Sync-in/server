@@ -68,10 +68,6 @@ export class FilesViewerPhotopeaComponent extends FilesViewerEditableBase implem
   private loadTimeout: ReturnType<typeof setTimeout> | null = null
   private saveTimeout: ReturnType<typeof setTimeout> | null = null
 
-  constructor() {
-    super()
-  }
-
   async ngOnInit() {
     const externalServer = this.store.server().files.editors.photopea
     if (externalServer == null) {
@@ -150,7 +146,7 @@ export class FilesViewerPhotopeaComponent extends FilesViewerEditableBase implem
     return
   }
 
-  protected override requestClose() {
+  override requestClose() {
     this.onClose().catch(console.error)
   }
 

@@ -1,22 +1,9 @@
-.control-sidebar {
-  top: 0;
-  right: -$control-sidebar-width;
-  width: $control-sidebar-width;
-  position: fixed;
-  height: 100%;
-  margin-top: $navbar-height;
-  z-index: $control-sidebar-menu-z-index;
-  transform: translate3d(0, 0, 0);
-  transition: right $transition-speed $transition-fn;
-
-  //Open state with slide over content effect
-  &.control-sidebar-open {
-    right: $control-sidebar-menu-width;
-  }
+.control-sidebar, .files-viewer-history {
+  --app-right-sidebar-width: #{$control-sidebar-width};
+  --app-right-sidebar-transition: #{$transition-speed} #{$transition-fn};
 
   @include media-breakpoint-down(sm) {
-    right: -$control-sidebar-small-width;
-    width: $control-sidebar-small-width;
+    --app-right-sidebar-width: #{$control-sidebar-small-width};
   }
 
   .sidebar-title, .sidebar-component-title {
@@ -74,6 +61,27 @@
     }
   }
 
+  .selection-panel {
+    padding: .5rem;
+  }
+}
+
+.control-sidebar {
+  top: 0;
+  right: calc(-1 * var(--app-right-sidebar-width));
+  width: var(--app-right-sidebar-width);
+  position: fixed;
+  height: 100%;
+  margin-top: $navbar-height;
+  z-index: $control-sidebar-menu-z-index;
+  transform: translate3d(0, 0, 0);
+  transition: right var(--app-right-sidebar-transition);
+
+  //Open state with slide over content effect
+  &.control-sidebar-open {
+    right: $control-sidebar-menu-width;
+  }
+
   .sidebar-item {
     .sidebar-item-container {
       display: flex;
@@ -92,10 +100,6 @@
         }
       }
     }
-  }
-
-  .selection-panel {
-    padding: .5rem;
   }
 
   .selection-panel-row {
