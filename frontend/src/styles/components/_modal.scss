@@ -158,17 +158,32 @@
   border-bottom-right-radius: var(--bs-modal-inner-border-radius);
 }
 
-/* Initial state (before opening) */
-.modal.fade .modal-dialog {
-  opacity: 0;
-  transform: translateY(-20px) scale(0.95);
-  transition:
-          transform 0.45s cubic-bezier(0.16, 1, 0.3, 1),
-          opacity 0.3s ease-out;
+.modal.fade.show {
+  transition: opacity 0.3s ease-out;
 }
 
-/* Final state (modal visible) */
+.modal.fade .modal-dialog {
+  transform: none;
+  transition: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .modal.fade:not(.show) .modal-dialog {
+    transform: scale(0.9);
+    transition: transform 0.15s linear;
+  }
+
+  .modal.fade.show .modal-dialog {
+    animation: modal-zoom 0.45s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+}
+
 .modal.show .modal-dialog {
-  opacity: 1;
-  transform: translateY(0) scale(1);
+  transform: none;
+}
+
+@keyframes modal-zoom {
+  from {
+    transform: scale(0.9);
+  }
 }
