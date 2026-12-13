@@ -15,9 +15,19 @@ export class WindowsComponent {
   protected readonly icons = { LucideX }
   private readonly layout = inject(LayoutService)
   protected readonly windows = this.layout.windows
+  protected readonly displayedWindows = this.layout.displayedWindows
 
   constructor() {
-    effect(() => this.hideIfNoWindows(this.windows()))
+    effect((onCleanup) => {
+      if (this.displayedWindows().length) return
+
+      const timeout = setTimeout(() => {
+        if (!this.displayedWindows().length && this.layout.currentRightSideBarTab() === TAB_MENU.WINDOWS) {
+          this.layout.toggleRSideBar(false)
+        }
+      }, 1000)
+      onCleanup(() => clearTimeout(timeout))
+    })
   }
 
   onMaximize(window: AppWindow) {
@@ -31,7 +41,6 @@ export class WindowsComponent {
     if (modal) {
       modal.content.onClose()
     }
-    this.hideIfNoWindows(this.layout.windows())
   }
 
   onCloseAll() {
@@ -40,13 +49,6 @@ export class WindowsComponent {
       if (modal) {
         modal.content.onClose()
       }
-    }
-    this.hideIfNoWindows(this.layout.windows())
-  }
-
-  private hideIfNoWindows(windows: AppWindow[]) {
-    if (!windows.length) {
-      this.layout.hideRSideBarTab(TAB_MENU.WINDOWS, 1000)
     }
   }
 }

@@ -33,6 +33,8 @@ export class SideBarRightComponent {
           return this.store.notifications().length > 0
         case TAB_MENU.TASKS:
           return this.store.filesEndedTasks().length > 0 || !!tab.count?.value()
+        case TAB_MENU.WINDOWS:
+          return this.layout.displayedWindows().length > 0
         default:
           return !tab.showOnCount || !!tab.count?.value()
       }
@@ -76,7 +78,6 @@ export class SideBarRightComponent {
       icon: LucidePanelsTopLeft,
       title: null,
       count: { value: computed(() => this.layout.windows().length), level: signal('maroon') },
-      showOnCount: true,
       active: false
     },
     {

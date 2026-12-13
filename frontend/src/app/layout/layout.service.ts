@@ -1,5 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http'
-import { inject, Injectable, signal } from '@angular/core'
+import { computed, inject, Injectable, signal } from '@angular/core'
 import { Title } from '@angular/platform-browser'
 import type { LucideIcon } from '@lucide/angular'
 import { ContextMenuComponent, ContextMenuService } from '@perfectmemory/ngx-contextmenu'
@@ -54,7 +54,11 @@ export class LayoutService {
   // Navigation breadcrumb icon
   public readonly breadcrumbIcon = signal<LucideIcon>(null, { equal: () => false })
   // Modal section
-  public readonly windows = signal<AppWindow[]>([], { equal: () => false }) // minimized modals
+  // Keep the position assigned on first minimize until the dialog closes.
+  private readonly windowEntries = signal<ReadonlyMap<number | string, AppWindow>>(new Map())
+  // A restoring dialog counts as open. Its sidebar row stays visible through the animation.
+  public readonly windows = computed(() => [...this.windowEntries().values()].filter((window) => window.state === 'minimized'))
+  public readonly displayedWindows = computed(() => [...this.windowEntries().values()].filter((window) => window.state !== 'restored'))
   public readonly modalRefs = new Map<number | string, BsModalRef>()
   public readonly collapseRSideBarPreference = signal(this.getAutoCollapseRSideBarPreference())
   public readonly themePreference = signal<USER_THEME>(USER_THEME.AUTO)
@@ -69,6 +73,7 @@ export class LayoutService {
   // States
   private readonly screenMediumSize = 767 // px
   private collapseRSideBarTimeoutId: ReturnType<typeof setTimeout> | null = null
+  private readonly modalTransitionDelay = 500
   private readonly modalVisibilityTimers = new WeakMap<HTMLElement, ReturnType<typeof setTimeout>>()
   private escapeCloseInProgress = false
   // Network events
@@ -162,6 +167,7 @@ export class LayoutService {
     }
     const state: ModalOptions = Object.assign(componentState, { ...this.modalOptions, ...override }, { class: dialogClass })
     const createdModalRef = this.bsModal.show(dialog, state)
+    this.removeWindowEntry(createdModalRef.id)
     this.modalRefs.set(createdModalRef.id, createdModalRef)
     this.updateModalStack()
     return createdModalRef
@@ -169,14 +175,12 @@ export class LayoutService {
 
   minimizeDialog(modalId: any, element: { name: string; mimeUrl: string }): ModalComponent {
     const modal = this.getModalComponent(modalId)
-    if (modal) {
-      this.closeModalWithEffect(modal)
-      if (!this.windows().find((m: AppWindow) => m.id === modalId)) {
-        this.windows.update((windows) => [...windows, { id: modalId, element }])
-      }
-      if (this.windows().length === 1) {
-        this.showRSideBarTab(TAB_MENU.WINDOWS, false, 3000)
-      }
+    if (!modal || this.windowEntries().get(modalId)?.state === 'minimized') return modal
+
+    this.closeModalWithEffect(modal)
+    this.setWindowEntry({ id: modalId, element, state: 'minimized' })
+    if (this.windows().length === 1) {
+      this.showRSideBarTab(TAB_MENU.WINDOWS, true, 3000)
     }
     return modal
   }
@@ -193,7 +197,7 @@ export class LayoutService {
     if (all) {
       this.bsModal.hide()
       this.modalRefs.clear()
-      this.windows.set([])
+      this.windowEntries.set(new Map())
       return
     }
     if (!id) {
@@ -207,13 +211,13 @@ export class LayoutService {
     }
     const modal = this.getModalComponent(id)
     this.modalRefs.delete(id)
+    this.removeWindowEntry(id)
     if (!modal) return
     if (delay) {
       setTimeout(() => this.closeModalWithEffect(modal, true), delay)
     } else {
       this.closeModalWithEffect(modal, true)
     }
-    this.windows.update((windows) => windows.filter((m) => m.id !== id))
   }
 
   openContextMenu(event: any, component: ContextMenuComponent<any>) {
@@ -325,11 +329,44 @@ export class LayoutService {
     this.setTheme(theme === USER_THEME.AUTO ? getTheme() : theme === USER_THEME.DARK ? themeDark : themeLight)
   }
 
-  private openModalWithEffect(modal: ModalComponent) {
+  private setWindowEntry(window: AppWindow) {
+    this.windowEntries.update((entries) => new Map(entries).set(window.id, window))
+  }
+
+  private removeWindowEntry(id: number | string) {
+    this.windowEntries.update((entries) => {
+      if (!entries.has(id)) return entries
+      const nextEntries = new Map(entries)
+      nextEntries.delete(id)
+      return nextEntries
+    })
+  }
+
+  private openModalWithEffect(modal: ModalComponent, window: AppWindow) {
     const element = modal['instance']._element.nativeElement as HTMLElement
+    const restoringWindow: AppWindow = { ...window, state: 'restoring' }
+    this.setWindowEntry(restoringWindow)
     this.bsModal['_renderer'].setAttribute(element, 'aria-hidden', 'false')
     this.bsModal['_renderer'].setStyle(element, 'display', 'block')
-    this.scheduleModalVisibility(element, () => this.bsModal['_renderer'].addClass(element, 'show'), 100)
+    this.scheduleModalVisibility(
+      element,
+      () => {
+        if (this.windowEntries().get(window.id) !== restoringWindow) return
+
+        this.bsModal['_renderer'].addClass(element, 'show')
+        this.scheduleModalVisibility(
+          element,
+          () => {
+            // Minimizing again or closing invalidates this restore.
+            if (this.windowEntries().get(window.id) === restoringWindow) {
+              this.setWindowEntry({ ...restoringWindow, state: 'restored' })
+            }
+          },
+          this.modalTransitionDelay
+        )
+      },
+      100
+    )
   }
 
   private activateDialog(modalId: number | string): ModalComponent {
@@ -337,9 +374,9 @@ export class LayoutService {
     if (!modal) return null
 
     const element = modal['instance']._element.nativeElement as HTMLElement
-    if (this.windows().some((window) => window.id === modalId)) {
-      this.openModalWithEffect(modal)
-      this.windows.update((windows) => windows.filter((window) => window.id !== modalId))
+    const window = this.windowEntries().get(modalId)
+    if (window?.state === 'minimized') {
+      this.openModalWithEffect(modal, window)
     }
     const modalRef = this.modalRefs.get(modalId)
     if (modalRef) {
@@ -366,14 +403,14 @@ export class LayoutService {
     const element = modal['instance']._element.nativeElement as HTMLElement
     this.bsModal['_renderer'].setAttribute(element, 'aria-hidden', 'true')
     this.bsModal['_renderer'].removeClass(element, 'show')
-    this.scheduleModalVisibility(element, () => this.bsModal['_renderer'].setStyle(element, 'display', 'none'), 500)
+    this.scheduleModalVisibility(element, () => this.bsModal['_renderer'].setStyle(element, 'display', 'none'), this.modalTransitionDelay)
     if (hide) {
       this.bsModal.hide(modal.id)
     }
   }
 
   private scheduleModalVisibility(element: HTMLElement, update: () => void, delay: number) {
-    // Cancel a pending hide on restore and a pending show on minimize.
+    // Cancel the previous transition when the window changes direction.
     clearTimeout(this.modalVisibilityTimers.get(element))
     this.modalVisibilityTimers.set(
       element,
@@ -421,9 +458,8 @@ export class LayoutService {
 
   private getLastOpenDialogId(): number | string | null {
     let lastOpenDialogId: number | string | null = null
-    const minimizedIds = new Set(this.windows().map((window) => window.id))
     for (const id of this.modalRefs.keys()) {
-      if (!minimizedIds.has(id)) {
+      if (this.windowEntries().get(id)?.state !== 'minimized') {
         lastOpenDialogId = id
       }
     }

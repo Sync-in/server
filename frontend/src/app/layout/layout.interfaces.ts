@@ -83,4 +83,5 @@ export interface TabMenu {
 export interface AppWindow {
   id: number | string
   element: { name: string; mimeUrl: string }
+  state: 'minimized' | 'restoring' | 'restored'
 }
