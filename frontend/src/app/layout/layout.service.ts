@@ -69,6 +69,7 @@ export class LayoutService {
   // States
   private readonly screenMediumSize = 767 // px
   private collapseRSideBarTimeoutId: ReturnType<typeof setTimeout> | null = null
+  private readonly modalVisibilityTimers = new WeakMap<HTMLElement, ReturnType<typeof setTimeout>>()
   private escapeCloseInProgress = false
   // Network events
   public readonly networkIsOnline = signal(navigator.onLine, { equal: () => false })
@@ -162,6 +163,7 @@ export class LayoutService {
     const state: ModalOptions = Object.assign(componentState, { ...this.modalOptions, ...override }, { class: dialogClass })
     const createdModalRef = this.bsModal.show(dialog, state)
     this.modalRefs.set(createdModalRef.id, createdModalRef)
+    this.updateModalStack()
     return createdModalRef
   }
 
@@ -324,11 +326,10 @@ export class LayoutService {
   }
 
   private openModalWithEffect(modal: ModalComponent) {
-    this.bsModal['_renderer'].setAttribute(modal['instance']._element.nativeElement, 'aria-hidden', 'false')
-    this.bsModal['_renderer'].setStyle(modal['instance']._element.nativeElement, 'display', 'block')
-    setTimeout(() => {
-      this.bsModal['_renderer'].addClass(modal['instance']._element.nativeElement, 'show')
-    }, 100)
+    const element = modal['instance']._element.nativeElement as HTMLElement
+    this.bsModal['_renderer'].setAttribute(element, 'aria-hidden', 'false')
+    this.bsModal['_renderer'].setStyle(element, 'display', 'block')
+    this.scheduleModalVisibility(element, () => this.bsModal['_renderer'].addClass(element, 'show'), 100)
   }
 
   private activateDialog(modalId: number | string): ModalComponent {
@@ -345,22 +346,42 @@ export class LayoutService {
       this.modalRefs.delete(modalId)
       this.modalRefs.set(modalId, modalRef)
     }
-    if (element.parentElement) {
-      this.bsModal['_renderer'].appendChild(element.parentElement, element)
-    }
+    this.updateModalStack()
     queueMicrotask(() => {
       if (element.isConnected) element.focus({ preventScroll: true })
     })
     return modal
   }
 
+  private updateModalStack() {
+    // Apply the activation order from modalRefs through CSS. Moving a modal in the DOM would reset its iframe.
+    let index = 0
+    for (const id of this.modalRefs.keys()) {
+      const modal = this.getModalComponent(id)
+      if (modal) this.bsModal['_renderer'].setStyle(modal['instance']._element.nativeElement, 'zIndex', `calc(var(--bs-modal-zindex) + ${index++})`)
+    }
+  }
+
   private closeModalWithEffect(modal: ModalComponent, hide = false) {
-    this.bsModal['_renderer'].setAttribute(modal['instance']._element.nativeElement, 'aria-hidden', 'true')
-    this.bsModal['_renderer'].removeClass(modal['instance']._element.nativeElement, 'show')
-    setTimeout(() => this.bsModal['_renderer'].setStyle(modal['instance']._element.nativeElement, 'display', 'none'), 500)
+    const element = modal['instance']._element.nativeElement as HTMLElement
+    this.bsModal['_renderer'].setAttribute(element, 'aria-hidden', 'true')
+    this.bsModal['_renderer'].removeClass(element, 'show')
+    this.scheduleModalVisibility(element, () => this.bsModal['_renderer'].setStyle(element, 'display', 'none'), 500)
     if (hide) {
       this.bsModal.hide(modal.id)
     }
+  }
+
+  private scheduleModalVisibility(element: HTMLElement, update: () => void, delay: number) {
+    // Cancel a pending hide on restore and a pending show on minimize.
+    clearTimeout(this.modalVisibilityTimers.get(element))
+    this.modalVisibilityTimers.set(
+      element,
+      setTimeout(() => {
+        this.modalVisibilityTimers.delete(element)
+        update()
+      }, delay)
+    )
   }
 
   private closeModalInterceptor(): Promise<void> {
