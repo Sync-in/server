@@ -287,6 +287,7 @@ describe(CollaboraOnlineManager.name, () => {
 
       expect(result).toEqual({
         BaseFileName: 'document.docx',
+        BreadcrumbDocName: '\u00a0',
         Version: 'etag-123',
         OwnerId: '1',
         Size: 1024,

@@ -59,7 +59,7 @@ describe(OnlyOfficeController.name, () => {
       const result = await controller.onlyOfficeSettings(req)
 
       expect(filesOnlyOfficeManagerMock.getSettings).toHaveBeenCalledTimes(1)
-      expect(filesOnlyOfficeManagerMock.getSettings).toHaveBeenCalledWith(user, space, req, undefined)
+      expect(filesOnlyOfficeManagerMock.getSettings).toHaveBeenCalledWith(user, space, req)
       expect(result).toBe(expected)
     })
 
@@ -72,7 +72,7 @@ describe(OnlyOfficeController.name, () => {
 
       const result = await controller.onlyOfficeSettings(req)
 
-      expect(filesOnlyOfficeManagerMock.getSettings).toHaveBeenCalledWith(user, space, req, undefined)
+      expect(filesOnlyOfficeManagerMock.getSettings).toHaveBeenCalledWith(user, space, req)
       expect(result).toBe(expected)
     })
   })

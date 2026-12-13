@@ -5,6 +5,7 @@ import {
   DestroyRef,
   effect,
   ElementRef,
+  HostListener,
   inject,
   input,
   model,
@@ -27,15 +28,17 @@ import type { FileChangeHandler } from '../../interfaces/file-viewer.interface'
 import { FileModel } from '../../models/file.model'
 import { FilesService } from '../../services/files.service'
 import { fileLockPropsToString, hasSameFileLock } from '../utils/file-lock.utils'
+import type { CollaboraEditorEvent } from './interfaces/files-viewer-collabora-online.interface'
 
 @Component({
   selector: 'app-files-viewer-collabora-online',
   template: `
     @if (documentServerUrl(); as serverUrl) {
       <div class="app-collabora-online-border" [style.height.px]="currentHeight()">
-        <div #frameContainer class="collabora-scaling"></div>
+        <div #frameContainer class="collabora-scaling" [class.nextcloud-theme]="nextcloudThemeActive()"></div>
         <form #documentForm [action]="serverUrl" method="post" hidden>
           <input type="hidden" name="ui_defaults" [value]="collaboraUiDefaults()" />
+          <input type="hidden" name="theme" value="nextcloud" />
         </form>
       </div>
     }
@@ -47,6 +50,16 @@ import { fileLockPropsToString, hasSameFileLock } from '../utils/file-lock.utils
         transform-origin: 0 0;
         width: calc(100% / 0.9);
         height: calc(100% / 0.9);
+      }
+
+      @media (hover: hover) and (pointer: fine) {
+        .collabora-scaling.nextcloud-theme {
+          /* Crop the Nextcloud desktop border and give its space back to the editor. */
+          --nextcloud-top-border: 8px;
+          clip-path: inset(var(--nextcloud-top-border) 0 0);
+          transform: scale(0.9) translateY(calc(-1 * var(--nextcloud-top-border)));
+          height: calc(100% / 0.9 + var(--nextcloud-top-border));
+        }
       }
     `
   ]
@@ -60,6 +73,7 @@ export class FilesViewerCollaboraOnlineComponent implements OnInit, OnDestroy {
   protected readonly documentServerUrl = signal<string | null>(null)
   protected readonly frameName = computed(() => `collabora-frame-${this.file().id}`)
   protected readonly collaboraUiDefaults = signal('')
+  protected readonly nextcloudThemeActive = signal(false)
   private readonly http = inject(HttpClient)
   private readonly destroyRef = inject(DestroyRef)
   private readonly filesService = inject(FilesService)
@@ -68,6 +82,7 @@ export class FilesViewerCollaboraOnlineComponent implements OnInit, OnDestroy {
   private readonly store = inject(StoreService)
   private documentFrame: HTMLIFrameElement = null
   private documentFormElement: HTMLFormElement = null
+  private documentServerOrigin: string | null = null
   private documentSubmitted = false
   private shouldReconcileMetadata = false
   private readonly frameContainer = viewChild<ElementRef<HTMLDivElement>>('frameContainer')
@@ -83,6 +98,11 @@ export class FilesViewerCollaboraOnlineComponent implements OnInit, OnDestroy {
       const frame = this.renderer.createElement('iframe') as HTMLIFrameElement
       // Chromium requires the frame name to be set before insertion for form target resolution.
       this.renderer.setProperty(frame, 'name', untracked(this.frameName))
+      this.renderer.setAttribute(
+        frame,
+        'title',
+        untracked(() => this.file().name)
+      )
       this.renderer.addClass(frame, 'app-viewer-iframe')
       this.renderer.setAttribute(frame, 'allow', 'clipboard-read *; clipboard-write *; fullscreen')
       this.renderer.setStyle(frame, 'height', '100%')
@@ -140,6 +160,7 @@ export class FilesViewerCollaboraOnlineComponent implements OnInit, OnDestroy {
           if (lockChanged) this.publishFile()
           const documentServerUrl = new URL(data.documentServerUrl)
           documentServerUrl.searchParams.set('lang', this.layout.getCurrentLanguage())
+          this.documentServerOrigin = documentServerUrl.origin
           const theme = this.layout.getCurrentTheme()
           this.collaboraUiDefaults.set(`UITheme=${theme};`)
           this.documentServerUrl.set(documentServerUrl.toString())
@@ -149,6 +170,23 @@ export class FilesViewerCollaboraOnlineComponent implements OnInit, OnDestroy {
           this.layout.sendNotification('error', 'Unable to open document', e.error.message)
         }
       })
+  }
+
+  @HostListener('window:message', ['$event'])
+  onMessage(event: MessageEvent) {
+    if (!this.documentFrame?.contentWindow || event.source !== this.documentFrame.contentWindow || event.origin !== this.documentServerOrigin) return
+
+    let data: CollaboraEditorEvent
+    try {
+      data = typeof event.data === 'string' ? JSON.parse(event.data) : event.data
+    } catch {
+      return
+    }
+    if (data?.MessageId !== 'Doc_Title') return
+
+    // Collabora can ignore the requested theme. The reported branding determines whether to crop.
+    const productName = data.Values?.ProductName
+    this.nextcloudThemeActive.set(typeof productName === 'string' && /^Nextcloud Office(?: (?:Writer|Calc|Impress|Draw))?$/.test(productName))
   }
 
   ngOnDestroy() {

@@ -20,8 +20,6 @@ import { HTTP_METHOD } from '../../../applications.constants.js'
 import { FastifySpaceRequest } from '../../../spaces/interfaces/space-request.interface.js'
 import type { SpaceEnv } from '../../../spaces/models/space-env.model.js'
 import { canModifySpaceEnv } from '../../../spaces/utils/permissions.js'
-import { USER_THEME } from '../../../users/constants/user-preferences.js'
-import type { UserTheme } from '../../../users/interfaces/user-preferences.interface.js'
 import type { UserModel } from '../../../users/models/user.model.js'
 import { getAvatarBase64 } from '../../../users/utils/avatar.js'
 import { DEPTH, LOCK_SCOPE } from '../../../webdav/constants/webdav.js'
@@ -84,7 +82,7 @@ export class OnlyOfficeManager {
     private readonly filesMethods: FilesMethods
   ) {}
 
-  async getSettings(user: UserModel, space: SpaceEnv, req: FastifySpaceRequest, theme?: UserTheme): Promise<OnlyOfficeReqDto> {
+  async getSettings(user: UserModel, space: SpaceEnv, req: FastifySpaceRequest): Promise<OnlyOfficeReqDto> {
     if (!(await isPathExists(space.realPath))) {
       throw new HttpException('Document not found', HttpStatus.BAD_REQUEST)
     }
@@ -121,7 +119,6 @@ export class OnlyOfficeManager {
     const fileUrl = this.buildUrl(API_ONLY_OFFICE_DOCUMENT, encodeUrl(space.url), authToken)
     const callBackUrl = this.buildUrl(API_ONLY_OFFICE_CALLBACK, encodeUrl(space.url), authToken)
     const config: OnlyOfficeReqDto = await this.genConfiguration(user, space, mode, fileUrl, fileExtension, callBackUrl, isMobile, hasLock)
-    config.config.editorConfig!.customization!.uiTheme = `theme-${theme ?? USER_THEME.LIGHT}`
     config.config.token = await this.genPayloadToken(config.config)
     return config
   }

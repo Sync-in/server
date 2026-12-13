@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Post, Query, Request, Res, StreamableFile, UseGuards, UseInterceptors } from '@nestjs/common'
+import { Body, Controller, Get, HttpCode, HttpStatus, Post, Request, Res, StreamableFile, UseGuards, UseInterceptors } from '@nestjs/common'
 import { type FastifyReply } from 'fastify'
 import { ContextInterceptor } from '../../../../infrastructure/context/interceptors/context.interceptor.js'
 import { SPACE_OPERATION } from '../../../spaces/constants/spaces.js'
@@ -8,13 +8,11 @@ import { SpaceGuard } from '../../../spaces/guards/space.guard.js'
 import { type FastifySpaceRequest } from '../../../spaces/interfaces/space-request.interface.js'
 import { SpaceEnv } from '../../../spaces/models/space-env.model.js'
 import { GetUser } from '../../../users/decorators/user.decorator.js'
-import type { UserTheme } from '../../../users/interfaces/user-preferences.interface.js'
 import { UserModel } from '../../../users/models/user.model.js'
 import { OnlyOfficeEnvironment } from './only-office-environment.decorator.js'
 import { OnlyOfficeManager } from './only-office-manager.service.js'
 import type { OnlyOfficeReqDto } from './only-office.dtos.js'
 import { API_ONLY_OFFICE, ONLY_OFFICE_ROUTE } from './only-office.routes.js'
-import { themeQueryParameterSchema } from './only-office.schema.js'
 
 @Controller(API_ONLY_OFFICE)
 export class OnlyOfficeController {
@@ -23,11 +21,8 @@ export class OnlyOfficeController {
   @Get(`${ONLY_OFFICE_ROUTE.SETTINGS}/*`)
   @UseGuards(SpaceGuard)
   @UseInterceptors(ContextInterceptor)
-  onlyOfficeSettings(
-    @Request() req: FastifySpaceRequest,
-    @Query('theme', { schema: themeQueryParameterSchema }) theme?: UserTheme
-  ): Promise<OnlyOfficeReqDto> {
-    return this.filesOnlyOfficeManager.getSettings(req.user, req.space, req, theme)
+  onlyOfficeSettings(@Request() req: FastifySpaceRequest): Promise<OnlyOfficeReqDto> {
+    return this.filesOnlyOfficeManager.getSettings(req.user, req.space, req)
   }
 
   @Get(`${ONLY_OFFICE_ROUTE.DOCUMENT}/*`)

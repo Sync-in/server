@@ -26,7 +26,7 @@ import { OnlyOfficeComponent } from './utils/only-office.component'
   ],
   template: `
     @if (documentConfig(); as config) {
-      <div [style.height.px]="currentHeight()">
+      <div [style.height.px]="currentHeight()" [style.color-scheme]="layout.getCurrentTheme()">
         <app-files-onlyoffice-document
           [id]="docId()"
           [editorName]="officeEditorName()"
@@ -49,15 +49,14 @@ export class FilesViewerOnlyOfficeComponent implements OnInit, OnDestroy {
   private readonly http = inject(HttpClient)
   private readonly destroyRef = inject(DestroyRef)
   private readonly filesService = inject(FilesService)
-  private readonly layout = inject(LayoutService)
+  protected readonly layout = inject(LayoutService)
   private readonly store = inject(StoreService)
   private shouldReconcileMetadata = false
   protected readonly officeEditorName = computed(() => (this.store.server().files.editors.onlyoffice ? ONLY_OFFICE_APP_LOCK : EURO_OFFICE_APP_LOCK))
 
   ngOnInit() {
-    const theme = this.layout.getCurrentTheme()
     this.http
-      .get<OnlyOfficeReqDto>(`${API_ONLY_OFFICE_SETTINGS}/${this.file().path}`, { params: { theme } })
+      .get<OnlyOfficeReqDto>(`${API_ONLY_OFFICE_SETTINGS}/${this.file().path}`)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (data) => {
@@ -92,6 +91,10 @@ export class FilesViewerOnlyOfficeComponent implements OnInit, OnDestroy {
           if (lockChanged) this.publishFile()
           data.config.editorConfig.lang = this.layout.getCurrentLanguage()
           data.config.editorConfig.region = data.config.editorConfig.lang
+          data.config.editorConfig.customization ??= {}
+          data.config.editorConfig.customization.uiTheme = `default-${this.layout.getCurrentTheme()}`
+          data.config.editorConfig.customization.compactHeader = true
+          data.config.editorConfig.customization.toolbarHideFileName = true
           this.documentConfig.set(data)
         },
         error: (e: HttpErrorResponse) => {

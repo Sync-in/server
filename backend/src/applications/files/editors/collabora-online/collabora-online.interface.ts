@@ -19,6 +19,7 @@ export interface FastifyCollaboraOnlineSpaceRequest extends FastifySpaceRequest 
 
 export interface CollaboraOnlineCheckFileInfo {
   BaseFileName: string
+  BreadcrumbDocName: string
   OwnerId: string
   UserId: string
   UserFriendlyName: string

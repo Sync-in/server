@@ -103,6 +103,9 @@ export class CollaboraOnlineManager {
     const fStats = await fs.stat(req.space.realPath)
     return {
       BaseFileName: fileName(req.space.realPath),
+      // Collabora uses this label in the toolbar and the iframe title.
+      // A non-breaking space hides the duplicate label because an empty value falls back to BaseFileName.
+      BreadcrumbDocName: '\u00a0',
       Version: genEtag(null, req.space.realPath, false),
       OwnerId: `${req.space.dbFile.ownerId || req.user.id}`,
       Size: fStats.size,
