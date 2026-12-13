@@ -22,6 +22,7 @@ import { FILE_MODE } from '@sync-in-server/backend/src/applications/files/core/c
 import { COLLABORA_APP_LOCK } from '@sync-in-server/backend/src/applications/files/editors/collabora-online/collabora-online.constants'
 import type { CollaboraOnlineReqDto } from '@sync-in-server/backend/src/applications/files/editors/collabora-online/collabora-online.dtos'
 import { API_COLLABORA_ONLINE_SETTINGS } from '@sync-in-server/backend/src/applications/files/editors/collabora-online/collabora-online.routes'
+import { USER_THEME } from '@sync-in-server/backend/src/applications/users/constants/user-preferences'
 import { LayoutService } from '../../../../layout/layout.service'
 import { StoreService } from '../../../../store/store.service'
 import type { FileChangeHandler } from '../../interfaces/file-viewer.interface'
@@ -160,9 +161,14 @@ export class FilesViewerCollaboraOnlineComponent implements OnInit, OnDestroy {
           if (lockChanged) this.publishFile()
           const documentServerUrl = new URL(data.documentServerUrl)
           documentServerUrl.searchParams.set('lang', this.layout.getCurrentLanguage())
+          const theme = this.layout.getCurrentTheme()
+          if (theme === USER_THEME.DARK) {
+            // Collabora renders its loading screen before applying the form's UI defaults.
+            documentServerUrl.searchParams.set('darkTheme', 'true')
+          }
           this.documentServerOrigin = documentServerUrl.origin
           // Give Sync-in's theme priority over Collabora's saved preference at startup.
-          this.collaboraUiDefaults.set(`UITheme=${this.layout.getCurrentTheme()};SavedUIState=false;`)
+          this.collaboraUiDefaults.set(`UITheme=${theme};SavedUIState=false;`)
           this.documentServerUrl.set(documentServerUrl.toString())
         },
         error: (e: HttpErrorResponse) => {
