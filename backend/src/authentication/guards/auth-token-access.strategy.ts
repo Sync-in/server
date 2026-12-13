@@ -32,7 +32,7 @@ export class AuthTokenAccessStrategy extends PassportStrategy(Strategy, 'tokenAc
     }
     this.logger.assign({ user: jwtPayload.identity.login })
     this.authManager.csrfValidation(req, jwtPayload, TOKEN_TYPE.ACCESS)
-    return new UserModel(jwtPayload.identity)
+    return new UserModel({ ...jwtPayload.identity, exp: jwtPayload.refreshExp })
   }
 
   static extractJWTFromCookie(req: FastifyRequest): string | null {

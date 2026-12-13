@@ -9,6 +9,7 @@ import { PinoLogger } from 'nestjs-pino'
 import crypto from 'node:crypto'
 import { USER_PERMISSION, USER_ROLE } from '../../applications/users/constants/user.js'
 import { WEB_DAV_CONTEXT, WebDAVContext } from '../../applications/webdav/decorators/webdav-context.decorator.js'
+import { currentTimeStamp } from '../../common/shared.js'
 import { configuration } from '../../configuration/config.environment.js'
 import { AuthConfig } from '../auth.config.js'
 import { AuthManager } from '../auth.service.js'
@@ -44,6 +45,7 @@ describe(AuthTokenAccessGuard.name, () => {
   let accessToken: string
   let temporaryTwoFaToken: string
   let context: DeepMocked<ExecutionContext>
+  let refreshExp: number
 
   beforeAll(async () => {
     const module: TestingModule = await Test.createTestingModule({
@@ -68,14 +70,15 @@ describe(AuthTokenAccessGuard.name, () => {
     authAccessGuard = new AuthTokenAccessGuard(reflector)
     authAnonymousStrategy = module.get<AuthAnonymousStrategy>(AuthAnonymousStrategy)
     authAnonymousGuard = module.get<AuthAnonymousGuard>(AuthAnonymousGuard)
+    refreshExp = currentTimeStamp() + 3600
     accessToken = await jwtService.signAsync(
-      { tokenType: TOKEN_TYPE.ACCESS, identity: accessTokenIdentity, [TOKEN_TYPE.CSRF]: csrfToken } as JwtPayload,
+      { tokenType: TOKEN_TYPE.ACCESS, identity: accessTokenIdentity, refreshExp, [TOKEN_TYPE.CSRF]: csrfToken } as JwtPayload,
       {
         secret: authConfig.token.access.secret,
         expiresIn: 30
       }
     )
-    accessTokenWithoutCSRF = await jwtService.signAsync({ tokenType: TOKEN_TYPE.ACCESS, identity: accessTokenIdentity } as JwtPayload, {
+    accessTokenWithoutCSRF = await jwtService.signAsync({ tokenType: TOKEN_TYPE.ACCESS, identity: accessTokenIdentity, refreshExp } as JwtPayload, {
       secret: authConfig.token.access.secret,
       expiresIn: 30
     })
@@ -170,7 +173,7 @@ describe(AuthTokenAccessGuard.name, () => {
     expect(await authAccessGuard.canActivate(context)).toBe(true)
   })
 
-  it('should hydrate user from the access token identity', async () => {
+  it('should hydrate user identity and refresh expiration from the access token', async () => {
     const request = {
       raw: { user: '' },
       headers: {
@@ -181,6 +184,7 @@ describe(AuthTokenAccessGuard.name, () => {
 
     expect(await authAccessGuard.canActivate(context)).toBe(true)
     expect(request.user).toMatchObject(accessTokenIdentity)
+    expect(request.user.exp).toBe(refreshExp)
     expect(request.user.preferences.showHiddenFiles).toBe(false)
     expect(request.user.haveRole(USER_ROLE.USER)).toBe(true)
     expect(request.user.havePermission(USER_PERMISSION.DESKTOP_APP)).toBe(true)

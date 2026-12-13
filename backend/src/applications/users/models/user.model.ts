@@ -112,7 +112,7 @@ export class UserModel implements Omit<User, 'password' | 'permissions'> {
   avatarBase64?: string
   // permissions as a list
   applications: string[] = []
-  // Token-only refresh expiration; never exposed in the public representation.
+  // Absolute refresh token expiration in Unix seconds, only present on authenticated sessions.
   exp?: number
 
   constructor(props: UserModelProps, removePassword = true) {

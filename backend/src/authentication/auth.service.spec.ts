@@ -72,6 +72,8 @@ describe(AuthManager.name, () => {
     expect(response.user.authSession).toBe(AUTH_SESSION.OIDC)
     expect(jwtService.signAsync).toHaveBeenCalledWith(
       expect.objectContaining({
+        tokenType: TOKEN_TYPE.ACCESS,
+        refreshExp: response.token.refresh_expiration,
         identity: expect.objectContaining({
           authSession: AUTH_SESSION.OIDC,
           preferences: { showHiddenFiles: false }
@@ -100,6 +102,8 @@ describe(AuthManager.name, () => {
     expect(response.user.authSession).toBe(AUTH_SESSION.OIDC)
     expect(jwtService.signAsync).toHaveBeenCalledWith(
       expect.objectContaining({
+        tokenType: TOKEN_TYPE.ACCESS,
+        refreshExp: user.exp,
         identity: expect.objectContaining({ authSession: AUTH_SESSION.OIDC })
       }),
       expect.any(Object)
@@ -169,6 +173,10 @@ describe(AuthManager.name, () => {
 
       // checkLink rejects once `new Date() >= expiresAt`, so the access token must expire at that same instant
       expect(response.token[`${TOKEN_TYPE.ACCESS}_expiration`]).toBe(currentTimeStamp(expiresAt))
+      expect(jwtService.signAsync).toHaveBeenCalledWith(
+        expect.objectContaining({ tokenType: TOKEN_TYPE.ACCESS, refreshExp: currentTimeStamp(expiresAt) }),
+        expect.any(Object)
+      )
     })
 
     it('rejects an expired link before issuing tokens or cookies', async () => {
@@ -187,7 +195,7 @@ describe(AuthManager.name, () => {
   })
 
   describe('access and CSRF bounded by the remaining session on refresh', () => {
-    const refreshingUser = (exp: number) => new UserModel({ id: 1, login: 'alice', language: 'en', role: USER_ROLE.USER, exp } as any)
+    const refreshingUser = (exp: number) => new UserModel({ id: 1, login: 'alice', language: 'en', role: USER_ROLE.USER, exp })
 
     it('caps the access and CSRF cookies to the remaining refresh lifetime when refreshing near expiration', async () => {
       vi.useFakeTimers()
@@ -234,12 +242,13 @@ describe(AuthManager.name, () => {
     it('caps the access token to the remaining refresh lifetime on token refresh', async () => {
       vi.useFakeTimers()
       const remaining = 30
-      const exp = currentTimeStamp() + remaining
+      const refreshExp = currentTimeStamp() + remaining
 
-      const tokens = await authManager.getTokens(refreshingUser(exp) as any, true)
+      const tokens = await authManager.getTokens(refreshingUser(refreshExp), true)
 
       expect(convertHumanTimeToSeconds(configuration.auth.token.access.expiration)).toBeGreaterThan(remaining)
-      expect(tokens[`${TOKEN_TYPE.ACCESS}_expiration`]).toBe(exp)
+      expect(tokens[`${TOKEN_TYPE.ACCESS}_expiration`]).toBe(refreshExp)
+      expect(jwtService.signAsync).toHaveBeenCalledWith(expect.objectContaining({ tokenType: TOKEN_TYPE.ACCESS, refreshExp }), expect.any(Object))
     })
 
     it('keeps the configured access lifetime on a non-refresh token request', async () => {
@@ -249,6 +258,10 @@ describe(AuthManager.name, () => {
       const tokens = await authManager.getTokens(refreshingUser(now + 3600) as any)
 
       expect(tokens[`${TOKEN_TYPE.ACCESS}_expiration`]).toBe(now + convertHumanTimeToSeconds(configuration.auth.token.access.expiration))
+      expect(jwtService.signAsync).toHaveBeenCalledWith(
+        expect.objectContaining({ tokenType: TOKEN_TYPE.ACCESS, refreshExp: tokens.refresh_expiration }),
+        expect.any(Object)
+      )
     })
   })
 })

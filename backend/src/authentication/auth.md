@@ -64,6 +64,11 @@ validation. Bearer-token requests are not tied to the CSRF cookie.
 `POST /api/auth/refresh` rotates the browser access, refresh, websocket, and CSRF cookies while preserving the remaining refresh-token lifetime.
 `POST /api/auth/logout` clears all known authentication cookies on their configured paths.
 
+Cookie and bearer access JWTs carry the signed `refreshExp` claim. Its value is the corresponding refresh JWT's absolute expiration in Unix
+seconds. For a public link with an expiration date, this value uses the refresh expiration already capped by the link. Both renewal endpoints
+copy the verified refresh JWT's `exp` into the new access JWT's `refreshExp`, preserving the original session deadline. The access strategy
+copies `refreshExp` into `UserModel.exp`, the internal refresh expiration. The access JWT's own `exp` controls how long it can authenticate requests.
+
 ## API token flow
 
 Non-browser clients can request bearer tokens from:

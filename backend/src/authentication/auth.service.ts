@@ -33,14 +33,15 @@ export class AuthManager {
       throw new HttpException('Token has expired', HttpStatus.FORBIDDEN)
     }
     const configuredAccessExpiration = convertHumanTimeToSeconds(configuration.auth.token.access.expiration)
-    // on refresh the access token must not outlive the remaining refresh lifetime (the session boundary)
-    const accessExpiration = refresh ? Math.min(configuredAccessExpiration, user.exp! - currentTime) : configuredAccessExpiration
     const refreshExpiration = refresh ? user.exp! - currentTime : convertHumanTimeToSeconds(configuration.auth.token.refresh.expiration)
+    // on refresh the access token must not outlive the remaining refresh lifetime (the session boundary)
+    const accessExpiration = refresh ? Math.min(configuredAccessExpiration, refreshExpiration) : configuredAccessExpiration
+    const refreshExp = currentTime + refreshExpiration
     return {
-      [TOKEN_TYPE.ACCESS]: await this.jwtSign(user, TOKEN_TYPE.ACCESS, accessExpiration),
-      [TOKEN_TYPE.REFRESH]: await this.jwtSign(user, TOKEN_TYPE.REFRESH, refreshExpiration),
+      [TOKEN_TYPE.ACCESS]: await this.jwtSign(user, TOKEN_TYPE.ACCESS, accessExpiration, currentTime, refreshExp),
+      [TOKEN_TYPE.REFRESH]: await this.jwtSign(user, TOKEN_TYPE.REFRESH, refreshExpiration, currentTime, refreshExp),
       [`${TOKEN_TYPE.ACCESS}_expiration`]: accessExpiration + currentTime,
-      [`${TOKEN_TYPE.REFRESH}_expiration`]: refreshExpiration + currentTime
+      [`${TOKEN_TYPE.REFRESH}_expiration`]: refreshExp
     }
   }
 
@@ -61,8 +62,8 @@ export class AuthManager {
   ): Promise<LoginResponseDto | LoginVerify2FaDto> {
     const currentTime = currentTimeStamp()
     // A link session carries an expiration date: no token or cookie may outlive it.
-    const remainingSessionLifetime = expiresAt ? currentTimeStamp(expiresAt) - currentTime : null
-    if (remainingSessionLifetime !== null && remainingSessionLifetime <= 0) {
+    const remainingSessionLifetime = expiresAt ? currentTimeStamp(expiresAt) - currentTime : Infinity
+    if (remainingSessionLifetime <= 0) {
       throw new HttpException('Token has expired', HttpStatus.FORBIDDEN)
     }
     // If `verify2Fa` is true, it sets the cookies and response required for valid 2FA authentication.
@@ -71,19 +72,21 @@ export class AuthManager {
     const response = verify2Fa ? new LoginVerify2FaDto(serverConfig) : new LoginResponseDto(user, serverConfig)
     const csrfToken: string = crypto.randomUUID()
     const tokenTypes = verify2Fa ? TOKEN_2FA_TYPES : TOKEN_TYPES
+    const refreshExpiration = Math.min(convertHumanTimeToSeconds(configuration.auth.token.refresh.expiration), remainingSessionLifetime)
+    const refreshExp = currentTime + refreshExpiration
     for (const type of tokenTypes) {
       const isCSRFToken = type === TOKEN_TYPE.CSRF || type === TOKEN_TYPE.CSRF_2FA
-      let tokenExpiration = convertHumanTimeToSeconds(configuration.auth.token[type].expiration)
-      if (remainingSessionLifetime !== null) {
-        tokenExpiration = Math.min(tokenExpiration, remainingSessionLifetime)
-      }
+      const tokenExpiration =
+        type === TOKEN_TYPE.REFRESH
+          ? refreshExpiration
+          : Math.min(convertHumanTimeToSeconds(configuration.auth.token[type].expiration), remainingSessionLifetime)
       let cookieValue: string
       if (isCSRFToken) {
         cookieValue = csrfToken
       } else if (type === TOKEN_TYPE.ACCESS_2FA) {
         cookieValue = await this.jwtSign2Fa(user, type, tokenExpiration, csrfToken)
       } else {
-        cookieValue = await this.jwtSign(user, type, tokenExpiration, csrfToken)
+        cookieValue = await this.jwtSign(user, type, tokenExpiration, currentTime, refreshExp, csrfToken)
       }
       res.setCookie(configuration.auth.token[type].name, cookieValue, {
         signed: isCSRFToken,
@@ -101,13 +104,13 @@ export class AuthManager {
   async refreshCookies(user: UserModel, res: FastifyReply): Promise<LoginResponseDto> {
     const response = new LoginResponseDto(user, serverConfig)
     const currentTime = currentTimeStamp()
-    // refresh cookie must have the `exp` attribute
-    // reuse token expiration to make it final
-    if (!user.exp || user.exp <= currentTime) {
+    // Keep the original deadline from the verified refresh token.
+    const refreshExp = user.exp
+    if (!refreshExp || refreshExp <= currentTime) {
       this.logger.error({ tag: this.refreshCookies.name, msg: `token ${TOKEN_TYPE.REFRESH} has incorrect expiration : *${user.login}*` })
       throw new HttpException('Token has expired', HttpStatus.FORBIDDEN)
     }
-    const refreshTokenExpiration = user.exp - currentTime
+    const refreshTokenExpiration = refreshExp - currentTime
     // cap the access token to the remaining refresh lifetime so the whole session is bounded by the refresh token
     const accessTokenExpiration = Math.min(convertHumanTimeToSeconds(configuration.auth.token[TOKEN_TYPE.ACCESS].expiration), refreshTokenExpiration)
     const csrfTokenExpiration = Math.max(accessTokenExpiration, refreshTokenExpiration)
@@ -115,7 +118,8 @@ export class AuthManager {
     for (const type of TOKEN_TYPES) {
       const tokenExpiration =
         type === TOKEN_TYPE.ACCESS ? accessTokenExpiration : type === TOKEN_TYPE.CSRF ? csrfTokenExpiration : refreshTokenExpiration
-      const cookieValue: string = type === TOKEN_TYPE.CSRF ? csrfToken : await this.jwtSign(user, type, tokenExpiration, csrfToken)
+      const cookieValue: string =
+        type === TOKEN_TYPE.CSRF ? csrfToken : await this.jwtSign(user, type, tokenExpiration, currentTime, refreshExp, csrfToken)
       res.setCookie(configuration.auth.token[type].name, cookieValue, {
         signed: type === TOKEN_TYPE.CSRF,
         path: TOKEN_PATHS[type],
@@ -178,11 +182,15 @@ export class AuthManager {
     user: UserModel,
     type: TOKEN_TYPE.ACCESS | TOKEN_TYPE.REFRESH | TOKEN_TYPE.WS,
     expiration: number,
+    issuedAt: number,
+    refreshExp: number,
     csrfToken?: string
   ): Promise<string> {
     return this.jwt.signAsync(
       {
         tokenType: type,
+        iat: issuedAt,
+        ...(type === TOKEN_TYPE.ACCESS && { refreshExp }),
         identity: {
           id: user.id,
           login: user.login,

@@ -38,7 +38,12 @@ export interface JwtPayloadBase {
 export type JwtPayload =
   | (JwtPayloadBase & {
       identity: JwtIdentityPayload
-      tokenType: TOKEN_TYPE.ACCESS | TOKEN_TYPE.REFRESH | TOKEN_TYPE.WS | TOKEN_TYPE.ONLY_OFFICE
+      tokenType: TOKEN_TYPE.ACCESS
+      refreshExp: number
+    })
+  | (JwtPayloadBase & {
+      identity: JwtIdentityPayload
+      tokenType: TOKEN_TYPE.REFRESH | TOKEN_TYPE.WS | TOKEN_TYPE.ONLY_OFFICE
     })
   | (JwtPayloadBase & {
       identity: JwtIdentity2FaPayload
