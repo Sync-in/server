@@ -1,4 +1,4 @@
-import { HttpException, HttpStatus, Injectable, Logger } from '@nestjs/common'
+import { HttpException, HttpStatus, Injectable, Logger, UnauthorizedException } from '@nestjs/common'
 import { JwtService } from '@nestjs/jwt'
 import { FastifyReply } from 'fastify'
 import fs from 'node:fs/promises'
@@ -7,6 +7,7 @@ import path from 'node:path'
 import { TOKEN_TYPE } from '../../../../authentication/interfaces/token.interface.js'
 import { toErrorMessage } from '../../../../common/errors.js'
 import { convertHumanTimeToSeconds } from '../../../../common/functions.js'
+import { currentTimeStamp } from '../../../../common/shared.js'
 import { configuration } from '../../../../configuration/config.environment.js'
 import { ContextManager } from '../../../../infrastructure/context/services/context-manager.service.js'
 import type { SpaceEnv } from '../../../spaces/models/space-env.model.js'
@@ -38,6 +39,7 @@ import {
   COLLABORA_LOCK_ACTION,
   COLLABORA_ONLINE_EXTENSIONS,
   COLLABORA_TOKEN_QUERY_PARAM_NAME,
+  COLLABORA_TOKEN_TTL_QUERY_PARAM_NAME,
   COLLABORA_URI,
   COLLABORA_WOPI_SRC_QUERY_PARAM_NAME
 } from './collabora-online.constants.js'
@@ -87,9 +89,14 @@ export class CollaboraOnlineManager {
         }
       }
     }
+    const now = currentTimeStamp()
+    if (user.exp === undefined || !Number.isSafeInteger(user.exp) || user.exp <= now) {
+      throw new UnauthorizedException()
+    }
+    const tokenExpiresAt = Math.min(now + this.expiration, user.exp)
     const dbFileHash = genUniqHashFromFileDBProps(space.dbFile)
-    const authToken: string = await this.genAuthToken(user, space, dbFileHash)
-    return { documentServerUrl: this.getDocumentUrl(dbFileHash, authToken), mode: mode, hasLock: hasLock }
+    const authToken = await this.genAuthToken(user, space, dbFileHash, tokenExpiresAt)
+    return { documentServerUrl: this.getDocumentUrl(dbFileHash, authToken, tokenExpiresAt), mode, hasLock }
   }
 
   async checkFileInfo(req: FastifyCollaboraOnlineSpaceRequest): Promise<CollaboraOnlineCheckFileInfo> {
@@ -224,7 +231,7 @@ export class CollaboraOnlineManager {
     }
   }
 
-  private getDocumentUrl(dbFileHash: string, token: string): string {
+  private getDocumentUrl(dbFileHash: string, token: string, tokenExpiresAt: number): string {
     const collaboraBase = this.externalCollaboraOnlineServer || this.contextManager.publicOriginUrl()
     // Example:
     // - external: https://collabora.domain.com
@@ -238,15 +245,16 @@ export class CollaboraOnlineManager {
 
     editorUrl.searchParams.set(COLLABORA_WOPI_SRC_QUERY_PARAM_NAME, wopiSrcUrl.toString())
     editorUrl.searchParams.set(COLLABORA_TOKEN_QUERY_PARAM_NAME, token)
+    editorUrl.searchParams.set(COLLABORA_TOKEN_TTL_QUERY_PARAM_NAME, String(tokenExpiresAt * 1000))
 
     return editorUrl.toString()
   }
 
-  private genAuthToken(user: UserModel, space: SpaceEnv, dbFileHash: string): Promise<string> {
-    // use refresh expiration to allow long sessions
+  private genAuthToken(user: UserModel, space: SpaceEnv, dbFileHash: string, exp: number): Promise<string> {
     return this.jwt.signAsync(
       {
         tokenType: TOKEN_TYPE.COLLABORA_ONLINE,
+        exp,
         identity: {
           id: user.id,
           login: user.login,
@@ -258,10 +266,9 @@ export class CollaboraOnlineManager {
           spaceUrl: space.url,
           dbFileHash: dbFileHash
         }
-      } satisfies Omit<JwtPayloadCollaboraOnline, 'exp'>,
+      } satisfies JwtPayloadCollaboraOnline,
       {
-        secret: configuration.auth.token.access.secret,
-        expiresIn: this.expiration
+        secret: configuration.auth.token.access.secret
       }
     )
   }

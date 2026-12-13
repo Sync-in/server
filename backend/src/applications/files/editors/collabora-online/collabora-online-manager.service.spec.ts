@@ -5,6 +5,9 @@ import { FastifyReply } from 'fastify'
 import fs from 'node:fs/promises'
 import { Readable } from 'node:stream'
 import { TOKEN_TYPE } from '../../../../authentication/interfaces/token.interface.js'
+import { convertHumanTimeToSeconds } from '../../../../common/functions.js'
+import { currentTimeStamp } from '../../../../common/shared.js'
+import { configuration } from '../../../../configuration/config.environment.js'
 import { ContextManager } from '../../../../infrastructure/context/services/context-manager.service.js'
 import { SPACE_OPERATION } from '../../../spaces/constants/spaces.js'
 import type { SpaceEnv } from '../../../spaces/models/space-env.model.js'
@@ -39,7 +42,8 @@ describe(CollaboraOnlineManager.name, () => {
     fullName: 'Test User',
     language: 'en',
     role: 1,
-    applications: []
+    applications: [],
+    exp: currentTimeStamp() + 3600
   } as unknown as UserModel
 
   const mockSpace = {
@@ -99,10 +103,17 @@ describe(CollaboraOnlineManager.name, () => {
   })
 
   describe('getSettings', () => {
+    const configuredLifetime = convertHumanTimeToSeconds(configuration.auth.token.refresh.expiration)
+
     beforeEach(() => {
+      vi.useFakeTimers()
       vi.spyOn(filesUtils, 'isPathExists').mockResolvedValue(true)
       vi.spyOn(filesUtils, 'isPathIsDir').mockResolvedValue(false)
       vi.spyOn(filesUtils, 'genUniqHashFromFileDBProps').mockReturnValue('file-hash-123')
+    })
+
+    afterEach(() => {
+      vi.useRealTimers()
     })
 
     it('should return settings with edit mode when user has modify permissions and no lock conflicts', async () => {
@@ -135,6 +146,37 @@ describe(CollaboraOnlineManager.name, () => {
         }),
         expect.any(Object)
       )
+    })
+
+    it.each([
+      { limit: 'remaining session lifetime', sessionLifetime: 60, expectedLifetime: 60 },
+      { limit: 'configured lifetime', sessionLifetime: configuredLifetime + 60, expectedLifetime: configuredLifetime }
+    ])('should use the $limit in the JWT and editor URL', async ({ sessionLifetime, expectedLifetime }) => {
+      const currentTime = currentTimeStamp()
+      const expiresAt = currentTime + expectedLifetime
+      const user = { ...mockUser, exp: currentTime + sessionLifetime } as unknown as UserModel
+
+      const result = await service.getSettings(user, mockSpace)
+
+      expect(jwtService.signAsync).toHaveBeenCalledWith(expect.objectContaining({ tokenType: TOKEN_TYPE.COLLABORA_ONLINE, exp: expiresAt }), {
+        secret: configuration.auth.token.access.secret
+      })
+      const editorUrl = new URL(result.documentServerUrl)
+      expect(editorUrl.searchParams.get('access_token')).toBe('mock-jwt-token')
+      expect(editorUrl.searchParams.get('access_token_ttl')).toBe(String(expiresAt * 1000))
+    })
+
+    it.each([
+      { state: 'missing', remaining: undefined },
+      { state: 'expired', remaining: 0 },
+      { state: 'fractional', remaining: 60.5 },
+      { state: 'unsafe', remaining: Number.MAX_SAFE_INTEGER }
+    ])('should reject a $state session expiration', async ({ remaining }) => {
+      const exp = remaining === undefined ? undefined : currentTimeStamp() + remaining
+      const user = { ...mockUser, exp } as unknown as UserModel
+
+      await expect(service.getSettings(user, mockSpace)).rejects.toMatchObject({ status: HttpStatus.UNAUTHORIZED })
+      expect(jwtService.signAsync).not.toHaveBeenCalled()
     })
 
     it('should return settings with view mode when lock conflict exists', async () => {
