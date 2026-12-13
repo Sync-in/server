@@ -49,7 +49,7 @@ export class FilesViewerSelectDialog {
       [
         {
           selection: { kind: 'pdf', viewer: 'preview' },
-          label: 'PDF.js',
+          label: 'Preview',
           description: 'Read the PDF and browse its pages.',
           icon: LucideFileText
         },

@@ -35,7 +35,7 @@
                   <svg [lucideIcon]="choice.icon" aria-hidden="true"></svg>
                 </span>
                 <span class="d-flex flex-column flex-grow-1 text-break">
-                  <span class="h3 text-bold mb-1">{{ viewerKind === 'pdf' ? choice.label : (choice.label | translate:locale.language) }}</span>
+                  <span class="h3 text-bold mb-1">{{ choice.selection.viewer === 'office' ? choice.label : (choice.label | translate:locale.language) }}</span>
                   <span class="text-muted fs-2xs">
                     {{ choice.description | translate:locale.language }}
                   </span>
