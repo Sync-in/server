@@ -47,7 +47,15 @@ export class SideBarRightComponent {
   // tabs
   private currentMenu: TAB_GROUP = null
   private readonly profileTab: TabMenu = { label: TAB_MENU.PROFILE, components: [UserProfileComponent], icon: null, title: null, active: false }
-  private readonly trackingTabs: TabMenu[] = [
+  private readonly topTabs: TabMenu[] = [
+    {
+      label: TAB_MENU.WINDOWS,
+      components: [WindowsComponent],
+      icon: LucidePanelsTopLeft,
+      title: null,
+      count: { value: computed(() => this.layout.windows().length), level: signal('maroon') },
+      active: false
+    },
     {
       label: TAB_MENU.NOTIFICATIONS,
       components: [NotificationsComponent],
@@ -73,14 +81,6 @@ export class SideBarRightComponent {
   ]
   private readonly bottomTabs: TabMenu[] = [
     {
-      label: TAB_MENU.WINDOWS,
-      components: [WindowsComponent],
-      icon: LucidePanelsTopLeft,
-      title: null,
-      count: { value: computed(() => this.layout.windows().length), level: signal('maroon') },
-      active: false
-    },
-    {
       label: TAB_MENU.ONLINES,
       components: [UserOnlinesComponent],
       icon: LucideUserRound,
@@ -95,7 +95,7 @@ export class SideBarRightComponent {
   ]
 
   constructor() {
-    this.tabs.set([this.profileTab, ...this.trackingTabs, ...this.bottomTabs])
+    this.tabs.set([this.profileTab, ...this.topTabs, ...this.bottomTabs])
     effect(() => this.setVisible(this.layout.rightSideBarIsOpen()))
     effect(() => {
       if (
@@ -136,7 +136,7 @@ export class SideBarRightComponent {
 
   private setTabs(menuTabs: { name: TAB_GROUP; tabs: TabMenu[] }) {
     if (menuTabs.name !== this.currentMenu) {
-      this.tabs.set([this.profileTab, ...this.trackingTabs, ...(menuTabs.tabs ?? []), ...this.bottomTabs])
+      this.tabs.set([this.profileTab, ...this.topTabs, ...(menuTabs.tabs ?? []), ...this.bottomTabs])
       this.currentMenu = menuTabs.name
       if (menuTabs.name === null && !this.tabs().find((tab: TabMenu) => tab.active)) {
         this.layout.toggleRSideBar(false)
