@@ -161,8 +161,8 @@ export class FilesViewerCollaboraOnlineComponent implements OnInit, OnDestroy {
           const documentServerUrl = new URL(data.documentServerUrl)
           documentServerUrl.searchParams.set('lang', this.layout.getCurrentLanguage())
           this.documentServerOrigin = documentServerUrl.origin
-          const theme = this.layout.getCurrentTheme()
-          this.collaboraUiDefaults.set(`UITheme=${theme};`)
+          // Give Sync-in's theme priority over Collabora's saved preference at startup.
+          this.collaboraUiDefaults.set(`UITheme=${this.layout.getCurrentTheme()};SavedUIState=false;`)
           this.documentServerUrl.set(documentServerUrl.toString())
         },
         error: (e: HttpErrorResponse) => {
