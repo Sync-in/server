@@ -1,4 +1,37 @@
 
+## [2.7.1](https://github.com/Sync-in/server/compare/v2.7.0...v2.7.1) (2026-12-14)
+
+### Features
+
+* **backend:auth:** include refresh expiration in access tokens ([04cdbb1](https://github.com/Sync-in/server/commit/04cdbb1c37b9a8402cd16fcc713110b1d4ea9189))
+* **editors:** add Photopea integration for image editing ([#349](https://github.com/Sync-in/server/issues/349)) ([22ab24d](https://github.com/Sync-in/server/commit/22ab24d4216a8ba27f5c04482a2e95e6249680a2))
+* **files:** refine embedded office editor themes and headers ([b9c46df](https://github.com/Sync-in/server/commit/b9c46df736f350f88134fbd1f6e12f4431bdbe88))
+
+### Bug Fixes
+
+* **backend:files:** bound Collabora tokens to session expiration ([fb8f6b9](https://github.com/Sync-in/server/commit/fb8f6b911211c1358d81e2a24eac34f738e692a4))
+* **backend:files:** prevent collisions with declared space roots ([0d8cba9](https://github.com/Sync-in/server/commit/0d8cba9d1637c603b66f1df8ed304692c5f326c0))
+* **backend:files:** require signed OnlyOffice download requests ([82a73ea](https://github.com/Sync-in/server/commit/82a73eaaa7eec686d00dd4b78856ed63aa973d00))
+* **backend:logger:** omit exception details from HTTP 423 logs ([9a1dc56](https://github.com/Sync-in/server/commit/9a1dc56825b7c587c377d859da636bd77bc966bd))
+* **files:** continue existing numbering on name conflicts ([0563565](https://github.com/Sync-in/server/commit/05635656033043e088861bcb6bfc4291e95b8f7f))
+* **files:** keep an explicit mtime of 0 in touchFile and sync copy ([#357](https://github.com/Sync-in/server/issues/357)) ([5d30a2b](https://github.com/Sync-in/server/commit/5d30a2bb519bbfab3442985910beae1cff9f0bae))
+* **files:** reject a multipart upload that has no file part ([#353](https://github.com/Sync-in/server/issues/353)) ([b7f4a04](https://github.com/Sync-in/server/commit/b7f4a04a662b11168e1e8ea4a39bc2ca08901aeb))
+* **frontend:files:** preserve Collabora editor state when restoring a minimized window ([5d80807](https://github.com/Sync-in/server/commit/5d8080777873571359b7106f01a1fccb5e3460c8))
+* **frontend:files:** prevent the white flash when opening Collabora in dark mode ([456c046](https://github.com/Sync-in/server/commit/456c046b7b5f7ce347f4d187cb84d9858e88c66a))
+* **frontend:files:** prioritize the Sync-in theme when opening Collabora ([92b7b11](https://github.com/Sync-in/server/commit/92b7b11bb9173bd92fd32b3c15d566345eae7d8d))
+* **frontend:files:** replace Photopea with a PDF.js or office editor choice for PDFs ([40d1878](https://github.com/Sync-in/server/commit/40d18784eb96241458222358be35dde3597cec56))
+* **frontend:** improve and localize PDF picker copy, trim redundant English entries ([20ea224](https://github.com/Sync-in/server/commit/20ea224c8d551802cd952350c047c55d3f167c96))
+* **frontend:** move window manager shortcut to the top of the right sidebar ([54ebcd2](https://github.com/Sync-in/server/commit/54ebcd2a687f4e19a2bacc667916dab576f6a9e3))
+* **frontend:** preserve minimized window order across restores ([81f18d1](https://github.com/Sync-in/server/commit/81f18d12ae72898da61517a1eb60c1b46b84ceef))
+* **frontend:** refine right sidebar ordering, panel visibility, and badges ([fb84016](https://github.com/Sync-in/server/commit/fb84016a0ccd6cb4fe91428343570b045bf61508))
+* **frontend:** show blocking lock warnings and sync Office lock state ([f6824b5](https://github.com/Sync-in/server/commit/f6824b5aa9f4f160756f4495799a98b021745693))
+* **frontend:** skip exclusive lock warnings when restoring an open viewer ([24d7776](https://github.com/Sync-in/server/commit/24d77762b69e902bc5cabd217a164b03f1ecc1ab))
+* **sync:** clear the cached path settings when a sync path is removed ([#361](https://github.com/Sync-in/server/issues/361)) ([046b118](https://github.com/Sync-in/server/commit/046b1181458cb6d4fb3871d4ae181d0c54aa53cb))
+* **webdav:** compare a tagged If header ETag with the tagged resource ([#363](https://github.com/Sync-in/server/issues/363)) ([fd2530b](https://github.com/Sync-in/server/commit/fd2530b5c8c47ce540192b4c99d93e6d2c9f7a6d))
+* **webdav:** evaluate DAV:no-lock as a non-matching state token ([#366](https://github.com/Sync-in/server/issues/366)) ([d887543](https://github.com/Sync-in/server/commit/d8875438e155557c3b5d53acfcb5d706bf4bd1da))
+* **webdav:** keep hyphens of the MIME subtype in getcontenttype ([#355](https://github.com/Sync-in/server/issues/355)) ([37b7e7a](https://github.com/Sync-in/server/commit/37b7e7aa54adf67dc66911dd0606833ad863a337))
+* **webdav:** list locks created without options in lockdiscovery ([#359](https://github.com/Sync-in/server/issues/359)) ([0cd1f80](https://github.com/Sync-in/server/commit/0cd1f805bf9cd333f84f8c46513f02c232bf6139))
+
 ## [2.7.0](https://github.com/Sync-in/server/compare/v2.6.4...v2.7.0) (2026-11-30)
 
 ### Features
