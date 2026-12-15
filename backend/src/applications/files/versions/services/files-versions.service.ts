@@ -4,6 +4,7 @@ import mime from 'mime-types'
 import { randomUUID } from 'node:crypto'
 import fs from 'node:fs/promises'
 import path from 'node:path'
+import { ACTION } from '../../../../common/constants.js'
 import { toErrorMessage } from '../../../../common/errors.js'
 import { Cache } from '../../../../infrastructure/cache/cache.service.js'
 import { SPACE_ROLE } from '../../../spaces/constants/spaces.js'
@@ -14,13 +15,16 @@ import { SpacesQueries } from '../../../spaces/services/spaces-queries.service.j
 import { canModifySpaceEnv } from '../../../spaces/utils/permissions.js'
 import type { UserModel } from '../../../users/models/user.model.js'
 import { CACHE_QUOTA_TTL } from '../../core/constants/cache.js'
+import { FileEvent } from '../../core/events/file-events.js'
+import type { FileMoveCopyObserver } from '../../core/interfaces/copy-move-file.interface.js'
 import type { FileEventType } from '../../core/interfaces/file-event.interface.js'
 import { FileError, SourceCleanupError } from '../../core/models/file-error.js'
-import { existingParentPath, fileName, genHash } from '../../core/utils/files.js'
+import { copyFileContent, existingParentPath, fileName, genHash, makeDir } from '../../core/utils/files.js'
 import { SendFile } from '../../core/utils/send-file.js'
 import { FILE_VERSION_CACHE_PREFIX, FILE_VERSION_CACHE_TTL } from '../constants/versions.js'
 import type { FileVersionsPage } from '../interfaces/file-version-access.interface.js'
 import type {
+  FileVersionCreationOptions,
   FileVersionDetachGuard,
   FileVersionDetachTarget,
   FileVersionHistoryIdentity,
@@ -51,8 +55,8 @@ export class FilesVersions {
   }
 
   async listRevisions(user: UserModel, space: SpaceEnv, limit: number, before?: string): Promise<FileVersionsPage> {
-    const versions = await this.store.listRevisions(user, space, limit, before)
-    const [copyParent, canDelete] = await Promise.all([
+    const [versions, copyParent, canDelete] = await Promise.all([
+      this.store.listRevisions(user, space, limit, before),
       resolveRevisionCopyParent(this.spacesManager, user, space),
       this.canDeleteRevision(user, space)
     ])
@@ -125,34 +129,27 @@ export class FilesVersions {
   }
 
   async recordWrite(write: FileVersionWrite | undefined, user: UserModel): Promise<FileVersionLocation | undefined> {
-    // Publish the prepared revision after a successful write.
+    // Record the new live file. A metadata failure still leaves the previous content archived.
     if (!write) return
     try {
-      if (await this.store.recordWrite(write, user)) return write.target.location
+      await this.store.recordWrite(write, user)
     } catch (error) {
       this.logger.warn(toErrorMessage(error))
     }
-    await this.store.discardWrite(write)
+    if (write.publishedRevision) return write.target.location
   }
 
   async recordFailedWrite(write: FileVersionWrite | undefined): Promise<void> {
-    // Preserve the prepared content when a failed write changed the destination.
-    if (!write) return
-    let published = false
+    // Keep an archive unless an unchanged live file allows a safe rollback.
+    if (!write?.publishedRevision) return
     try {
-      published = await this.store.recordWrite(write, null)
-      if (!published) {
-        // An unchanged destination still holds the previous content.
-        await this.store.discardWrite(write)
-        return
-      }
+      if (!(await this.store.recordWrite(write, null))) return
     } catch (error) {
-      // Keep the prepared copy in pending when it cannot be attached to a live file.
       this.logger.warn({ tag: this.recordFailedWrite.name, msg: toErrorMessage(error) })
     }
-    if (published) await this.markHistories([write.target.location])
+    await this.markHistories([write.target.location])
 
-    // Failed writes emit no FileEvent. Published revisions and copies kept in pending count toward quota.
+    // Failed writes emit no FileEvent, so mark any retained archive for quota refresh here.
     if (!write.target.quotaEventKey) return
     try {
       if (!(await this.cache.set(write.target.quotaEventKey, true, CACHE_QUOTA_TTL))) {
@@ -169,7 +166,7 @@ export class FilesVersions {
     write: () => Promise<void>,
     incoming?: FileVersionIncomingFile
   ): Promise<FileVersionLocation | undefined> {
-    // Preserve the previous content if the in-place write succeeds or modifies the file before failing.
+    // Archive before the in-place write can modify the file.
     const versionWrite = await this.prepareWrite(user, space, space.realPath, undefined, incoming)
     try {
       await write()
@@ -180,11 +177,29 @@ export class FilesVersions {
     return this.recordWrite(versionWrite, user)
   }
 
+  async saveEditorFile(user: UserModel, space: SpaceEnv, stagedPath: string, contentLength?: number): Promise<void> {
+    // Keep the live inode so the editor can continue to use its document identity.
+    const versionTarget = await this.writeInPlace(
+      user,
+      space,
+      () => copyFileContent(stagedPath, space.realPath),
+      contentLength ? { size: contentLength } : { path: stagedPath }
+    )
+    FileEvent.emit('event', {
+      user,
+      space,
+      action: ACTION.UPDATE,
+      rPath: space.realPath,
+      source: 'editor',
+      ...(versionTarget && { versionTarget })
+    })
+  }
+
   async moveWithHistory<T>(
     user: UserModel,
     source: FileVersionMutationTarget,
     destination: FileVersionMutationTarget,
-    move: () => Promise<T>
+    move: (observeCopy?: FileMoveCopyObserver) => Promise<T>
   ): Promise<T> {
     // Record the affected history branches before the filesystem move.
     let from: FileVersionTarget | undefined
@@ -199,7 +214,9 @@ export class FilesVersions {
       const sameRepository = from && to && isSameRepository(from, to)
       if (from) await this.store.recoverMovesBeforeMutation(from, sameRepository ? to : undefined)
       if (to && !sameRepository) await this.store.recoverMovesBeforeMutation(to)
-      if (from && sameRepository) snapshot = await this.store.prepareMove(from)
+      if (from && to) {
+        snapshot = sameRepository ? await this.store.prepareMove(from) : await this.store.prepareRepositoryTransfer(from, to)
+      }
       if (!snapshot && from?.historyPath !== to?.historyPath) {
         // A move can replace an old branch, so record what is safe to detach before publication.
         if (from && !sameRepository) fromIdentity = await this.store.historyIdentity(from)
@@ -210,7 +227,7 @@ export class FilesVersions {
       return move()
     }
 
-    if (snapshot && to) {
+    if (snapshot && to && !snapshot.repositoryTransfer) {
       try {
         journal = await this.store.journalMove(snapshot, to)
       } catch (error) {
@@ -222,8 +239,13 @@ export class FilesVersions {
     let result: T
     try {
       // A transfer can return a source cleanup error after publishing the destination.
-      result = await move()
+      result = await move(snapshot?.repositoryTransfer && this.store.observeRepositoryCopy.bind(this.store, snapshot))
     } catch (error) {
+      if (snapshot?.repositoryTransfer) {
+        await this.store.finishRepositoryTransfer(snapshot, true).catch((cleanupError: unknown) => {
+          this.logger.warn({ tag: this.moveWithHistory.name, msg: toErrorMessage(cleanupError) })
+        })
+      }
       if (journal) {
         await this.store.finishMoveJournal(journal, true).catch((journalError: unknown) => {
           this.logger.warn({ tag: this.moveWithHistory.name, msg: toErrorMessage(journalError) })
@@ -242,6 +264,12 @@ export class FilesVersions {
               this.logger.warn({ tag: this.moveWithHistory.name, msg: toErrorMessage(error) })
             })
           })
+        }
+        if (snapshot.repositoryTransfer) {
+          // Both quota usages can change even when a move to trash skips quota invalidation.
+          for (const key of new Set([snapshot.source.quotaEventKey, to.quotaEventKey])) {
+            if (key) await this.cache.set(key, true, CACHE_QUOTA_TTL)
+          }
         }
       } else {
         if (from && fromIdentity) {
@@ -271,17 +299,20 @@ export class FilesVersions {
     )
   }
 
-  async createWithHistory(user: UserModel, space: SpaceEnv, create: () => Promise<void>): Promise<void> {
+  async createWithHistory(user: UserModel, space: SpaceEnv, create: () => Promise<void>, options?: FileVersionCreationOptions): Promise<void> {
+    options?.signal?.throwIfAborted()
     // A successful creation makes any history already at this path obsolete.
-    return this.detachAfterMutation(() => this.store.target(user, space, space.realPath), create)
+    return this.detachAfterMutation(
+      () => this.store.target(user, space, options?.destinationPath ?? space.realPath),
+      () => {
+        // The task can be cancelled while the previous history is resolved or recovered.
+        options?.signal?.throwIfAborted()
+        return create()
+      }
+    )
   }
 
-  async createDirectoryWithHistory(
-    user: UserModel,
-    space: SpaceEnv,
-    create: () => Promise<string | undefined>,
-    directoryPath = space.realPath
-  ): Promise<void> {
+  async createDirectoryWithHistory(user: UserModel, space: SpaceEnv, directoryPath = space.realPath): Promise<void> {
     // Capture the first missing ancestor. Recursive mkdir reports where it actually started creating directories.
     return this.detachAfterMutation(
       async () => {
@@ -289,7 +320,7 @@ export class FilesVersions {
         const [firstMissing] = path.relative(parent, directoryPath).split(path.sep)
         return this.store.target(user, space, path.join(parent, firstMissing))
       },
-      async () => (await create()) ?? false
+      async () => (await makeDir(directoryPath, true)) ?? false
     )
   }
 
@@ -330,7 +361,7 @@ export class FilesVersions {
   }
 
   async markWrites(events: FileEventType[]): Promise<void> {
-    // Collect histories published by successful file events.
+    // Queue retention for archives reported by successful file operations.
     await this.markHistories(events.map(({ versionTarget }) => versionTarget))
   }
 

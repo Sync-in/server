@@ -5,6 +5,7 @@ import { AxiosResponse, isAxiosError } from 'axios'
 import type { FastifyReply } from 'fastify'
 import https from 'https'
 import crypto from 'node:crypto'
+import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { ExtractJwt } from 'passport-jwt'
@@ -29,14 +30,12 @@ import { FileLockProps } from '../../core/interfaces/file-props.interface.js'
 import { LockConflict } from '../../locks/models/file-lock-error.js'
 import { FilesLockManager } from '../../locks/services/files-lock-manager.service.js'
 import {
-  copyFileContent,
   fileSize,
   genEtag,
   genHash,
   genUniqHashFromFileDBProps,
   getExtensionWithoutDot,
   isPathExists,
-  isPathIsDir,
   removeFiles,
   writeUploadFromStream
 } from '../../core/utils/files.js'
@@ -61,8 +60,6 @@ import type {
   OnlyOfficeUser
 } from './only-office.interfaces.js'
 import { API_ONLY_OFFICE_CALLBACK, API_ONLY_OFFICE_DOCUMENT } from './only-office.routes.js'
-import { FileEvent } from '../../core/events/file-events.js'
-import { ACTION } from '../../../../common/constants.js'
 import { createUploadStreamLimiter, parseContentLength } from '../../core/utils/upload-file.js'
 import { FilesMethods } from '../../operations/services/files-methods.service.js'
 import { FilesVersions } from '../../versions/services/files-versions.service.js'
@@ -95,17 +92,13 @@ export class OnlyOfficeManager {
     private readonly versionStore: FilesVersionStore
   ) {}
 
-  async getSettings(
-    user: UserModel,
-    space: SpaceEnv,
-    req: FastifySpaceRequest,
-    revisionId?: string,
-    readOnly = false
-  ): Promise<OnlyOfficeReqDto> {
-    if (!(await isPathExists(space.realPath))) {
-      throw new HttpException('Document not found', HttpStatus.BAD_REQUEST)
-    }
-    if (await isPathIsDir(space.realPath)) {
+  async getSettings(user: UserModel, space: SpaceEnv, req: FastifySpaceRequest, revisionId?: string, readOnly = false): Promise<OnlyOfficeReqDto> {
+    const stats = await fs.stat(space.realPath).catch(async (error: unknown) => {
+      // The access check preserves the editor's missing-document response when stat fails.
+      if (!(await isPathExists(space.realPath))) throw new HttpException('Document not found', HttpStatus.BAD_REQUEST)
+      throw error
+    })
+    if (stats.isDirectory()) {
       throw new HttpException('Document must be a file', HttpStatus.BAD_REQUEST)
     }
     const fileExtension = getExtensionWithoutDot(space.realPath)
@@ -115,7 +108,8 @@ export class OnlyOfficeManager {
     if (revisionId) await this.versionStore.revisionContent(user, space, revisionId)
     // OnlyOffice caches documents by key. A separate key isolates the preview from the editing session.
     // The live ETag invalidates the cached preview after a restore.
-    const previewKey = revisionId ?? (readOnly ? `preview:${genEtag(null, space.realPath, false)}` : undefined)
+    const previewKey =
+      revisionId ?? (readOnly ? `preview:${genEtag({ size: stats.size, mtime: stats.mtime.getTime() }, undefined, false)}` : undefined)
     let hasLock: false | FileLockProps = false
     let mode: FILE_MODE = !previewKey && canModifySpaceEnv(space) ? FILE_MODE.EDIT : FILE_MODE.VIEW
     if (mode === FILE_MODE.EDIT) {
@@ -471,23 +465,8 @@ export class OnlyOfficeManager {
       } else if (contentLength === 0) {
         this.logger.warn({ tag: this.saveDocument.name, msg: `content length is 0 : ${space.url}` })
       }
-      // copy contents to avoid inode changes (`file.id` in some cases)
       try {
-        const versionTarget = await this.filesVersions.writeInPlace(
-          user,
-          space,
-          () => copyFileContent(tmpFilePath, space.realPath),
-          contentLength ? { size: contentLength } : { path: tmpFilePath }
-        )
-        // emit file event
-        FileEvent.emit('event', {
-          user,
-          space,
-          action: ACTION.UPDATE,
-          rPath: space.realPath,
-          source: 'editor',
-          ...(versionTarget && { versionTarget })
-        })
+        await this.filesVersions.saveEditorFile(user, space, tmpFilePath, contentLength)
       } catch (e) {
         throw new Error(`unable to save document : ${toErrorMessage(e)}`, { cause: e })
       }

@@ -304,11 +304,16 @@ describe(moveFiles.name, () => {
     const statParent = vi.spyOn(fs, 'stat').mockResolvedValueOnce(parentStats)
     const cause = new Error('Unable to remove the source')
     const remove = vi.spyOn(fs, 'rm').mockRejectedValueOnce(cause)
+    const observeCopy = vi.fn(async (copiedPath: string) => {
+      expect(remove).not.toHaveBeenCalled()
+      await expect(readFile(copiedPath, 'utf8')).resolves.toBe('complete')
+    })
     try {
-      const result = await moveFilesWithCleanup(source, destination)
+      const result = await moveFilesWithCleanup(source, destination, false, observeCopy)
 
       expect(result).toBeInstanceOf(SourceCleanupError)
       expect(result).toMatchObject({ srcPath: source, dstPath: destination, cause })
+      expect(observeCopy).toHaveBeenCalledExactlyOnceWith(destination)
       await expect(readFile(destination, 'utf8')).resolves.toBe('complete')
       await expect(readFile(source, 'utf8')).resolves.toBe('complete')
     } finally {

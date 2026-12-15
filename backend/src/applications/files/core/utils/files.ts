@@ -21,6 +21,7 @@ import {
 import { FILES_VERSIONS_DIRECTORY } from '../../versions/constants/versions.js'
 import { REFLINK_UNAVAILABLE_ERROR_CODES } from '../constants/errors.js'
 import { DEFAULT_CHECKSUM_ALGORITHM, DEFAULT_HIGH_WATER_MARK, EXTRA_MIMES_TYPE, TEMPORARY_FILE_PREFIX, TEMPORARY_PATH } from '../constants/files.js'
+import type { FileMoveCopyObserver } from '../interfaces/copy-move-file.interface.js'
 import type { FileDBProps } from '../interfaces/file-db-props.interface.js'
 import type { FileProps } from '../interfaces/file-props.interface.js'
 import type { WriteFromStreamOptions, WriteUploadStreamOptions } from '../interfaces/write-stream.interface.js'
@@ -325,7 +326,9 @@ export async function getProps(rPath: string, fPath?: string, isDir?: boolean): 
 export function touchFile(rPath: string, mtime?: number): Promise<void> {
   // 0 is a valid timestamp (the Unix epoch): default only when none is given
   if (mtime === undefined || mtime === null) mtime = currentTimeStamp()
-  return fs.utimes(rPath, mtime, mtime)
+  // Node treats negative numbers as "now" but accepts signed seconds as a numeric string.
+  const timestamp = mtime < 0 ? String(mtime) : mtime
+  return fs.utimes(rPath, timestamp, timestamp)
 }
 
 export async function tryReflink(srcPath: string, dstPath: string): Promise<boolean> {
@@ -419,13 +422,20 @@ export async function publishStagedUpload(stagedPath: string, destination: strin
   }
 }
 
-export async function moveFilesWithCleanup(srcPath: string, dstPath: string, overwrite = false): Promise<SourceCleanupError | undefined> {
+export async function moveFilesWithCleanup(
+  srcPath: string,
+  dstPath: string,
+  overwrite = false,
+  observeCopy?: FileMoveCopyObserver
+): Promise<SourceCleanupError | undefined> {
   // Keep the normal rename and collision handling. Split the fallback when the caller has cleared a cross-volume destination.
   if (!(await isCrossDevice(srcPath, dstPath)) || (await isPathExists(dstPath))) {
     await moveFiles(srcPath, dstPath, overwrite)
     return undefined
   }
   await fse.copy(srcPath, dstPath, { overwrite, errorOnExist: true, preserveTimestamps: true })
+  // A direct copy can only report the identity observed immediately after copying.
+  if (observeCopy) await observeCopy(dstPath)
   try {
     await removeFiles(srcPath)
   } catch (cause) {

@@ -12,10 +12,8 @@ import { ContextManager } from '../../../../infrastructure/context/services/cont
 import { SPACE_OPERATION } from '../../../spaces/constants/spaces.js'
 import type { SpaceEnv } from '../../../spaces/models/space-env.model.js'
 import type { UserModel } from '../../../users/models/user.model.js'
-import { ACTION } from '../../../../common/constants.js'
 import { DEPTH, LOCK_SCOPE } from '../../../webdav/constants/webdav.js'
 import { FILE_MODE } from '../../core/constants/operations.js'
-import { FileEvent } from '../../core/events/file-events.js'
 import type { FileLock } from '../../locks/interfaces/file-lock.interface.js'
 import { FileLockProps } from '../../core/interfaces/file-props.interface.js'
 import { FileError } from '../../core/models/file-error.js'
@@ -37,6 +35,7 @@ describe(CollaboraOnlineManager.name, () => {
   let filesLockManager: FilesLockManager
   let jwtService: JwtService
   const revisionContent = vi.fn<FilesVersionStore['revisionContent']>()
+  const saveEditorFile = vi.fn<FilesVersions['saveEditorFile']>().mockResolvedValue(undefined)
 
   const mockUser: UserModel = {
     id: 1,
@@ -48,7 +47,6 @@ describe(CollaboraOnlineManager.name, () => {
     applications: [],
     exp: currentTimeStamp() + 3600
   } as unknown as UserModel
-  const versionTarget = { type: 'user' as const, id: mockUser.id, login: mockUser.login, relativePath: 'document.docx' }
 
   const mockSpace = {
     realPath: '/path/to/document.docx',
@@ -89,15 +87,7 @@ describe(CollaboraOnlineManager.name, () => {
             refreshLockByToken: vi.fn()
           }
         },
-        {
-          provide: FilesVersions,
-          useValue: {
-            writeInPlace: vi.fn<FilesVersions['writeInPlace']>(async (_user, _space, write) => {
-              await write()
-              return versionTarget
-            })
-          }
-        },
+        { provide: FilesVersions, useValue: { saveEditorFile } },
         { provide: FilesVersionStore, useValue: { revisionContent } }
       ]
     }).compile()
@@ -118,13 +108,14 @@ describe(CollaboraOnlineManager.name, () => {
 
   describe('getSettings', () => {
     const configuredLifetime = convertHumanTimeToSeconds(configuration.auth.token.refresh.expiration)
+    const mtime = new Date('2025-01-01T12:00:00.000Z')
 
     beforeEach(async () => {
       const { getExtensionWithoutDot } = await vi.importActual<typeof filesUtils>('../../core/utils/files.js')
       vi.mocked(filesUtils.getExtensionWithoutDot).mockImplementation(getExtensionWithoutDot)
       vi.useFakeTimers()
       vi.spyOn(filesUtils, 'isPathExists').mockResolvedValue(true)
-      vi.spyOn(filesUtils, 'isPathIsDir').mockResolvedValue(false)
+      vi.mocked(fs.stat).mockResolvedValue({ isDirectory: () => false, size: 42, mtime } as Awaited<ReturnType<typeof fs.stat>>)
       vi.spyOn(filesUtils, 'genUniqHashFromFileDBProps').mockReturnValue('file-hash-123')
     })
 
@@ -230,13 +221,14 @@ describe(CollaboraOnlineManager.name, () => {
 
     it('serves the current file in a read-only preview session without checking editor locks', async () => {
       const space = { ...mockSpace, envPermissions: SPACE_OPERATION.MODIFY } as SpaceEnv
-      const mtime = new Date('2025-01-01T12:00:00.000Z')
-      vi.mocked(fs.stat).mockResolvedValueOnce({ size: 42, mtime } as Awaited<ReturnType<typeof fs.stat>>)
       vi.mocked(filesUtils.genEtag).mockReturnValue('current-etag')
       vi.mocked(filesUtils.genHash).mockReturnValueOnce('live-preview-id')
 
       const settings = await service.getSettings(mockUser, space, undefined, true)
       expect(settings).toMatchObject({ documentServerUrl: expect.stringContaining('live-preview-id'), mode: FILE_MODE.VIEW, hasLock: false })
+      expect(fs.stat).toHaveBeenCalledExactlyOnceWith(space.realPath)
+      expect(filesUtils.isPathExists).not.toHaveBeenCalled()
+      expect(filesUtils.genEtag).toHaveBeenCalledWith({ size: 42, mtime: mtime.getTime() }, undefined, false)
       expect(filesUtils.genHash).toHaveBeenCalledWith('file-hash-123:preview:current-etag', 'sha256')
       expect(filesLockManager.checkConflicts).not.toHaveBeenCalled()
       expect(jwtService.signAsync).toHaveBeenCalledWith(
@@ -318,23 +310,20 @@ describe(CollaboraOnlineManager.name, () => {
         realPath: '/path/to/document.xyz'
       } as unknown as SpaceEnv
 
-      vi.spyOn(filesUtils, 'isPathExists').mockResolvedValue(true)
-      vi.spyOn(filesUtils, 'isPathIsDir').mockResolvedValue(false)
-
       await expect(service.getSettings(mockUser, spaceWithUnsupportedFile)).rejects.toThrow(
         new HttpException('Document not supported', HttpStatus.BAD_REQUEST)
       )
     })
 
     it('should throw error when document does not exist', async () => {
-      vi.spyOn(filesUtils, 'isPathExists').mockResolvedValue(false)
+      vi.mocked(fs.stat).mockRejectedValueOnce(Object.assign(new Error('File not found'), { code: 'ENOENT' }))
+      vi.mocked(filesUtils.isPathExists).mockResolvedValueOnce(false)
 
       await expect(service.getSettings(mockUser, mockSpace)).rejects.toThrow(new HttpException('Document not found', HttpStatus.NOT_FOUND))
     })
 
     it('should throw error when path is a directory', async () => {
-      vi.spyOn(filesUtils, 'isPathExists').mockResolvedValue(true)
-      vi.spyOn(filesUtils, 'isPathIsDir').mockResolvedValue(true)
+      vi.mocked(fs.stat).mockResolvedValueOnce({ isDirectory: () => true } as Awaited<ReturnType<typeof fs.stat>>)
 
       await expect(service.getSettings(mockUser, mockSpace)).rejects.toThrow(new HttpException('Document must be a file', HttpStatus.BAD_REQUEST))
     })
@@ -442,16 +431,16 @@ describe(CollaboraOnlineManager.name, () => {
   describe('saveDocument', () => {
     beforeEach(() => {
       vi.spyOn(filesUtils, 'isPathExists').mockResolvedValue(true)
-      vi.spyOn(filesUtils, 'isPathIsDir').mockResolvedValue(false)
+      vi.mocked(fs.stat).mockResolvedValue({ isDirectory: () => false } as Awaited<ReturnType<typeof fs.stat>>)
       vi.spyOn(filesUtils, 'fileName').mockReturnValue('document.docx')
       vi.spyOn(filesUtils, 'uniqueFilePathFromDir').mockResolvedValue('/tmp/document-unique.docx')
       vi.spyOn(filesUtils, 'writeUploadFromStream').mockResolvedValue(undefined)
-      vi.spyOn(filesUtils, 'copyFileContent').mockResolvedValue(undefined)
       vi.spyOn(filesUtils, 'removeFiles').mockResolvedValue(undefined)
     })
 
     it('should save document successfully', async () => {
       const mockStats = {
+        isDirectory: () => false,
         mtime: new Date('2024-01-01T11:00:00Z')
       }
 
@@ -466,7 +455,6 @@ describe(CollaboraOnlineManager.name, () => {
 
       vi.spyOn(fs, 'stat').mockResolvedValue(mockStats as any)
       vi.spyOn(filesUtils, 'fileSize').mockResolvedValue(1024)
-      const emitSpy = vi.spyOn(FileEvent, 'emit')
 
       const result = await service.saveDocument(mockRequest)
 
@@ -478,16 +466,9 @@ describe(CollaboraOnlineManager.name, () => {
         mockRequest.raw,
         expect.objectContaining({ limiter: expect.objectContaining({ consume: expect.any(Function) }) })
       )
-      expect(filesUtils.copyFileContent).toHaveBeenCalledWith('/tmp/document-unique.docx', mockSpace.realPath)
+      expect(saveEditorFile).toHaveBeenCalledExactlyOnceWith(mockUser, mockSpace, '/tmp/document-unique.docx', 1024)
+      expect(vi.mocked(filesUtils.fileSize).mock.invocationCallOrder[0]).toBeLessThan(saveEditorFile.mock.invocationCallOrder[0])
       expect(filesUtils.removeFiles).toHaveBeenCalledWith('/tmp/document-unique.docx')
-      expect(emitSpy).toHaveBeenCalledWith('event', {
-        user: mockUser,
-        space: mockSpace,
-        action: ACTION.UPDATE,
-        rPath: mockSpace.realPath,
-        source: 'editor',
-        versionTarget
-      })
     })
 
     it('should throw error when document size mismatch', async () => {
@@ -502,9 +483,10 @@ describe(CollaboraOnlineManager.name, () => {
       } as unknown as FastifyCollaboraOnlineSpaceRequest
 
       vi.spyOn(filesUtils, 'fileSize').mockResolvedValue(512)
-      vi.spyOn(fs, 'stat').mockResolvedValue({ mtime: new Date('2024-01-01T10:00:00.000Z') } as any)
+      vi.spyOn(fs, 'stat').mockResolvedValue({ isDirectory: () => false, mtime: new Date('2024-01-01T10:00:00.000Z') } as any)
 
       await expect(service.saveDocument(mockRequest)).rejects.toThrow(new HttpException('Size Mismatch', HttpStatus.BAD_REQUEST))
+      expect(saveEditorFile).not.toHaveBeenCalled()
       expect(filesUtils.removeFiles).toHaveBeenCalledWith('/tmp/document-unique.docx')
     })
 
@@ -534,7 +516,7 @@ describe(CollaboraOnlineManager.name, () => {
 
       await expect(service.saveDocument(mockRequest)).rejects.toThrow(new HttpException('File size limit exceeded', HttpStatus.PAYLOAD_TOO_LARGE))
       expect(filesUtils.removeFiles).toHaveBeenCalledWith('/tmp/document-unique.docx')
-      expect(filesUtils.copyFileContent).not.toHaveBeenCalled()
+      expect(saveEditorFile).not.toHaveBeenCalled()
     })
 
     it('should throw error when timestamp mismatch', async () => {
@@ -548,7 +530,7 @@ describe(CollaboraOnlineManager.name, () => {
         raw: new Readable()
       } as unknown as FastifyCollaboraOnlineSpaceRequest
 
-      vi.spyOn(fs, 'stat').mockResolvedValue({ mtime: new Date('2024-01-01T11:00:00.000Z') } as any)
+      vi.spyOn(fs, 'stat').mockResolvedValue({ isDirectory: () => false, mtime: new Date('2024-01-01T11:00:00.000Z') } as any)
 
       await expect(service.saveDocument(mockRequest)).rejects.toThrow(new HttpException({ LOOLStatusCode: 1010 }, HttpStatus.CONFLICT))
     })
@@ -563,7 +545,8 @@ describe(CollaboraOnlineManager.name, () => {
         raw: new Readable()
       } as unknown as FastifyCollaboraOnlineSpaceRequest
 
-      vi.spyOn(filesUtils, 'isPathExists').mockResolvedValue(false)
+      vi.mocked(fs.stat).mockRejectedValueOnce(Object.assign(new Error('File not found'), { code: 'ENOENT' }))
+      vi.mocked(filesUtils.isPathExists).mockResolvedValueOnce(false)
 
       await expect(service.saveDocument(mockRequest)).rejects.toThrow(new HttpException('Document not found', HttpStatus.NOT_FOUND))
     })

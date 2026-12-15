@@ -4,6 +4,7 @@ import { JwtService } from '@nestjs/jwt'
 import { Test, TestingModule } from '@nestjs/testing'
 import { AxiosResponse } from 'axios'
 import type { FastifyReply } from 'fastify'
+import fs from 'node:fs/promises'
 import { Readable } from 'stream'
 import { Mocked } from 'vitest'
 import { TOKEN_TYPE } from '../../../../authentication/interfaces/token.interface.js'
@@ -11,13 +12,10 @@ import { currentTimeStamp, SERVER_NAME } from '../../../../common/shared.js'
 import { configuration } from '../../../../configuration/config.environment.js'
 import { Cache } from '../../../../infrastructure/cache/cache.service.js'
 import { ContextManager } from '../../../../infrastructure/context/services/context-manager.service.js'
-import type { FastifySpaceRequest } from '../../../spaces/interfaces/space-request.interface.js'
 import type { SpaceEnv } from '../../../spaces/models/space-env.model.js'
 import type { UserModel } from '../../../users/models/user.model.js'
-import { ACTION } from '../../../../common/constants.js'
 import { DEPTH, LOCK_SCOPE } from '../../../webdav/constants/webdav.js'
 import { FILE_MODE } from '../../core/constants/operations.js'
-import { FileEvent } from '../../core/events/file-events.js'
 import type { FileLock } from '../../locks/interfaces/file-lock.interface.js'
 import { LockConflict } from '../../locks/models/file-lock-error.js'
 import { FilesLockManager } from '../../locks/services/files-lock-manager.service.js'
@@ -47,6 +45,7 @@ describe(OnlyOfficeManager.name, () => {
   let versionStore: FilesVersionStore
   const revisionContent = vi.fn<FilesVersionStore['revisionContent']>()
   const downloadRevision = vi.fn<FilesVersions['download']>()
+  const saveEditorFile = vi.fn<FilesVersions['saveEditorFile']>().mockResolvedValue(undefined)
   let onlyOfficeEnabled: boolean
   let onlyOfficeExternalServer: string | null
 
@@ -59,7 +58,6 @@ describe(OnlyOfficeManager.name, () => {
     role: 'user',
     applications: []
   } as unknown as UserModel
-  const versionTarget = { type: 'user' as const, id: mockUser.id, login: mockUser.login, relativePath: 'document.docx' }
 
   const mockSpaceEnv = {
     realPath: '/real/path/document.docx',
@@ -131,16 +129,7 @@ describe(OnlyOfficeManager.name, () => {
           }
         },
         { provide: FilesMethods, useValue: { headOrGet: vi.fn() } },
-        {
-          provide: FilesVersions,
-          useValue: {
-            download: downloadRevision,
-            writeInPlace: vi.fn<FilesVersions['writeInPlace']>(async (_user, _space, write) => {
-              await write()
-              return versionTarget
-            })
-          }
-        },
+        { provide: FilesVersions, useValue: { download: downloadRevision, saveEditorFile } },
         { provide: FilesVersionStore, useValue: { revisionContent } }
       ]
     }).compile()
@@ -233,9 +222,9 @@ describe(OnlyOfficeManager.name, () => {
       downloadRevision.mockResolvedValueOnce(stream)
 
       await expect(service.getDocument(request, res)).resolves.toBe(stream)
-      await expect(
-        service.getDocument({ ...request, space: { url: 'space/other.docx' } as SpaceEnv }, res)
-      ).rejects.toThrow('Document does not match the revision session')
+      await expect(service.getDocument({ ...request, space: { url: 'space/other.docx' } as SpaceEnv }, res)).rejects.toThrow(
+        'Document does not match the revision session'
+      )
       expect(downloadRevision).toHaveBeenCalledExactlyOnceWith(request, res, 'revision-id')
       expect(filesMethods.headOrGet).not.toHaveBeenCalled()
     })
@@ -247,9 +236,9 @@ describe(OnlyOfficeManager.name, () => {
       filesMethods.headOrGet.mockResolvedValueOnce(stream)
 
       await expect(service.getDocument(request, res)).resolves.toBe(stream)
-      await expect(
-        service.getDocument({ ...request, space: { url: 'space/other.docx' } as SpaceEnv }, res)
-      ).rejects.toThrow('Document does not match the preview session')
+      await expect(service.getDocument({ ...request, space: { url: 'space/other.docx' } as SpaceEnv }, res)).rejects.toThrow(
+        'Document does not match the preview session'
+      )
       expect(filesMethods.headOrGet).toHaveBeenCalledExactlyOnceWith(request, res)
       expect(downloadRevision).not.toHaveBeenCalled()
     })
@@ -284,14 +273,20 @@ describe(OnlyOfficeManager.name, () => {
   })
 
   describe('getSettings', () => {
+    const mtime = new Date('2025-01-01T12:00:00.000Z')
+
     beforeEach(() => {
       vi.mocked(filesUtils.isPathExists).mockResolvedValue(true)
-      vi.mocked(filesUtils.isPathIsDir).mockResolvedValue(false)
+      vi.spyOn(fs, 'stat').mockResolvedValue({ isDirectory: () => false, size: 42, mtime } as Awaited<ReturnType<typeof fs.stat>>)
       filesLockManager.checkConflicts.mockResolvedValue(undefined)
       jwtService.signAsync.mockResolvedValue('mock-token')
       cache.get.mockResolvedValue(null)
       cache.set.mockResolvedValue(undefined as never)
       vi.mocked(filesUtils.genEtag).mockReturnValue('mock-etag')
+    })
+
+    afterEach(() => {
+      vi.mocked(fs.stat).mockRestore()
     })
 
     it('uses a scoped token and a separate read-only document key for an archived revision', async () => {
@@ -326,6 +321,9 @@ describe(OnlyOfficeManager.name, () => {
       expect(settings.config.editorConfig).toMatchObject({ mode: FILE_MODE.VIEW, customization: { forcesave: false } })
       expect(settings.config.editorConfig?.callbackUrl).toBeUndefined()
       expect(settings.hasLock).toBe(false)
+      expect(fs.stat).toHaveBeenCalledExactlyOnceWith(mockSpaceEnv.realPath)
+      expect(filesUtils.isPathExists).not.toHaveBeenCalled()
+      expect(filesUtils.genEtag).toHaveBeenCalledWith({ size: 42, mtime: mtime.getTime() }, undefined, false)
       expect(filesUtils.genHash).toHaveBeenCalledWith('current-file-id:preview:mock-etag', 'sha256')
       expect(filesLockManager.checkConflicts).not.toHaveBeenCalled()
       expect(revisionContent).not.toHaveBeenCalled()
@@ -358,7 +356,8 @@ describe(OnlyOfficeManager.name, () => {
     })
 
     it('should throw error if document does not exist', async () => {
-      vi.mocked(filesUtils.isPathExists).mockResolvedValue(false)
+      vi.mocked(fs.stat).mockRejectedValueOnce(Object.assign(new Error('File not found'), { code: 'ENOENT' }))
+      vi.mocked(filesUtils.isPathExists).mockResolvedValueOnce(false)
 
       await expect(service.getSettings(mockUser, mockSpaceEnv, mockRequest)).rejects.toThrow(
         new HttpException('Document not found', HttpStatus.BAD_REQUEST)
@@ -366,7 +365,7 @@ describe(OnlyOfficeManager.name, () => {
     })
 
     it('should throw error if path is a directory', async () => {
-      vi.mocked(filesUtils.isPathIsDir).mockResolvedValue(true)
+      vi.mocked(fs.stat).mockResolvedValueOnce({ isDirectory: () => true } as Awaited<ReturnType<typeof fs.stat>>)
 
       await expect(service.getSettings(mockUser, mockSpaceEnv, mockRequest)).rejects.toThrow(
         new HttpException('Document must be a file', HttpStatus.BAD_REQUEST)
@@ -469,10 +468,8 @@ describe(OnlyOfficeManager.name, () => {
       filesLockManager.getLocksByPath.mockResolvedValue([])
       filesLockManager.isPathLocked.mockResolvedValue(false)
       cache.del.mockResolvedValue(true)
-      vi.mocked(filesUtils.uniqueFilePathFromDir).mockResolvedValue('/tmp/temp-file.docx')
       vi.mocked(filesUtils.writeUploadFromStream).mockResolvedValue(undefined)
       vi.mocked(filesUtils.fileSize).mockResolvedValue(12)
-      vi.mocked(filesUtils.copyFileContent).mockResolvedValue(undefined)
       vi.mocked(filesUtils.removeFiles).mockResolvedValue(undefined)
     })
 
@@ -493,7 +490,6 @@ describe(OnlyOfficeManager.name, () => {
     }
 
     const expectSuccessfulSaveCallback = async (url: string, callbackData: Record<string, any> = {}) => {
-      const emitSpy = vi.spyOn(FileEvent, 'emit')
       jwtService.verifyAsync.mockResolvedValue({
         status: 2,
         actions: [],
@@ -507,21 +503,14 @@ describe(OnlyOfficeManager.name, () => {
       const result = await service.callBack(mockUser, mockSpaceEnv, mockToken)
 
       expect(result).toEqual({ error: 0 })
-      expect(emitSpy).toHaveBeenCalledWith('event', {
-        user: mockUser,
-        space: mockSpaceEnv,
-        action: ACTION.UPDATE,
-        rPath: mockSpaceEnv.realPath,
-        source: 'editor',
-        versionTarget
-      })
       expect(httpService.axiosRef).toHaveBeenCalledWith(expect.objectContaining({ url, maxRedirects: 0 }))
       expect(filesUtils.writeUploadFromStream).toHaveBeenCalledWith(
         expect.stringContaining('sync-in-onlyoffice-'),
         expect.anything(),
         expect.objectContaining({ limiter: expect.objectContaining({ consume: expect.any(Function) }) })
       )
-      expect(filesUtils.copyFileContent).toHaveBeenCalledWith(expect.stringContaining('sync-in-onlyoffice-'), mockSpaceEnv.realPath)
+      expect(saveEditorFile).toHaveBeenCalledExactlyOnceWith(mockUser, mockSpaceEnv, expect.stringContaining('sync-in-onlyoffice-'), 12)
+      expect(vi.mocked(filesUtils.fileSize).mock.invocationCallOrder[0]).toBeLessThan(saveEditorFile.mock.invocationCallOrder[0])
     }
 
     it('should allow internal container document downloads when external server is not configured', async () => {
@@ -665,7 +654,7 @@ describe(OnlyOfficeManager.name, () => {
 
       expect(result).toEqual({ error: 'unable to download document : File size limit exceeded' })
       expect(filesUtils.removeFiles).toHaveBeenCalledWith(expect.stringContaining('sync-in-onlyoffice-'))
-      expect(filesUtils.copyFileContent).not.toHaveBeenCalled()
+      expect(saveEditorFile).not.toHaveBeenCalled()
     })
 
     it('should reject an editor document above the remaining quota before writing', async () => {
@@ -683,7 +672,7 @@ describe(OnlyOfficeManager.name, () => {
       expect(result).toEqual({ error: 'unable to download document : Storage quota exceeded' })
       expect(filesUtils.writeUploadFromStream).not.toHaveBeenCalled()
       expect(filesUtils.removeFiles).toHaveBeenCalledWith(expect.stringContaining('sync-in-onlyoffice-'))
-      expect(filesUtils.copyFileContent).not.toHaveBeenCalled()
+      expect(saveEditorFile).not.toHaveBeenCalled()
     })
 
     it('should reject document downloads from unexpected hosts when external server is configured', async () => {

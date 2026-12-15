@@ -9,7 +9,7 @@ import { ensureTemporaryRootFromSpace } from '../../../spaces/utils/paths.js'
 import { DEFAULT_HIGH_WATER_MARK } from '../../core/constants/files.js'
 import { FILE_OPERATION } from '../../core/constants/operations.js'
 import { FileTaskEvent } from '../../core/events/file-events.js'
-import type { CopyMoveDestinationMode } from '../../core/interfaces/copy-move-file.interface.js'
+import type { CopyMoveDestinationMode, FileMoveCopyObserver } from '../../core/interfaces/copy-move-file.interface.js'
 import type {
   FileTaskCopyTaskOptions,
   FileTaskCopyTransferOptions,
@@ -57,13 +57,15 @@ export class FilesTasksTransfer {
     overwrite: boolean,
     isDir: boolean,
     signal: AbortSignal,
-    deleteDestination: () => Promise<void>
+    deleteDestination: () => Promise<void>,
+    observeCopy?: FileMoveCopyObserver
   ): Promise<SourceCleanupError | undefined> {
     const beforeCommit = this.prepareTaskDestination(srcSpace, dstSpace, overwrite ? 'replace' : 'add', deleteDestination)
     return this.moveAbortable(srcSpace.realPath, dstSpace.realPath, {
       beforeCommit,
       beforeTransfer: () => this.initializeTaskProps(srcSpace, isDir),
       executionId: srcSpace.task!.id,
+      observeCopy,
       onProgress: this.createByteProgressHandler(srcSpace),
       onTransferStart: () => this.startTransferTaskWatch(srcSpace, dstSpace.realPath),
       operation: FILE_OPERATION.MOVE,
@@ -81,12 +83,14 @@ export class FilesTasksTransfer {
     stagingDir: string,
     isDir: boolean,
     signal: AbortSignal | undefined,
-    prepareDestination: () => Promise<void>
+    prepareDestination: () => Promise<void>,
+    observeCopy?: FileMoveCopyObserver
   ): Promise<SourceCleanupError | undefined> {
     return this.moveAbortable(space.realPath, trashFile, {
       beforeCommit: prepareDestination,
       beforeTransfer: () => this.initializeTaskProps(space, isDir),
       executionId: space.task!.id,
+      observeCopy,
       onProgress: this.createByteProgressHandler(space),
       onTransferStart: () => this.startTransferTaskWatch(space, trashFile),
       operation: FILE_OPERATION.DELETE,
@@ -162,6 +166,7 @@ export class FilesTasksTransfer {
     const {
       beforeCommit,
       executionId,
+      observeCopy,
       onProgress,
       onTransferStart,
       operation,
@@ -188,6 +193,7 @@ export class FilesTasksTransfer {
         onTransferStart?.()
         transferStarted = true
         await this.copyEntry(srcPath, dstPath, recursive, preserveTimestamps, signal, onProgress)
+        if (observeCopy) await observeCopy(dstPath)
       } catch (e) {
         if (transferStarted) {
           await this.removeBestEffort(dstPath)
@@ -204,7 +210,7 @@ export class FilesTasksTransfer {
       await beforeCommit?.()
       await this.prepareDestination(dstPath, overwrite, destinationMode)
       // Capture the existing file only when the staged copy is ready to overwrite it.
-      const publish = () => this.publishTemporaryEntry(temporaryPath, dstPath, recursive, preserveTimestamps, destinationMode, signal)
+      const publish = () => this.publishTemporaryEntry(temporaryPath, dstPath, recursive, preserveTimestamps, destinationMode, signal, observeCopy)
       if (destinationMode === 'update' && overwriteFile) {
         await overwriteFile(publish, temporaryPath)
       } else {
@@ -221,6 +227,7 @@ export class FilesTasksTransfer {
       beforeCommit,
       beforeTransfer,
       executionId,
+      observeCopy,
       onProgress,
       onTransferStart,
       operation,
@@ -246,6 +253,7 @@ export class FilesTasksTransfer {
     await this.copyAbortable(srcPath, dstPath, {
       beforeCommit: streamedBeforeCommit,
       executionId,
+      observeCopy,
       onProgress,
       onTransferStart,
       operation,
@@ -267,17 +275,21 @@ export class FilesTasksTransfer {
     recursive: boolean,
     preserveTimestamps: boolean,
     destinationMode: CopyMoveDestinationMode,
-    signal: AbortSignal
+    signal: AbortSignal,
+    observeCopy?: FileMoveCopyObserver
   ): Promise<void> {
     if (destinationMode === 'update') {
       await copyFileContentToExisting(temporaryPath, dstPath, preserveTimestamps, signal)
       await this.removeBestEffort(temporaryPath)
       return
     }
+    // The staged entry keeps its identity when it is published by rename.
+    if (observeCopy) await observeCopy(temporaryPath)
     if (await this.tryRename(temporaryPath, dstPath)) return
     try {
       // Bytes were already accounted for while filling the staging entry.
       await this.copyEntry(temporaryPath, dstPath, recursive, preserveTimestamps, signal)
+      if (observeCopy) await observeCopy(dstPath)
     } catch (error) {
       await this.removeBestEffort(dstPath)
       throw error

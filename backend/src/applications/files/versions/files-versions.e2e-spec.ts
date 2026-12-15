@@ -40,13 +40,13 @@ import {
   FILE_VERSION_COPY_DESTINATION_EXISTS,
   FILE_VERSION_HISTORY_CHANGED,
   FILE_VERSION_MOVE_DIRECTORY,
-  FILES_EXTERNAL_VERSIONS_HISTORY_DIRECTORY,
   FILES_VERSIONS_DIRECTORY,
   FILES_VERSIONS_NATIVE_DIRECTORY
 } from './constants/versions.js'
 import { FilesVersionsController } from './files-versions.controller.js'
 import type { FileVersionsPage } from './interfaces/file-version-access.interface.js'
 import type { FileVersionMarker, FileVersionNode } from './interfaces/file-version.interface.js'
+import { FilesVersionMaintenance } from './services/files-version-maintenance.service.js'
 import { FilesVersionRestore } from './services/files-version-restore.service.js'
 import { FilesVersionStore } from './services/files-version-store.service.js'
 import { FilesVersions } from './services/files-versions.service.js'
@@ -201,7 +201,6 @@ describe('File versioning (e2e)', () => {
     destinations.set(childShare.url, childShare)
 
     const versionsPath = path.join(externalPath, FILES_VERSIONS_DIRECTORY)
-    const shareStore = path.join(versionsPath, FILES_EXTERNAL_VERSIONS_HISTORY_DIRECTORY)
     await fs.mkdir(path.dirname(filePath), { recursive: true })
     await fs.writeFile(filePath, 'before overwrite')
 
@@ -219,8 +218,8 @@ describe('File versioning (e2e)', () => {
       configuration.applications.files.versions.minFreeSpace = previousMinFreeSpace
     }
 
-    expect(await fs.readdir(versionsPath)).toEqual([FILES_EXTERNAL_VERSIONS_HISTORY_DIRECTORY])
-    const historyPath = path.join(shareStore, 'active', relativePath)
+    expect((await fs.readdir(versionsPath)).sort()).toEqual(['active', 'pending'])
+    const historyPath = path.join(versionsPath, 'active', relativePath)
     const { lineageId } = JSON.parse(await fs.readFile(path.join(historyPath, 'node.json'), 'utf8'))
     const revisionsPath = path.join(historyPath, 'revisions')
     const revisions = await fs.readdir(revisionsPath)
@@ -340,11 +339,11 @@ describe('File versioning (e2e)', () => {
       return space
     }
 
-    async function move(source: SpaceEnv, destination: SpaceEnv) {
+    async function move(source: SpaceEnv, destination: SpaceEnv, overwrite = false) {
       const response = await app.inject({
         method: 'MOVE',
         url: `${API_FILES_OPERATION}/${source.url}`,
-        payload: { dstDirectory: path.posix.dirname(destination.url), dstName: path.basename(destination.realPath) }
+        payload: { dstDirectory: path.posix.dirname(destination.url), dstName: path.basename(destination.realPath), overwrite }
       })
       expect(response.statusCode, response.body).toBe(HttpStatus.OK)
     }
@@ -366,6 +365,36 @@ describe('File versioning (e2e)', () => {
       expect(download.statusCode, download.body).toBe(HttpStatus.OK)
       expect(download.body).toBe(content)
     }
+
+    it('replaces a file with the incoming history and preserves the overwritten history in trash', async () => {
+      const externalPath = await fs.mkdtemp(path.join(storageRoot, 'move-source-'))
+      const source = new SpaceEnv({
+        id: 24,
+        alias: 'move-source',
+        permissions: 'a:d:m',
+        root: { id: 24, alias: 'move-source', name: 'Move source', permissions: 'a:d:m', externalPath }
+      })
+      source.setup(user, SPACE_REPOSITORY.SHARES, 'incoming.txt', [], ['shares', source.alias, 'incoming.txt'])
+      destinations.set(source.url, source)
+
+      const name = `${crypto.randomUUID()}.txt`
+      const destination = personalFile(name)
+      await fs.mkdir(path.dirname(destination.realPath), { recursive: true })
+      await upload(source, 'POST', 'incoming archived')
+      await upload(source, 'PUT', 'incoming current')
+      await upload(destination, 'POST', 'overwritten archived')
+      await upload(destination, 'PUT', 'overwritten current')
+
+      await move(source, destination, true)
+      await expect(fs.stat(source.realPath)).rejects.toMatchObject({ code: 'ENOENT' })
+      await expect(fs.readFile(destination.realPath, 'utf8')).resolves.toBe('incoming current')
+      await expectRevision(destination, 'incoming archived')
+
+      const restored = personalFile(`restored-${name}`)
+      await move(personalFile(name, SPACE_REPOSITORY.TRASH), restored)
+      await expect(fs.readFile(restored.realPath, 'utf8')).resolves.toBe('overwritten current')
+      await expectRevision(restored, 'overwritten archived')
+    })
 
     it.each(['recreate', 'move again'])('recovers published history before a user can %s', async (action) => {
       const id = crypto.randomUUID()
@@ -488,7 +517,7 @@ describe('File versioning (e2e)', () => {
     beforeEach(async () => {
       const externalPath = await fs.mkdtemp(path.join(storageRoot, 'share-'))
       filePath = path.join(externalPath, FILE_NAME)
-      const storeRoot = path.join(externalPath, FILES_VERSIONS_DIRECTORY, FILES_EXTERNAL_VERSIONS_HISTORY_DIRECTORY)
+      const storeRoot = path.join(externalPath, FILES_VERSIONS_DIRECTORY)
       historyPath = path.join(storeRoot, 'active', FILE_NAME)
       await fs.mkdir(historyPath, { recursive: true })
       await fs.writeFile(filePath, CURRENT_CONTENT)
@@ -839,8 +868,7 @@ describe('File versioning (e2e)', () => {
           spacesQueries,
           sharesQueries,
           createMock(),
-          app.get(FilesVersionStore),
-          createMock()
+          new FilesVersionMaintenance(app.get(Cache), app.get(FilesVersionStore), createMock(), spacesQueries, sharesQueries)
         )
         await scheduler.pruneMarkedHistories()
         expect(cache.compareAndSwap).toHaveBeenCalledWith({ key, expectedVersion: marker.version })
@@ -918,7 +946,11 @@ describe('File versioning (e2e)', () => {
       await expect(fs.readFile(filePath, 'utf8')).resolves.toBe(concurrentContent)
       const history = await app.inject({ method: 'GET', url: `${API_FILES_VERSIONS}/${readOnly}` })
       expect(history.statusCode, history.body).toBe(HttpStatus.OK)
-      expect(history.json<FileVersionsPage>().versions.map(({ revisionId }) => revisionId)).toEqual([LATEST.revisionId, OLDEST.revisionId])
+      const { versions } = history.json<FileVersionsPage>()
+      expect(versions.slice(1).map(({ revisionId }) => revisionId)).toEqual([LATEST.revisionId, OLDEST.revisionId])
+      const captured = await app.inject({ method: 'GET', url: `${API_FILES_VERSIONS_DOWNLOAD}/${versions[0].revisionId}/${readOnly}` })
+      expect(captured.statusCode, captured.body).toBe(HttpStatus.OK)
+      expect(captured.body).toBe(CURRENT_CONTENT)
     })
 
     it('can restore an existing revision while local capture is disabled', async () => {

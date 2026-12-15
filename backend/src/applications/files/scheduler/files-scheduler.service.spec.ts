@@ -36,7 +36,6 @@ describe(FilesScheduler.name, () => {
       {} as any,
       {} as any,
       new FilesUploadSessionManager({} as any, {} as any, {} as any),
-      {} as any,
       {} as any
     )
     temporaryPath = await fs.mkdtemp(path.join(os.tmpdir(), 'files-scheduler-'))

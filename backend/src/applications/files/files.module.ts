@@ -27,6 +27,7 @@ import { FilesFavoritesManager } from './favorites/services/files-favorites-mana
 import { FilesFavoritesQueries } from './favorites/services/files-favorites-queries.service.js'
 import { FilesUploadSessionManager } from './operations/services/files-upload-session-manager.service.js'
 import { FilesVersionsController } from './versions/files-versions.controller.js'
+import { FilesVersionMaintenance } from './versions/services/files-version-maintenance.service.js'
 import { FilesVersionRestore } from './versions/services/files-version-restore.service.js'
 import { FilesVersionStore } from './versions/services/files-version-store.service.js'
 import { FilesVersions } from './versions/services/files-versions.service.js'
@@ -64,6 +65,7 @@ import { FilesVersions } from './versions/services/files-versions.service.js'
     FilesFavoritesManager,
     FilesVersions,
     FilesVersionStore,
+    FilesVersionMaintenance,
     FilesVersionRestore
   ],
   exports: [

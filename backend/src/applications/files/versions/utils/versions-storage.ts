@@ -6,6 +6,7 @@ import type {
   FileVersionHistoryIdentity,
   FileVersionLocation,
   FileVersionMove,
+  FileVersionMoveEndpoint,
   FileVersionMoveIntent,
   FileVersionTarget
 } from '../interfaces/file-version.interface.js'
@@ -18,17 +19,17 @@ export function isSameRepository(source: FileVersionTarget, destination: FileVer
 }
 
 export async function createMoveIntent(move: FileVersionMove, destination: FileVersionTarget): Promise<FileVersionMoveIntent | undefined> {
-  // Replay relies on inode preservation, so journal only moves within the same volume.
+  // Replay relies on inode preservation and repository-relative paths.
   const { source, historyIdentity } = move
-  if (source.sourcePath === destination.sourcePath) return
+  if (!isSameRepository(source, destination) || source.sourcePath === destination.sourcePath) return
   const sourceFile = await fileStats(source.sourcePath)
   if ((!sourceFile?.isFile() && !sourceFile?.isDirectory()) || sourceFile.ino === 0n) return
   const destinationParent = await fs.stat(await existingParentPath(destination.sourcePath), { bigint: true })
   if (sourceFile.dev !== destinationParent.dev) return
   const destinationHistory = await reconcileFileStats(destination.historyPath)
   return {
-    source: source.location,
-    destination: destination.location,
+    source: { relativePath: source.location.relativePath, inTrash: source.location.inTrash },
+    destination: { relativePath: destination.location.relativePath, inTrash: destination.location.inTrash },
     fileIdentity: { dev: sourceFile.dev.toString(), ino: sourceFile.ino.toString() },
     historyIdentity: { dev: historyIdentity.dev.toString(), ino: historyIdentity.ino.toString() },
     ...(destinationHistory?.isDirectory() &&
@@ -52,22 +53,31 @@ export function pathsOverlap(first: string, second: string): boolean {
   return isPathInside(firstIdentity, secondIdentity, true) || isPathInside(secondIdentity, firstIdentity, true)
 }
 
-function resolveJournalTarget(
-  repository: FileVersionTarget,
-  location: FileVersionLocation,
-  resolveTarget: (location: FileVersionLocation) => FileVersionTarget | undefined
-): FileVersionTarget | undefined {
-  // A native repository and its journals move together when its alias or login changes.
-  if (location && location.type !== 'external' && location.type === repository.location.type && location.id === repository.location.id) {
-    return resolveTarget({ ...repository.location, relativePath: location.relativePath, inTrash: location.inTrash })
-  }
-  return resolveTarget(location)
+function isMoveEndpoint(endpoint: FileVersionMoveEndpoint): boolean {
+  return (
+    !!endpoint &&
+    typeof endpoint.relativePath === 'string' &&
+    !endpoint.relativePath.includes('\0') &&
+    (endpoint.inTrash === undefined || endpoint.inTrash === true) &&
+    Object.keys(endpoint).every((key) => key === 'relativePath' || key === 'inTrash')
+  )
+}
+
+function isMoveIdentity(identity: FileVersionMoveIntent['fileIdentity']): boolean {
+  // Node's bigint stats can represent filesystem identities as signed 64-bit values.
+  return (
+    !!identity &&
+    typeof identity.dev === 'string' &&
+    /^(0|-?[1-9]\d*)$/.test(identity.dev) &&
+    typeof identity.ino === 'string' &&
+    /^-?[1-9]\d*$/.test(identity.ino)
+  )
 }
 
 export async function* readMoveJournal(
   repository: FileVersionTarget,
   resolveTarget: (location: FileVersionLocation) => FileVersionTarget | undefined,
-  onInvalid: (error: unknown, journal: string) => void
+  onInvalid: (error: unknown, journal: string, malformed: boolean) => Promise<void>
 ) {
   // Read published intents only and resolve both endpoints within the repository being scanned.
   const directory = path.join(repository.storeRoot, FILE_VERSION_MOVE_DIRECTORY)
@@ -80,28 +90,34 @@ export async function* readMoveJournal(
   for await (const entry of entries) {
     if (!entry.isFile() || !FILE_VERSION_MOVE_NAME.test(entry.name)) continue
     const journal = path.join(directory, entry.name)
+    let intent: FileVersionMoveIntent | undefined
     try {
-      const intent = await readJson<FileVersionMoveIntent>(journal)
-      if (intent === undefined) continue
-      const source = intent && resolveJournalTarget(repository, intent.source, resolveTarget)
-      const destination = intent && resolveJournalTarget(repository, intent.destination, resolveTarget)
-      if (
-        !source ||
-        !destination ||
-        source.storeRoot !== repository.storeRoot ||
-        !isSameRepository(source, destination) ||
-        typeof intent.fileIdentity?.dev !== 'string' ||
-        typeof intent.fileIdentity?.ino !== 'string' ||
-        typeof intent.historyIdentity?.dev !== 'string' ||
-        typeof intent.historyIdentity?.ino !== 'string'
-      ) {
-        throw new Error(`Invalid version move journal: ${journal}`)
-      }
-      yield { journal, intent, source, destination }
+      intent = await readJson<FileVersionMoveIntent>(journal)
     } catch (error) {
-      // An unreadable intent cannot identify its branch. Keep orphans, but continue other maintenance.
-      onInvalid(error, journal)
+      // I/O failures protect orphaned histories until their journal can be read again.
+      await onInvalid(error, journal, error instanceof SyntaxError)
+      continue
     }
+    if (intent === undefined) continue
+    if (
+      !intent ||
+      !isMoveEndpoint(intent.source) ||
+      !isMoveEndpoint(intent.destination) ||
+      !isMoveIdentity(intent.fileIdentity) ||
+      !isMoveIdentity(intent.historyIdentity) ||
+      (intent.destinationHistoryIdentity !== undefined && !isMoveIdentity(intent.destinationHistoryIdentity))
+    ) {
+      await onInvalid(new Error('Invalid version move journal'), journal, true)
+      continue
+    }
+    // Resolve endpoints in the current repository after relocation. Either tree may trigger recovery, so use each endpoint's trash flag.
+    const source = resolveTarget({ ...repository.location, relativePath: intent.source.relativePath, inTrash: intent.source.inTrash })
+    const destination = resolveTarget({ ...repository.location, relativePath: intent.destination.relativePath, inTrash: intent.destination.inTrash })
+    if (!source || !destination || source.sourcePath === destination.sourcePath) {
+      await onInvalid(new Error('Invalid version move endpoint'), journal, true)
+      continue
+    }
+    yield { journal, intent, source, destination }
   }
 }
 

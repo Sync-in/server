@@ -1,7 +1,7 @@
 # File versioning
 
-The filesystem holds the complete history, including revision contents and metadata. Existing application services resolve
-spaces, storage bindings and current permissions. The scheduler uses those services to find storage for retention.
+The filesystem holds the complete history, including revision contents and metadata. Access follows the permissions of the
+file's current space or share.
 
 Capture covers personal and collaborative spaces, their external roots and root external shares. The API lists, downloads, restores,
 names and deletes revisions of active regular files. Ordinary and child shares use the history of the backing file under their current
@@ -37,14 +37,9 @@ the caller can [delete revisions](#deleting-revisions).
 | `limit` | Page size from 1 to 100. The default is 25. |
 | `before` | Exclusive cursor. For the next page, pass the last returned `revisionId`. |
 
-The server resolves the active file and source repository through the space guard and context, then checks current permissions.
-It locates the history by repository and relative path and validates `node.json`. It reads only the file's `revisions` directory,
-applies the cursor and sorts the remaining candidate names by descending capture time and ID. The page reads the author and
-`fingerprint.size` from candidate manifests and checks the archived content type and size without opening it. It skips pending
-captures and invalid revisions. The [daily pass](#daily-cleanup-and-recovery) handles invalid revisions.
-
-`GET` and `HEAD` downloads use `SendFile` with the current name of the file. The server resolves requested revisions within the
-validated history and checks the manifest and regular content before serving a download or restoration.
+Sync-in uses the repository and relative path to find the file's history. Listing returns valid published revisions in descending
+capture time and ID order. The listing skips individual revisions when access is denied. The [daily pass](#daily-cleanup-and-recovery) handles
+invalid revisions and leaves entries affected by access or I/O errors in place. `GET` and `HEAD` downloads use the current name of the file.
 
 ### Previewing revisions
 
@@ -55,9 +50,12 @@ revisions. The menu on each revision offers download, naming, restoration and de
 Deleting the displayed revision returns the viewer to the current file. To restore a revision as a copy, use the Versions sidebar
 in the file browser.
 
-Office previews require a compatible configured editor. OnlyOffice, EuroOffice and Collabora use read-only sessions for revisions and
-for the current file reopened from the history panel. The text and Markdown editors show the Versions button in edit mode. Opening a
-revision releases the editing lock and switches to read-only mode. Pending changes must be saved before switching versions.
+Office previews require a compatible configured editor. OnlyOffice, EuroOffice and Collabora open revisions in read-only sessions.
+An existing editing session stays open with its unsaved changes while the revision is displayed. Selecting **Current version**
+returns to that session or opens the current file in edit mode when permissions and locks allow it.
+
+The text and Markdown editors show the Versions button in edit mode. Pending changes must be saved before switching versions.
+Opening a revision releases the editing lock and switches to read-only mode.
 
 ### Naming revisions
 
@@ -84,12 +82,10 @@ history.
 Manual deletion can remove any listed revision, including a named revision or the last revision in the history. The current file
 remains available. A local opt-out leaves deletion available to callers with the required permissions.
 
-The server validates the revision and atomically moves its directory to `detached/purge-<uuid>` under the history lock shared with
-naming and pruning. The API returns `204 No Content` on success. If the revision is missing, it returns `404 Not Found` and the
-interface refreshes the list. If the history lock is busy, it returns `409 Conflict`. The interface reports the temporary lock and
-leaves the confirmation open so the user can retry.
-Once the archive is removed from disk, the server queues a quota refresh when the quota context is available. If disk cleanup fails,
-the daily pass retries it.
+The server removes the revision from the visible history before deleting it from disk. The API returns `204 No Content` on success,
+`404 Not Found` if the revision is missing, or `409 Conflict` if the history lock is busy. The interface refreshes the list when the
+revision is missing and leaves the confirmation open when the lock is busy. Once disk cleanup succeeds, Sync-in queues a quota
+refresh when the quota context is available. The daily pass retries failed cleanup.
 
 Deleting the last revision leaves `node.json` in place. Until [daily cleanup](#daily-cleanup-and-recovery) detaches the history,
 a later overwrite can use the tracked author and write time if the archived content's fingerprint still matches.
@@ -166,8 +162,8 @@ An explicit global `false` takes precedence.
 
 A local opt-out stops new captures and leaves existing history accessible. Tracked files keep updating their metadata and continue to follow
 lifecycle changes and retention. Global deactivation suspends capture, retention and the version APIs. The operations that
-[track history](#moves-and-trash) continue to move or detach existing branches. Re-enabling versioning resumes capture on subsequent
-writes. Histories orphaned while versioning is disabled are eligible for the daily reconciliation when retention resumes.
+[track history](#moves-and-trash) continue to move or detach existing branches. The daily cleanup still removes abandoned staging
+and orphaned branches. Re-enabling versioning resumes capture on subsequent writes.
 
 ### Quota and free space
 
@@ -176,6 +172,7 @@ the quota of the authorized write context and the version store volume's free sp
 accounting. The external version repository is identified by its canonical path. Publication or deletion can request a quota refresh
 when the quota context is available. External cleanup without that context relies on hourly quota reconciliation.
 `minFreeSpace: 0` disables the additional free-space reserve.
+The MOVE quota check covers the live file or directory. A transfer of history between stores requests a refresh of the affected quotas when known.
 
 ### Retention policy
 
@@ -197,63 +194,40 @@ toward the storage quota.
 
 ### Retention runs
 
-After a successful write, `FilesEventManager` uses `FileEvent` to mark a published revision for retention through `FilesVersions`.
-After a failed write, `FilesVersions` marks retention directly if it publishes a revision and schedules a quota refresh if it publishes
-or keeps a copy in `pending`.
-The retention marker queues work and contains the repository identity, a relative file path and a concurrency token. The history
-lock is acquired separately when pruning runs. The scheduler resolves native paths from the login or alias. On external storage,
-the canonical root path and the relative file path identify the marker across bindings. The scheduler checks the current external
-bindings before applying retention to their markers. It runs on one worker and handles markers every five minutes.
-It keeps a marker for retry if an error interrupts validation or moving a selected revision to `detached/purge-<uuid>`. After the move,
-it can acknowledge the marker if it still matches the one it read. The daily pass resumes deletion and also processes histories whose
-markers were lost.
+Sync-in queues affected histories for retention when an overwrite leaves a revision, including after a failed write that retains
+the archive. The scheduled job processes these histories every five minutes. The daily pass also covers histories whose markers
+were lost and finishes interrupted deletions.
 
-`FilesVersionStore` checks `node.json` before pruning a history. It moves each selected revision atomically to
-`detached/purge-<uuid>` before deletion. The daily pass can finish these deletions after an interruption, including when the
-manifest has already been removed.
-
-Naming, manual deletion and pruning share a five-minute cache lock per history. Pruning releases it after moving the selected revisions to
-`detached`, before deleting them. If the lock expires before a selected revision is moved, a concurrent request can name that
-revision successfully and the ongoing purge can still remove it based on its earlier selection. This race is an accepted
-limitation. The lock expires automatically so an interrupted worker cannot leave the history locked indefinitely.
+Naming, manual deletion and retention share a lock per history. Retention moves selected revisions to `detached/` before
+releasing the lock and deleting them. If the lock expires during selection or detachment, a revision named in the meantime
+can still be removed by that run.
 
 ### Daily cleanup and recovery
 
-The scheduler discovers repositories and scans the active and trash trees in each real version root once per day. It removes abandoned
-captures in `pending` and detached obsolete histories after a 24-hour grace period. Obsolete branches move to `detached/<timestamp>-<uuid>`.
-The timestamp records detachment time in epoch milliseconds. The daily scan removes empty mirror folders from the bottom up
-when the corresponding source folders still exist.
+The daily pass runs at 03:00 for each accessible version store. It replays move journals first, then cleans up the store.
 
-The daily pass can detach a metadata-only branch when `node.json` was last modified at least 90 days ago and its `revisions`
-directory is absent or empty. It checks the branch identity before moving it to `detached/purge-<uuid>` and attempts cleanup immediately.
-This leaves the current file in place. The next tracked write starts a new branch. If it captures a revision, the
-[first-revision attribution rule](#metadata) applies.
+- Abandoned staging, temporary manifests and empty file histories left by interrupted writes are eligible for cleanup after 24 hours.
+  The scan also removes empty mirror folders.
+- Obsolete histories move to `detached/` and are eligible for deletion 24 hours after detachment. The daily pass also resumes deletions
+  already marked for immediate purge.
+- When versioning is enabled, the pass applies retention and removes invalid revisions after 24 hours. It removes revisions with
+  missing or invalid manifests, missing archive content, or archive content of the wrong type or size. Access and I/O errors leave
+  the revision in place for a retry.
+- With versioning enabled, a branch containing only metadata can be removed after 90 days without a `node.json` update. The current
+  file remains available and the next tracked write starts a new branch.
 
-Both empty-folder cleanup and metadata-only branch cleanup use filesystem checks and can overlap with publication. In a rare overlap,
-cleanup can remove the publication path before a revision is published. The [usual publication failure rules](#staging-and-publication)
-apply.
+An unresolved move journal can expire after 24 hours, once the paths can be checked on the original filesystem and replay is no
+longer possible or needed. The grace period uses the newer timestamp when the journal has a held branch. Only the obsolete branch,
+if present, moves to `detached/`. A journal with invalid contents is eligible for removal after 24 hours. Once its journal is gone,
+a held branch is cleaned up after its own grace period. Access and I/O errors keep the journal in place. If `moves/` is inaccessible,
+the pass leaves orphan histories attached and continues cleaning `pending/` and `detached/`. Maintenance works on the version store.
 
-If the `moves` directory is inaccessible, the daily pass skips orphan detachment in that repository and continues retention for existing
-files and cleanup of `pending` and `detached`. For histories with a valid `node.json`, the daily pass checks revision directories
-whose names match the revision ID format. After a 24-hour grace period, it purges a candidate if its manifest is missing or invalid,
-or if its content is missing, has the wrong type or has a different size from the manifest. Published revision content is immutable in
-Sync-in. The daily pass validates each candidate's content at most once before selecting revisions for removal. Access and I/O errors
-leave the revision in place for a retry.
+### Maintenance on external repositories
 
-The daily pass removes temporary manifests left for at least 24 hours in histories, revisions and `moves`. It attempts to replay move
-journals first. A branch held by an unresolved journal for at least 24 hours can move to `detached` once both endpoints can be checked
-on the original filesystem and neither contains the original object. The detached branch then follows the usual purge grace period.
-
-### Retention on external repositories
-
-External retention runs only for accessible paths attached through an external share or a space root. Removing the last binding leaves
-the version store on the volume and stops retention for that path. A new binding to the same canonical path reuses its existing history.
+External maintenance runs on accessible paths attached through an external share or a space root. Removing the last binding leaves
+the version store on the volume and stops maintenance for that path. A new binding to the same canonical path reuses its existing history.
 Permanently deleting a folder through a parent root also deletes any version store inside that folder, even if the folder is attached
 separately as an external root.
-
-### Performance checks
-
-Measure scan cost on large stores, history-listing latency on network volumes, and overwrite latency for large files.
 
 ## Storage
 
@@ -261,7 +235,7 @@ Measure scan cost on large stores, history-listing latency on network volumes, a
 |---|---|
 | Personal | `<dataPath>/users/<login>/versions` |
 | Native collaborative | `<dataPath>/spaces/<alias>/versions` |
-| External | `<canonicalExternalPath>/.sync-in-versions/history` |
+| External | `<canonicalExternalPath>/.sync-in-versions` |
 
 The table shows the default native paths. The `versions` directory always uses the configured home and moves with it when it is renamed.
 An external repository is identified by its physical path resolved through `realpath`. Space roots and external shares resolving to
@@ -289,9 +263,16 @@ All roots use the same sparse layout, based on the file path relative to the res
 └── detached/
 ```
 
-`active` and `trash` mirror their respective file repositories. `pending` holds staged captures. `moves` holds move journals and any
-history branches set aside for recovery. `detached` holds detached histories and revisions awaiting deletion. A regular `node.json`
-identifies a file history. A tracked file can have metadata before it has any revisions.
+| Directory | Purpose |
+|---|---|
+| `active/` | Mirrors the live repository. Each tracked file has a history directory at the same relative path. |
+| `revisions/` | Holds the published revisions of one file. Each revision has its content and metadata. |
+| `trash/` | Mirrors the native trash so histories follow their files into and out of the trash. |
+| `pending/` | Holds captures and history branches while they are being prepared for publication or transfer. |
+| `moves/` | Holds journals for moves within a repository and branches set aside to finish those moves during recovery. |
+| `detached/` | Holds revisions or branches removed from the visible history and awaiting deletion. |
+
+The `node.json` file identifies a tracked file history. It can exist before the first revision is captured.
 
 ### Relocating the version store
 
@@ -307,39 +288,40 @@ On external volumes, Sync-in reserves `.sync-in-versions` at every depth, includ
 
 ### Covered writes
 
-Capture covers multipart uploads, web and Sync upload sessions, complete WebDAV PUT requests and legacy Sync uploads without
+Capture covers multipart uploads, web and Sync upload sessions, complete WebDAV PUT requests and direct Sync PUT requests without
 `Content-Range`, OnlyOffice, EuroOffice and Collabora saves, copies that overwrite an existing file, and forced file creation over an
 existing file through Sync. PUT requests with `Content-Range` and timestamp-only changes are outside capture.
 
 ### Staging and publication
 
-A revision is a complete, immutable copy of the replaced content. At each eligible overwrite, Sync-in checks capacity, then stages
-`content` and `revision.json` in `pending` before changing the destination. Capture streams the file contents into a new archive. Capture and restoration use the filesystem’s normal permissions for newly created files. Once the write succeeds, Sync-in publishes the revision with a same-filesystem rename. If the write fails, Sync-in discards
-the prepared capture when the destination's fingerprint is unchanged. Otherwise, it attempts to publish the revision when the file
-identity permits it. The current content then has an unknown author and write time. If the destination is missing or the revision
-cannot be published, the prepared copy stays in `pending`. The server returns the write error. Capture failures are logged and the upload proceeds.
+A revision is a complete, immutable copy of the replaced content. For an eligible overwrite, Sync-in checks capacity, then stages
+`content` and `revision.json` in `pending` and publishes them with a same-filesystem rename before changing the destination.
+When the file has no history yet, Sync-in publishes its initial `node.json` and the revision together. Staging streams the file
+contents into a new archive. Capture and restoration use the filesystem's normal permissions for newly created files. After confirming
+the replacement, Sync-in records the new file's metadata in `node.json`.
 
-Replacing the live file and publishing its revision are separate steps. If the server stops between them, the replacement can remain
-in place while the prepared revision stays in `pending`. The daily cleanup can delete that capture after the grace period. If revision
-publication fails after a successful write, Sync-in logs the failure and attempts to discard the prepared capture. The replaced
-content can then remain unavailable in the history after a successful overwrite or restore.
+If the server stops after publishing the revision, the previous content is already in the history. An interruption before the
+replacement can leave a revision identical to the current file. If Sync-in catches a write error and confirms that the destination
+is unchanged, it attempts to remove the unnamed revision created by that attempt. Otherwise it keeps the revision, and any tracked
+partial write has an unknown author and write time. Sync-in logs capture failures and allows the file write to proceed.
 
 A tracked upload to a new file path starts a new branch and initializes `node.json` when capture is enabled. A Sync `make` or `COPY`
 to a free path only detaches a stale branch, if one exists. Those creations leave the initial author's metadata unrecorded.
-If **A** becomes **B** and then **C**, the two overwrites can archive **A** and **B**. Each eligible overwrite waits for its revision
-to be staged. The cost depends on file size.
+If **A** becomes **B** and then **C**, the two overwrites can archive **A** and **B**. The cost of staging a revision before an
+eligible overwrite depends on the file size.
 
 For editor saves and in-place copies of known size, Sync-in checks free space on the version store volume again after staging
 the revision. If the available space there is smaller than the incoming content, it discards the staged revision and proceeds with
 the write. A relocated store can put this check on a different volume from the live file.
 
 Staged upload overwrites publish the new file with an atomic rename. If the staging file and destination are on different
-filesystems, publication returns `409 Conflict` and preserves the existing file. [Upload staging and publication](../operations/files-uploads.md#staging-coverage)
+filesystems, publication returns `409 Conflict` and preserves the existing file. A Sync `PUT` session applies the requested `mtime`
+to the staged file before renaming it. [Upload staging and publication](../operations/files-uploads.md#staging-coverage)
 
 ### Concurrent writes
 
-Revision capture is best effort when authorized overwrites of the same file proceed concurrently. More than one write may capture
-the same previous content, so an intermediate state can be missing from the history regardless of the retention mode.
+If two authorized overwrites of the same file run concurrently, both can archive the same previous content. An intermediate state
+can then be missing from the history, regardless of the retention policy.
 
 Each complete WebDAV PUT that overwrites an eligible file can capture a revision. WebDAV clients that need to protect an editing session
 acquire an exclusive lock and serialize their writes to the destination. Sync-in checks existing locks on PUT.
@@ -349,33 +331,33 @@ acquire an exclusive lock and serialize their writes to the destination. Sync-in
 - `node.json` holds the format version, the branch's `lineageId`, and the author, write time, size and `mtime` of the last tracked
   content write. The stored fingerprint uses the best available `mtime` precision.
   For a Sync `COPY` or `make` that overwrites a file, the server applies the requested `mtime` before recording its final fingerprint.
-  If the timestamp update fails after the content write, the server keeps the observed fingerprint, proceeds with publication of the
-  prepared revision and emits the file event before returning the error. A standalone `PROPPATCH` updates the timestamp on disk without
-  writing to `node.json` or creating a revision.
+  If the timestamp update fails after the content write, the server records the observed fingerprint and emits the file event before
+  returning the error. A standalone `PROPPATCH` updates the timestamp on disk without writing to `node.json` or creating a revision.
 - `revision.json` holds `formatVersion`, `lineageId`, `fingerprint`, `revisionId`, `capturedAt`, `writtenAt`, `author` and
   optional `name`.
   The archived size is stored in `fingerprint.size`.
   The ID is the full directory name, formed from a `YYYYMMDDTHHmmssSSSZ` UTC timestamp, a hyphen and a UUID. `writtenAt` and `author` refer
   to the archived bytes and are nullable. The author snapshot keeps `fullName`, `email` and `login` as they were at the time of writing,
   including after account renaming or deletion.
-  If the content author is unknown and the branch has no existing revision directory with a valid ID, Sync-in attempts to attribute
-  the revision to the user whose successful write triggered the capture. In this case, `writtenAt` remains null.
+  If the content author is unknown and the branch has no existing revision directory with a valid ID,
+  Sync-in attempts to attribute the revision to the user whose successful write triggered the capture. In this case, `writtenAt`
+  remains null.
 - If Alice writes **B** and Bob replaces it with **C**, the revision of **B** records Alice if its size and `mtime` still match.
 
 ### External changes
 
 The repository and relative path select the history branch. Copying the files and their histories together with the same layout
-preserves the association across filesystems. During capture, the store compares `dev`, `ino`, size and `mtime` before and after the
-copy and discards the capture if they change. These checks use `stat` metadata without computing a checksum. The store uses the saved
-size and `mtime` for attribution. If either differs, the revision still belongs to the branch and its write time is unknown. Its author is
-unknown unless the first-revision exception applies.
+preserves the association across filesystems. The store compares the observed `dev`, `ino`, size and `mtime` with the open file
+before copying, then checks the source path again after the copy. A mismatch discards the capture. These checks use `stat` metadata
+without computing a checksum. The store uses the saved size and `mtime` for attribution. If either differs, the revision still belongs
+to the branch and its write time is unknown. Its author is unknown unless the first-revision exception applies.
 
-If an external tool replaces **A** with **B**, no revision is created at that point. If Sync-in then replaces **B** with **C**, it can
-archive **B** in the history already present at that path. This also applies when an external tool puts an unrelated regular file at the same path.
+An overwrite outside Sync-in creates no revision. If an external tool replaces **A** with **B**, an eligible Sync-in overwrite of
+**B** with **C** can archive **B** in the history branch at the same path.
 During the daily scan of accessible repositories, Sync-in detaches a file history if the corresponding path has disappeared or no longer
-holds a regular file. Reconciliation checks only the path and file type.
+holds a regular file. This also applies to files renamed or deleted outside Sync-in.
 
-Earlier states overwritten outside Sync-in can be lost. Before serving or restoring a revision, Sync-in checks that the archive is
+Before serving or restoring a revision, Sync-in checks that the archive is
 a regular file of the expected size. Changes to the archived bytes that preserve its size can go undetected.
 
 ## Moves and trash
@@ -384,40 +366,28 @@ a regular file of the expected size. Changes to the archived bytes that preserve
 |---|---|
 | Rename or move within the same repository | Transfer the corresponding history branch. |
 | Native trash move or restoration | Transfer the branch between `active` and `trash`. An existing trash entry that receives a dated name takes its own history with it. |
-| Move between repositories, including from an external root into native trash | Detach the source history. |
+| Move between repositories | Stage the history branch and check the destination before attaching it. Reading the moved versions uses the destination's permissions. |
+| Move that replaces an existing destination | The incoming file takes its history with it. The replaced file's history follows its file into the trash or is detached on permanent deletion. |
 | Permanent deletion or manual or automatic trash purge | Detach the branch for cleanup if the file is still absent and the branch matches its identity before deletion. |
-| Successful `make`, `MKDIR` or `COPY` at a destination confirmed absent | Detach the stale branch identified before creation if it is still the same branch. Subsequent tracked writes start a separate history. |
-| Recursive `MKDIR` or creation of missing parents by Sync `COPY` or `MOVE` | Record the first missing ancestor. Detach its stale branch if that ancestor is the first directory actually created. |
+| Successful `make`, `MKDIR`, `COPY`, URL import, archive creation in a space or extraction at a new destination | Detach the stale branch identified before creation if it is still the same branch. Subsequent tracked writes start a separate history. |
+| Recursive `MKDIR` or creation of missing parents by an upload, Sync `COPY` or `MOVE` | Record the first missing ancestor. Detach its stale branch if that ancestor is the first directory actually created. |
 | Copy that overwrites a file | Preserve the replaced content in the destination history. |
-
-URL imports, archive creation in a space and archive extraction leave existing history branches at their destination paths in place.
-If a result recreates a regular file at a path with a stale history, that history can become visible again.
 
 ### Move journal and recovery
 
-When a file or folder with a history branch moves within the same repository and volume, Sync-in attempts to write a journal first.
-Journal replay finishes moving the branch if the destination identity confirms the rename. Recovery runs on scheduler startup,
-before daily retention and before history-tracked mutations on affected paths. If path reuse requires detaching a branch needed for recovery, Sync-in
-keeps it next to the journal in the private store. If journaling fails, the file move proceeds. An unreadable version manifest does
-not prevent other histories from moving.
+For moves within the same repository and volume, Sync-in attempts to create a journal before moving the file. The journal stores
+paths relative to that repository and the filesystem identities needed to verify the transfer. When a journal exists, both the move
+and recovery check that the destination still contains the original file or folder before attaching its history. Recovery runs at
+startup, during the daily pass and before changes to affected paths. If journaling fails, the file move can still proceed.
+If a journaled move falls back to copying, the new inode can prevent the history transfer. The journal follows the usual cleanup rules.
 
-The journal identifies the object by its device and inode, which an atomic rename preserves. Replay uses that identity to distinguish
-the original object from a replacement at the expected path. It verifies the history branch identity before moving or detaching it.
-When replay moves the branch successfully, the rename is enough to close the journal.
+### Transferring history branches
 
-### History tracking after publication
+When a move succeeds, Sync-in attempts to attach the history at the new path. When versioning is enabled, transferred histories
+with a `revisions/` directory are queued for retention. Between repositories, Sync-in stages the branch and checks the destination
+before attaching it.
+It renames the branch when possible and prepares a complete copy when the stores are on different filesystems.
 
-A successful rename or move inside the same repository triggers an immediate attempt to transfer the corresponding history branch.
-The transfer checks the identity of the source branch and, when there is a journal, of any conflicting branch already at the
-destination. The live destination identity check applies during journal replay. A concurrent write can replace the live file between
-the filesystem move and the immediate history transfer.
-
-The store keeps the recorded size and `mtime`, so the next capture can compare them with the current file before carrying over the
-author and write time. When versioning is globally enabled, the immediate transfer queues the moved histories in the background,
-including those inside a moved folder. Histories transferred by journal replay are eligible for the daily pass.
-
-A move between repositories detaches the source history, including moving a file from an external root into native trash. Before detaching
-an obsolete branch at either end of the move, the server checks the branch identity recorded before the move. The server updates the
-history after publishing the destination and logs any errors from that update. Task moves and
-direct moves to a free destination across a detected volume boundary distinguish publication from source cleanup, so history tracking
-can proceed if the cleanup fails. Direct same-volume moves use the existing rename path.
+If the file move fails, Sync-in attempts to restore the branch when the original file and history slot are unchanged. An interruption
+can leave the branch in `pending/` for the daily pass to clean up. A task move or a direct cross-volume move to a free path can
+still transfer its history if source cleanup fails after publication.

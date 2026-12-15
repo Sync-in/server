@@ -22,7 +22,6 @@ import { FileError } from '../../core/models/file-error.js'
 import { LockConflict } from '../../locks/models/file-lock-error.js'
 import { FilesLockManager } from '../../locks/services/files-lock-manager.service.js'
 import {
-  copyFileContent,
   fileName,
   fileSize,
   genEtag,
@@ -30,7 +29,6 @@ import {
   genUniqHashFromFileDBProps,
   getExtensionWithoutDot,
   isPathExists,
-  isPathIsDir,
   removeFiles,
   uniqueFilePathFromDir,
   writeUploadFromStream
@@ -48,8 +46,6 @@ import {
 import { CollaboraOnlineReqDto, CollaboraSaveDocumentDto } from './collabora-online.dtos.js'
 import type { CollaboraOnlineCheckFileInfo, FastifyCollaboraOnlineSpaceRequest, JwtPayloadCollaboraOnline } from './collabora-online.interface.js'
 import { API_COLLABORA_ONLINE_FILES } from './collabora-online.routes.js'
-import { FileEvent } from '../../core/events/file-events.js'
-import { ACTION } from '../../../../common/constants.js'
 import { createUploadStreamLimiter, parseContentLength } from '../../core/utils/upload-file.js'
 import { FilesVersions } from '../../versions/services/files-versions.service.js'
 import { FilesVersionStore } from '../../versions/services/files-version-store.service.js'
@@ -70,7 +66,7 @@ export class CollaboraOnlineManager {
   ) {}
 
   async getSettings(user: UserModel, space: SpaceEnv, revisionId?: string, readOnly = false): Promise<CollaboraOnlineReqDto> {
-    await this.checkSpace(space)
+    const stats = await this.checkSpace(space)
     const fileExtension = getExtensionWithoutDot(space.realPath)
     if (!COLLABORA_ONLINE_EXTENSIONS.has(fileExtension)) {
       throw new HttpException('Document not supported', HttpStatus.BAD_REQUEST)
@@ -79,7 +75,8 @@ export class CollaboraOnlineManager {
     if (revisionId) await this.versionStore.revisionContent(user, space, revisionId)
     // Collabora groups sessions by WOPI document ID. Give each preview a separate ID.
     // The ETag changes the live preview ID after a restore.
-    const previewKey = revisionId ?? (readOnly ? `preview:${genEtag(null, space.realPath, false)}` : undefined)
+    const previewKey =
+      revisionId ?? (readOnly ? `preview:${genEtag({ size: stats.size, mtime: stats.mtime.getTime() }, undefined, false)}` : undefined)
     const documentId = previewKey ? genHash(`${dbFileHash}:${previewKey}`, 'sha256') : dbFileHash
 
     let hasLock: false | FileLockProps = false
@@ -177,23 +174,8 @@ export class CollaboraOnlineManager {
       } else if (contentLength === 0) {
         this.logger.warn({ tag: this.saveDocument.name, msg: `content length is 0 : ${req.space.url}` })
       }
-      // copy contents to avoid inode changes (dbFileHash in some cases)
       try {
-        const versionTarget = await this.filesVersions.writeInPlace(
-          req.user,
-          req.space,
-          () => copyFileContent(tmpFilePath, req.space.realPath),
-          contentLength ? { size: contentLength } : { path: tmpFilePath }
-        )
-        // emit file event
-        FileEvent.emit('event', {
-          user: req.user,
-          space: req.space,
-          action: ACTION.UPDATE,
-          rPath: req.space.realPath,
-          source: 'editor',
-          ...(versionTarget && { versionTarget })
-        })
+        await this.filesVersions.saveEditorFile(req.user, req.space, tmpFilePath, contentLength)
         const fStats = await fs.stat(req.space.realPath)
         return { LastModifiedTime: fStats.mtime.toISOString() } satisfies CollaboraSaveDocumentDto
       } catch (e) {
@@ -354,11 +336,14 @@ export class CollaboraOnlineManager {
   }
 
   private async checkSpace(space: SpaceEnv) {
-    if (!(await isPathExists(space.realPath))) {
-      throw new HttpException('Document not found', HttpStatus.NOT_FOUND)
-    }
-    if (await isPathIsDir(space.realPath)) {
+    const stats = await fs.stat(space.realPath).catch(async (error: unknown) => {
+      // The access check preserves Collabora's missing-document response when stat fails.
+      if (!(await isPathExists(space.realPath))) throw new HttpException('Document not found', HttpStatus.NOT_FOUND)
+      throw error
+    })
+    if (stats.isDirectory()) {
       throw new HttpException('Document must be a file', HttpStatus.BAD_REQUEST)
     }
+    return stats
   }
 }

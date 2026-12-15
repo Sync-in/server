@@ -143,7 +143,7 @@ export class FilesVersionRestore {
           stagedPath = undefined
         }
       } catch (error) {
-        if (write) await this.store.discardWrite(write)
+        await this.versions.recordFailedWrite(write)
         if (action === ACTION.ADD && (error as NodeJS.ErrnoException).code === 'EEXIST') throw this.copyNameConflict(error)
         throw error
       }

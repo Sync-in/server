@@ -3,16 +3,20 @@ import { Test } from '@nestjs/testing'
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
+import { ACTION } from '../../../../common/constants.js'
 import { configuration } from '../../../../configuration/config.environment.js'
 import { Cache } from '../../../../infrastructure/cache/cache.service.js'
 import { SharesQueries } from '../../../shares/services/shares-queries.service.js'
 import type { SpaceEnv } from '../../../spaces/models/space-env.model.js'
+import { SpaceModel } from '../../../spaces/models/space.model.js'
 import { SpacesManager } from '../../../spaces/services/spaces-manager.service.js'
 import { SpacesQueries } from '../../../spaces/services/spaces-queries.service.js'
 import { UserModel } from '../../../users/models/user.model.js'
 import { UsersQueries } from '../../../users/services/users-queries.service.js'
 import { CACHE_QUOTA_TTL } from '../../core/constants/cache.js'
 import { FILE_REPOSITORY } from '../../core/constants/operations.js'
+import { FileEvent } from '../../core/events/file-events.js'
+import type { FileMoveCopyObserver } from '../../core/interfaces/copy-move-file.interface.js'
 import { FilesScheduler } from '../../scheduler/files-scheduler.service.js'
 import { genQuotaCacheKey } from '../../quota/utils/quota.js'
 import {
@@ -23,11 +27,11 @@ import {
   FILE_VERSION_HISTORY_CHANGED,
   FILE_VERSION_INACTIVE_HISTORY_AGE_MS,
   FILE_VERSION_MOVE_DIRECTORY,
-  FILES_EXTERNAL_VERSIONS_HISTORY_DIRECTORY,
   FILES_VERSIONS_DIRECTORY,
   FILES_VERSIONS_NATIVE_DIRECTORY
 } from '../constants/versions.js'
 import type { FileVersionIncomingFile, FileVersionNode } from '../interfaces/file-version.interface.js'
+import { FilesVersionMaintenance } from './files-version-maintenance.service.js'
 import { FilesVersionStore } from './files-version-store.service.js'
 import { FilesVersions } from './files-versions.service.js'
 
@@ -84,8 +88,7 @@ describe(FilesVersionStore.name, () => {
       module.get(SpacesQueries),
       module.get(SharesQueries),
       createMock(),
-      store,
-      module.get(UsersQueries)
+      new FilesVersionMaintenance(module.get(Cache), store, module.get(UsersQueries), module.get(SpacesQueries), module.get(SharesQueries))
     )
     filePath = path.join(root, 'file.txt')
     space = {
@@ -97,7 +100,7 @@ describe(FilesVersionStore.name, () => {
       versionsEnabled: true,
       willExceedQuota: () => false
     } as unknown as SpaceEnv
-    storeRoot = path.join(root, FILES_VERSIONS_DIRECTORY, FILES_EXTERNAL_VERSIONS_HISTORY_DIRECTORY)
+    storeRoot = path.join(root, FILES_VERSIONS_DIRECTORY)
 
     const creation = await store.prepareWrite(user, space, filePath)
     if (!creation) throw new Error('Creation was not tracked')
@@ -132,14 +135,16 @@ describe(FilesVersionStore.name, () => {
   it('uses the capture author only for the first unattributed revision after a timestamp change', async () => {
     await fs.utimes(filePath, 1, 1)
     const overwrite = await store.prepareWrite(user, space, filePath)
-    if (!overwrite?.preparedRevision) throw new Error('Revision was not prepared')
-    const { revisionId } = overwrite.preparedRevision.revision
+    if (!overwrite?.publishedRevision) throw new Error('Revision was not published')
+    const { revisionId } = overwrite.publishedRevision.revision
+    expect(overwrite.publishedRevision.revision.author).toBeNull()
+    await store.setRevisionName(user, space, revisionId, 'Before overwrite')
     await fs.writeFile(filePath, 'new')
     await expect(store.recordWrite(overwrite, user)).resolves.toBe(true)
 
     const revisionDirectory = path.join(historyPath, 'revisions', revisionId)
     const revision = JSON.parse(await fs.readFile(path.join(revisionDirectory, 'revision.json'), 'utf8'))
-    expect(revision).toMatchObject({ lineageId: originalNode.lineageId, author: { login: user.login }, writtenAt: null })
+    expect(revision).toMatchObject({ lineageId: originalNode.lineageId, author: { login: user.login }, writtenAt: null, name: 'Before overwrite' })
     expect(revision.fingerprint.size).toBe(3)
     expect(revision).not.toHaveProperty('size')
     expect(JSON.parse(await fs.readFile(path.join(historyPath, 'node.json'), 'utf8'))).toMatchObject({ lineageId: originalNode.lineageId })
@@ -147,10 +152,10 @@ describe(FilesVersionStore.name, () => {
 
     await fs.utimes(filePath, 2, 2)
     const next = await store.prepareWrite(user, space, filePath)
-    if (!next?.preparedRevision) throw new Error('Second revision was not prepared')
+    if (!next?.publishedRevision) throw new Error('Second revision was not published')
     await fs.writeFile(filePath, 'newer')
     await expect(store.recordWrite(next, user)).resolves.toBe(true)
-    const nextManifest = path.join(historyPath, 'revisions', next.preparedRevision.revision.revisionId, 'revision.json')
+    const nextManifest = path.join(historyPath, 'revisions', next.publishedRevision.revision.revisionId, 'revision.json')
     expect(JSON.parse(await fs.readFile(nextManifest, 'utf8'))).toMatchObject({ author: null, writtenAt: null })
   })
 
@@ -158,10 +163,10 @@ describe(FilesVersionStore.name, () => {
     const malformedNode = '{'
     await fs.writeFile(path.join(historyPath, 'node.json'), malformedNode)
     const overwrite = await store.prepareWrite(user, space, filePath)
-    if (!overwrite?.preparedRevision) throw new Error('Revision was not prepared')
-    const { revisionId, lineageId } = overwrite.preparedRevision.revision
+    if (!overwrite?.publishedRevision) throw new Error('Revision was not published')
+    const { revisionId, lineageId } = overwrite.publishedRevision.revision
     expect(lineageId).not.toBe(originalNode.lineageId)
-    expect(overwrite.preparedRevision.revision).toMatchObject({ author: null, writtenAt: null })
+    expect(overwrite.publishedRevision.revision).toMatchObject({ author: null, writtenAt: null })
 
     await fs.writeFile(filePath, 'new')
     await expect(store.recordWrite(overwrite, user)).resolves.toBe(true)
@@ -185,6 +190,55 @@ describe(FilesVersionStore.name, () => {
     const node = JSON.parse(await fs.readFile(path.join(historyPath, 'node.json'), 'utf8')) as FileVersionNode
     expect(node.lineageId).not.toBe(originalNode.lineageId)
     await expect(fs.readdir(path.join(storeRoot, 'detached'))).resolves.toHaveLength(1)
+  })
+
+  it.each([true, false])('keeps the previous file available after an interrupted overwrite (tracked: %s)', async (tracked) => {
+    if (!tracked) {
+      await fs.unlink(path.join(historyPath, 'node.json'))
+      await fs.rmdir(historyPath)
+    }
+    const stagedPath = path.join(root, 'staged.txt')
+    await fs.writeFile(stagedPath, 'new content')
+    const write = await store.prepareWrite(user, space, filePath, stagedPath)
+    if (!write?.publishedRevision) throw new Error('Previous content was not archived')
+    const { revisionId } = write.publishedRevision.revision
+    await fs.rename(stagedPath, filePath)
+
+    // Simulate stopping after the replacement and before recording its metadata.
+    const restarted = new FilesVersionStore(cache as unknown as Cache)
+    const revision = await restarted.revisionContent(user, space, revisionId)
+    await expect(fs.readFile(revision.path, 'utf8')).resolves.toBe('old')
+    await expect(fs.readFile(filePath, 'utf8')).resolves.toBe('new content')
+    await expect(fs.readdir(path.join(storeRoot, 'pending'))).resolves.toEqual([])
+    const node = JSON.parse(await fs.readFile(path.join(historyPath, 'node.json'), 'utf8')) as FileVersionNode
+    expect(node.fingerprint).toEqual(originalNode.fingerprint)
+    expect(node.author).toEqual(tracked ? originalNode.author : null)
+  })
+
+  it('does not recreate a history detached by maintenance while preparing an overwrite', async () => {
+    const now = Date.now()
+    const inactiveSince = new Date(now - FILE_VERSION_INACTIVE_HISTORY_AGE_MS - 1000)
+    await fs.utimes(path.join(historyPath, 'node.json'), inactiveSince, inactiveSince)
+    const revisions = path.join(historyPath, 'revisions')
+    const mkdir = fs.mkdir.bind(fs)
+    const preparePublication = vi.spyOn(fs, 'mkdir').mockImplementation(async (directory, options) => {
+      if (directory === revisions) {
+        await store.pruneRepository({ type: 'external', externalPath: root, relativePath: '' }, new Set(), now)
+      }
+      return mkdir(directory, options)
+    })
+    try {
+      const write = await store.prepareWrite(user, space, filePath)
+      expect(write).toBeDefined()
+      expect(write?.publishedRevision).toBeUndefined()
+      expect(preparePublication).toHaveBeenCalledWith(revisions, expect.anything())
+    } finally {
+      preparePublication.mockRestore()
+    }
+
+    await expect(fs.stat(historyPath)).rejects.toMatchObject({ code: 'ENOENT' })
+    await expect(fs.readdir(path.join(storeRoot, 'pending'))).resolves.toEqual([])
+    await expect(fs.readFile(filePath, 'utf8')).resolves.toBe('old')
   })
 
   it.each([
@@ -241,6 +295,31 @@ describe(FilesVersionStore.name, () => {
     }
   )
 
+  it('archives an editor save and emits the update with its version target', async () => {
+    const stagedPath = path.join(root, 'editor-save.txt')
+    const originalInode = (await fs.stat(filePath)).ino
+    await fs.writeFile(stagedPath, 'edited content')
+    const emit = vi.spyOn(FileEvent, 'emit').mockReturnValue(true)
+    try {
+      await versions.saveEditorFile(user, space, stagedPath)
+
+      await expect(fs.readFile(filePath, 'utf8')).resolves.toBe('edited content')
+      expect((await fs.stat(filePath)).ino).toBe(originalInode)
+      const [revision] = await fs.readdir(path.join(historyPath, 'revisions'))
+      await expect(fs.readFile(path.join(historyPath, 'revisions', revision, 'content'), 'utf8')).resolves.toBe('old')
+      expect(emit).toHaveBeenCalledExactlyOnceWith('event', {
+        user,
+        space,
+        action: ACTION.UPDATE,
+        rPath: filePath,
+        source: 'editor',
+        versionTarget: { type: 'external', externalPath: root, relativePath: 'file.txt' }
+      })
+    } finally {
+      emit.mockRestore()
+    }
+  })
+
   it.each([
     { modified: false, quotaFails: false },
     { modified: true, quotaFails: false },
@@ -267,7 +346,7 @@ describe(FilesVersionStore.name, () => {
       expect(cache.set).toHaveBeenCalledWith(genQuotaCacheKey(shareExternalId, FILE_REPOSITORY.SHARE, true), true, CACHE_QUOTA_TTL)
     } else {
       expect(node).toEqual(originalNode)
-      await expect(fs.stat(path.join(historyPath, 'revisions'))).rejects.toMatchObject({ code: 'ENOENT' })
+      await expect(fs.readdir(path.join(historyPath, 'revisions'))).resolves.toEqual([])
       expect(cache.set).not.toHaveBeenCalled()
     }
     await expect(fs.readdir(path.join(storeRoot, 'pending'))).resolves.toEqual([])
@@ -277,8 +356,8 @@ describe(FilesVersionStore.name, () => {
     const stagedPath = path.join(root, 'staged.txt')
     await fs.writeFile(stagedPath, 'new')
     const overwrite = await versions.prepareWrite(user, space, filePath, stagedPath)
-    if (!overwrite?.preparedRevision) throw new Error('Revision was not prepared')
-    const preparedContent = path.join(overwrite.preparedRevision.directory, 'content')
+    if (!overwrite?.publishedRevision) throw new Error('Revision was not published')
+    const archivedContent = path.join(overwrite.publishedRevision.directory, 'content')
 
     if (destination !== 'intact') await fs.unlink(filePath)
     if (destination === 'partial') await fs.writeFile(filePath, 'partial upload')
@@ -286,13 +365,15 @@ describe(FilesVersionStore.name, () => {
 
     if (destination === 'intact') {
       await expect(fs.readFile(filePath, 'utf8')).resolves.toBe('old')
-      await expect(fs.stat(preparedContent)).rejects.toMatchObject({ code: 'ENOENT' })
+      await expect(fs.stat(archivedContent)).rejects.toMatchObject({ code: 'ENOENT' })
+      await expect(fs.readdir(path.join(historyPath, 'revisions'))).resolves.toEqual([])
       expect(cache.set).not.toHaveBeenCalled()
     } else {
-      await expect(fs.readFile(preparedContent, 'utf8')).resolves.toBe('old')
-      expect(cache.set).toHaveBeenCalledExactlyOnceWith(genQuotaCacheKey(shareExternalId, FILE_REPOSITORY.SHARE, true), true, CACHE_QUOTA_TTL)
+      await expect(fs.readFile(archivedContent, 'utf8')).resolves.toBe('old')
+      expect(cache.set).toHaveBeenCalledTimes(2)
+      expect(cache.set).toHaveBeenCalledWith(genQuotaCacheKey(shareExternalId, FILE_REPOSITORY.SHARE, true), true, CACHE_QUOTA_TTL)
     }
-    await expect(fs.stat(path.join(historyPath, 'revisions'))).rejects.toMatchObject({ code: 'ENOENT' })
+    await expect(fs.readdir(path.join(storeRoot, 'pending'))).resolves.toEqual([])
   })
 
   it('deletes only the selected revision, even when it is named and newest', async () => {
@@ -361,11 +442,13 @@ describe(FilesVersionStore.name, () => {
 
   it('keeps a revision published after a bulk deletion selects its archives', async () => {
     const [existingRevision] = await createRevisions(historyPath, originalNode, 2)
-    const write = await store.prepareWrite(user, space, filePath)
-    if (!write?.preparedRevision) throw new Error('Revision was not prepared')
-    const { revisionId } = write.preparedRevision.revision
+    let revisionId: string | undefined
     const rename = fs.rename.bind(fs)
     const firstDetach = vi.spyOn(fs, 'rename').mockImplementationOnce(async (from, to) => {
+      // The first detachment happens after the purge has selected its revisions.
+      const write = await store.prepareWrite(user, space, filePath)
+      if (!write?.publishedRevision) throw new Error('Revision was not published')
+      revisionId = write.publishedRevision.revision.revisionId
       await fs.writeFile(filePath, 'new content')
       await expect(store.recordWrite(write, user)).resolves.toBe(true)
       await rename(from, to)
@@ -429,15 +512,15 @@ describe(FilesVersionStore.name, () => {
     await expect(fs.readFile(content.path, 'utf8')).resolves.toBe('old')
   })
 
-  it('publishes a prepared revision when cache locking is unavailable', async () => {
-    const write = await store.prepareWrite(user, space, filePath)
-    if (!write?.preparedRevision) throw new Error('Revision was not prepared')
-    await fs.writeFile(filePath, 'new content')
+  it('archives an overwrite when history cache locking is unavailable', async () => {
     cache.compareAndSwap.mockRejectedValue(new Error('Cache unavailable'))
+    const write = await store.prepareWrite(user, space, filePath)
+    if (!write?.publishedRevision) throw new Error('Revision was not published')
+    await expect(store.revisionContent(user, space, write.publishedRevision.revision.revisionId)).resolves.toMatchObject({ size: 3 })
+    await fs.writeFile(filePath, 'new content')
 
     await expect(store.recordWrite(write, user)).resolves.toBe(true)
     expect(cache.compareAndSwap).not.toHaveBeenCalled()
-    await expect(store.revisionContent(user, space, write.preparedRevision.revision.revisionId)).resolves.toMatchObject({ size: 3 })
   })
 
   it.each([false, true])('expires old tracking metadata and empty mirror parents (empty revisions directory: %s)', async (hasRevisionDir) => {
@@ -469,6 +552,34 @@ describe(FilesVersionStore.name, () => {
 
     await expect(fs.readFile(nodePath, 'utf8')).resolves.toBe(JSON.stringify(originalNode))
     await expect(store.revisionContent(user, space, revisionId)).resolves.toBeDefined()
+  })
+
+  it('removes an abandoned empty history for a live file after the grace period', async () => {
+    await fs.unlink(path.join(historyPath, 'node.json'))
+    const repository = { type: 'external' as const, externalPath: root, relativePath: '' }
+    const now = Date.now()
+
+    await store.pruneRepository(repository, new Set(), now)
+    await expect(fs.readdir(historyPath)).resolves.toEqual([])
+
+    const source = await store.target(user, space, filePath)
+    const destination = await store.target(user, space, path.join(root, 'move-destination.txt'))
+    if (!source || !destination) throw new Error('Missing move targets')
+    const move = await store.prepareMove(source)
+    if (!move) throw new Error('Missing move history')
+    const journal = await store.journalMove(move, destination)
+    if (!journal) throw new Error('Missing move journal')
+    const recentJournal = new Date(now + 2 * FILE_VERSION_ABANDONED_GRACE_MS)
+    await fs.utimes(journal.path, recentJournal, recentJournal)
+
+    await store.pruneRepository(repository, new Set(), recentJournal.getTime())
+    await expect(fs.stat(journal.path)).resolves.toBeDefined()
+    await expect(fs.readdir(historyPath)).resolves.toEqual([])
+
+    await store.pruneRepository(repository, new Set(), recentJournal.getTime() + FILE_VERSION_ABANDONED_GRACE_MS)
+    await expect(fs.stat(journal.path)).rejects.toMatchObject({ code: 'ENOENT' })
+    await expect(fs.stat(historyPath)).rejects.toMatchObject({ code: 'ENOENT' })
+    await expect(fs.readFile(filePath, 'utf8')).resolves.toBe('old')
   })
 
   it('keeps a populated history moved into an inactive path while daily cleanup is preparing to detach it', async () => {
@@ -586,6 +697,7 @@ describe(FilesVersionStore.name, () => {
       return open(file, flags, mode)
     })
     try {
+      await expect(store.listRevisions(user, space, 1)).resolves.toMatchObject([{ revisionId: valid }])
       await store.pruneRepository(repository, new Set(), now + 2 * FILE_VERSION_ABANDONED_GRACE_MS)
     } finally {
       access.mockRestore()
@@ -647,7 +759,7 @@ describe(FilesVersionStore.name, () => {
     const childPath = path.join(filePath, 'node.json')
     await fs.writeFile(childPath, 'child')
     const overwrite = await store.prepareWrite(user, space, childPath)
-    if (!overwrite?.preparedRevision) throw new Error('Revision was not prepared')
+    if (!overwrite?.publishedRevision) throw new Error('Revision was not published')
     await fs.writeFile(childPath, 'updated')
     await expect(store.recordWrite(overwrite, user)).resolves.toBe(true)
 
@@ -759,14 +871,14 @@ describe(FilesVersionStore.name, () => {
     } as SpaceEnv
 
     const overwrite = await store.prepareWrite(user, externalSpace, aliasFile)
-    if (!overwrite?.preparedRevision) throw new Error('Revision was not prepared')
+    if (!overwrite?.publishedRevision) throw new Error('Revision was not published')
     expect(overwrite.target.location).toEqual({ type: 'external', externalPath: root, relativePath: path.basename(filePath) })
     expect(overwrite.target.historyPath).toBe(historyPath)
-    expect(overwrite.preparedRevision.revision.lineageId).toBe(originalNode.lineageId)
+    expect(overwrite.publishedRevision.revision.lineageId).toBe(originalNode.lineageId)
 
     await fs.writeFile(aliasFile, 'new')
     await expect(store.recordWrite(overwrite, user)).resolves.toBe(true)
-    await expect(fs.readFile(path.join(historyPath, 'revisions', overwrite.preparedRevision.revision.revisionId, 'content'), 'utf8')).resolves.toBe(
+    await expect(fs.readFile(path.join(historyPath, 'revisions', overwrite.publishedRevision.revision.revisionId, 'content'), 'utf8')).resolves.toBe(
       'old'
     )
   })
@@ -775,7 +887,7 @@ describe(FilesVersionStore.name, () => {
     const source = await store.target(user, space, filePath)
     if (!source) throw new Error('Missing source target')
     const overwrite = await store.prepareWrite(user, space, filePath)
-    if (!overwrite?.preparedRevision) throw new Error('Revision was not prepared')
+    if (!overwrite?.publishedRevision) throw new Error('Revision was not published')
     await fs.writeFile(filePath, 'next')
     await fs.utimes(filePath, 1, 1)
     await store.recordWrite(overwrite, user)
@@ -795,21 +907,21 @@ describe(FilesVersionStore.name, () => {
 
     await expect(store.moveHistory(move, destination)).resolves.toEqual([destination.location])
     const revisionsPath = path.join(destination.historyPath, 'revisions')
-    await expect(fs.readFile(path.join(revisionsPath, overwrite.preparedRevision.revision.revisionId, 'content'), 'utf8')).resolves.toBe('old')
+    await expect(fs.readFile(path.join(revisionsPath, overwrite.publishedRevision.revision.revisionId, 'content'), 'utf8')).resolves.toBe('old')
     const next = await store.prepareWrite(user, space, destinationPath)
-    expect(next?.preparedRevision?.revision).toMatchObject({ lineageId: originalNode.lineageId, author: originalNode.author })
+    expect(next?.publishedRevision?.revision).toMatchObject({ lineageId: originalNode.lineageId, author: originalNode.author })
   })
 
   it('archives and lists revisions through a symlink at the version store root', async () => {
     const relocatedRepository = await fs.mkdtemp(path.join(os.tmpdir(), 'sync-in-relocated-versions-'))
     try {
-      const relocatedStore = path.join(relocatedRepository, 'history')
+      const relocatedStore = path.join(relocatedRepository, 'store')
       await fs.rename(storeRoot, relocatedStore)
       await fs.symlink(relocatedStore, storeRoot, 'dir')
 
       const overwrite = await store.prepareWrite(user, space, filePath)
-      if (!overwrite?.preparedRevision) throw new Error('Revision was not prepared')
-      const { revisionId } = overwrite.preparedRevision.revision
+      if (!overwrite?.publishedRevision) throw new Error('Revision was not published')
+      const { revisionId } = overwrite.publishedRevision.revision
       await fs.writeFile(filePath, 'new')
       await expect(store.recordWrite(overwrite, user)).resolves.toBe(true)
       await expect(store.listRevisions(user, space, 25)).resolves.toMatchObject([{ revisionId }])
@@ -818,6 +930,46 @@ describe(FilesVersionStore.name, () => {
       ).resolves.toBe('old')
     } finally {
       await fs.rm(relocatedRepository, { force: true, recursive: true })
+    }
+  })
+
+  it('replays a repository-relative move after the native repository is renamed', async () => {
+    const repository = { type: 'space', id: 11, alias: 'original' } as const
+    const source = store.resolveTarget({ ...repository, relativePath: 'file.txt' })
+    const destination = store.resolveTarget({ ...repository, relativePath: 'file.txt', inTrash: true })
+    if (!source || !destination) throw new Error('Missing native move targets')
+    await fs.mkdir(path.dirname(source.sourcePath), { recursive: true })
+    await fs.mkdir(path.dirname(destination.sourcePath), { recursive: true })
+    await fs.writeFile(source.sourcePath, 'old')
+    await fs.mkdir(source.historyPath, { recursive: true })
+    await fs.writeFile(path.join(source.historyPath, 'node.json'), JSON.stringify(originalNode))
+    const [revision] = await createRevisions(source.historyPath, originalNode, 1)
+    const lstat = fs.lstat
+    const signedInodes = vi.spyOn(fs, 'lstat').mockImplementation(async (file, options) => {
+      const stats = await lstat(file, options)
+      if (typeof stats.ino === 'bigint' && stats.ino > 0n) stats.ino = -stats.ino
+      return stats
+    })
+    try {
+      const move = await store.prepareMove(source)
+      const journal = move && (await store.journalMove(move, destination))
+      if (!journal) throw new Error('Missing native move journal')
+      const stored = JSON.parse(await fs.readFile(journal.path, 'utf8'))
+      expect(stored.source).toEqual({ relativePath: 'file.txt' })
+      expect(stored.destination).toEqual({ relativePath: 'file.txt', inTrash: true })
+      expect(stored.fileIdentity.ino).toMatch(/^-/)
+
+      await fs.rename(source.sourcePath, destination.sourcePath)
+      await fs.rename(source.storeAnchor, SpaceModel.getHomePath('renamed'))
+      const renamed = store.resolveTarget({ ...repository, id: 12, alias: 'renamed', relativePath: 'file.txt', inTrash: true })
+      if (!renamed) throw new Error('Missing renamed move target')
+      await store.recoverMovesBeforeMutation(renamed)
+
+      await expect(fs.readFile(renamed.sourcePath, 'utf8')).resolves.toBe('old')
+      await expect(fs.stat(path.join(renamed.historyPath, 'revisions', revision, 'content'))).resolves.toBeDefined()
+      await expect(fs.readdir(path.join(renamed.storeRoot, FILE_VERSION_MOVE_DIRECTORY))).resolves.toEqual([])
+    } finally {
+      signedInodes.mockRestore()
     }
   })
 
@@ -839,7 +991,7 @@ describe(FilesVersionStore.name, () => {
 
     const repository = { ...source.location, relativePath: '' }
     const restartedStore = new FilesVersionStore(cache as unknown as Cache)
-    const now = Date.now() + 2 * FILE_VERSION_ABANDONED_GRACE_MS
+    const now = Date.now()
     await restartedStore.pruneRepository(repository, new Set(), now)
     await restartedStore.pruneRepository(repository, new Set(), now)
     if (interruption === 'after') {
@@ -851,6 +1003,12 @@ describe(FilesVersionStore.name, () => {
       await expect(fs.stat(path.join(historyPath, 'revisions', revision, 'content'))).resolves.toBeDefined()
       await expect(fs.stat(destination.historyPath)).rejects.toMatchObject({ code: 'ENOENT' })
     }
+    if (interruption === 'before') {
+      await restartedStore.pruneRepository(repository, new Set(), now + FILE_VERSION_ABANDONED_GRACE_MS)
+      await expect(fs.stat(journal.path)).rejects.toMatchObject({ code: 'ENOENT' })
+      await expect(fs.readFile(filePath, 'utf8')).resolves.toBe('old')
+      await expect(fs.stat(path.join(historyPath, 'revisions', revision, 'content'))).resolves.toBeDefined()
+    }
     if (interruption === 'ambiguous') {
       await versions.createWithHistory(user, space, () => fs.writeFile(filePath, 'new file'))
       await expect(fs.stat(path.join(journal.path + '.history', 'revisions', revision, 'content'))).resolves.toBeDefined()
@@ -859,6 +1017,167 @@ describe(FilesVersionStore.name, () => {
       await expect(fs.stat(path.join(destination.historyPath, 'revisions', revision, 'content'))).resolves.toBeDefined()
       await expect(fs.stat(journal.path)).rejects.toMatchObject({ code: 'ENOENT' })
     }
+  })
+
+  it.each([false, true])('expires an ambiguous move after path reuse (replacement history: %s)', async (replacementHistory) => {
+    const destinationPath = path.join(root, 'moved.txt')
+    const source = await store.target(user, space, filePath)
+    const destination = await store.target(user, space, destinationPath)
+    if (!source || !destination) throw new Error('Missing move targets')
+    const move = await store.prepareMove(source)
+    if (!move) throw new Error('Missing source history')
+    const [revision] = await createRevisions(historyPath, originalNode, 1)
+    const journal = await store.journalMove(move, destination)
+    if (!journal) throw new Error('Missing move journal')
+    await fs.rename(filePath, path.join(root, 'unrelated.txt'))
+    await fs.writeFile(filePath, 'new source')
+    await fs.writeFile(destinationPath, 'new destination')
+    if (replacementHistory) {
+      await fs.rename(historyPath, path.join(root, 'unrelated-history'))
+      await fs.mkdir(historyPath)
+      await fs.writeFile(path.join(historyPath, 'node.json'), JSON.stringify({ ...originalNode, lineageId: 'replacement-lineage' }))
+    }
+
+    const repository = { ...source.location, relativePath: '' }
+    const now = Date.now()
+    await store.pruneRepository(repository, new Set(), now)
+    await expect(fs.stat(journal.path)).resolves.toBeDefined()
+    await expect(fs.stat(historyPath)).resolves.toBeDefined()
+
+    const detachedAt = now + FILE_VERSION_ABANDONED_GRACE_MS
+    await store.pruneRepository(repository, new Set(), detachedAt)
+    await expect(fs.stat(journal.path)).rejects.toMatchObject({ code: 'ENOENT' })
+    await expect(fs.readFile(filePath, 'utf8')).resolves.toBe('new source')
+    await expect(fs.readFile(destinationPath, 'utf8')).resolves.toBe('new destination')
+    if (replacementHistory) {
+      await expect(fs.readFile(path.join(historyPath, 'node.json'), 'utf8')).resolves.toContain('replacement-lineage')
+    } else {
+      await expect(fs.stat(historyPath)).rejects.toMatchObject({ code: 'ENOENT' })
+      const detached = path.join(storeRoot, 'detached')
+      const [branch] = await fs.readdir(detached)
+      await expect(fs.stat(path.join(detached, branch, 'revisions', revision, 'content'))).resolves.toBeDefined()
+    }
+  })
+
+  it.each([false, true])('expires a move blocked by a different destination history (held: %s)', async (held) => {
+    const destinationPath = path.join(root, 'moved.txt')
+    const source = await store.target(user, space, filePath)
+    const destination = await store.target(user, space, destinationPath)
+    if (!source || !destination) throw new Error('Missing move targets')
+    const move = await store.prepareMove(source)
+    if (!move) throw new Error('Missing source history')
+    const [revision] = await createRevisions(historyPath, originalNode, 1)
+    const journal = await store.journalMove(move, destination)
+    if (!journal) throw new Error('Missing move journal')
+    await fs.rename(filePath, destinationPath)
+    const destinationNode = path.join(destination.historyPath, 'node.json')
+    const replacement = JSON.stringify({ ...originalNode, lineageId: 'replacement-lineage' })
+    await fs.mkdir(destination.historyPath)
+    await fs.writeFile(destinationNode, replacement)
+    if (held) await versions.createWithHistory(user, space, () => fs.writeFile(filePath, 'new source'))
+
+    const originalHistory = held ? journal.path + '.history' : historyPath
+    const repository = { ...source.location, relativePath: '' }
+    const now = Date.now()
+    await store.pruneRepository(repository, new Set(), now)
+    await expect(fs.stat(journal.path)).resolves.toBeDefined()
+    await expect(fs.stat(path.join(originalHistory, 'revisions', revision, 'content'))).resolves.toBeDefined()
+
+    await store.pruneRepository(repository, new Set(), now + FILE_VERSION_ABANDONED_GRACE_MS)
+    await expect(fs.stat(journal.path)).rejects.toMatchObject({ code: 'ENOENT' })
+    await expect(fs.stat(originalHistory)).rejects.toMatchObject({ code: 'ENOENT' })
+    await expect(fs.readFile(destinationPath, 'utf8')).resolves.toBe('old')
+    await expect(fs.readFile(destinationNode, 'utf8')).resolves.toBe(replacement)
+    if (held) await expect(fs.readFile(filePath, 'utf8')).resolves.toBe('new source')
+    const detached = path.join(storeRoot, 'detached')
+    const [branch] = await fs.readdir(detached)
+    await expect(fs.stat(path.join(detached, branch, 'revisions', revision, 'content'))).resolves.toBeDefined()
+  })
+
+  it.each(['source', 'destination'])('expires a journal without its original history when the file is at the %s', async (location) => {
+    const destinationPath = path.join(root, 'moved.txt')
+    const source = await store.target(user, space, filePath)
+    const destination = await store.target(user, space, destinationPath)
+    if (!source || !destination) throw new Error('Missing move targets')
+    const move = await store.prepareMove(source)
+    if (!move) throw new Error('Missing source history')
+    const journal = await store.journalMove(move, destination)
+    if (!journal) throw new Error('Missing move journal')
+    if (location === 'destination') {
+      await fs.rename(filePath, destinationPath)
+      await fs.writeFile(filePath, 'new source')
+    }
+    await fs.rename(historyPath, path.join(root, 'unrelated-history'))
+    const replacement = JSON.stringify({ ...originalNode, lineageId: 'replacement-lineage' })
+    const replacementNode = path.join(historyPath, 'node.json')
+    await fs.mkdir(historyPath)
+    await fs.writeFile(replacementNode, replacement)
+
+    const repository = { ...source.location, relativePath: '' }
+    const now = Date.now()
+    await store.pruneRepository(repository, new Set(), now)
+    await expect(fs.stat(journal.path)).resolves.toBeDefined()
+
+    await store.pruneRepository(repository, new Set(), now + FILE_VERSION_ABANDONED_GRACE_MS)
+    await expect(fs.stat(journal.path)).rejects.toMatchObject({ code: 'ENOENT' })
+    await expect(fs.readFile(replacementNode, 'utf8')).resolves.toBe(replacement)
+    const originalPath = location === 'destination' ? destinationPath : filePath
+    await expect(fs.readFile(originalPath, 'utf8')).resolves.toBe('old')
+    await expect(fs.stat(destination.historyPath)).rejects.toMatchObject({ code: 'ENOENT' })
+  })
+
+  it('expires an ambiguous move when a destination ancestor has become a file', async () => {
+    const ancestor = path.join(root, 'reused')
+    const destinationPath = path.join(ancestor, 'child', 'moved.txt')
+    const source = await store.target(user, space, filePath)
+    const destination = await store.target(user, space, destinationPath)
+    if (!source || !destination) throw new Error('Missing move targets')
+    await fs.mkdir(path.dirname(destinationPath), { recursive: true })
+    const move = await store.prepareMove(source)
+    if (!move) throw new Error('Missing source history')
+    const journal = await store.journalMove(move, destination)
+    if (!journal) throw new Error('Missing move journal')
+    await fs.rename(filePath, path.join(root, 'unrelated.txt'))
+    await fs.rm(ancestor, { recursive: true })
+    await fs.writeFile(ancestor, 'new file')
+
+    await store.pruneRepository({ ...source.location, relativePath: '' }, new Set(), Date.now() + FILE_VERSION_ABANDONED_GRACE_MS)
+    await expect(fs.stat(journal.path)).rejects.toMatchObject({ code: 'ENOENT' })
+    await expect(fs.stat(historyPath)).rejects.toMatchObject({ code: 'ENOENT' })
+    await expect(fs.readFile(ancestor, 'utf8')).resolves.toBe('new file')
+  })
+
+  it('keeps an expired move journal while an endpoint is mounted on another device', async () => {
+    const destinationPath = path.join(root, 'moved.txt')
+    const source = await store.target(user, space, filePath)
+    const destination = await store.target(user, space, destinationPath)
+    if (!source || !destination) throw new Error('Missing move targets')
+    const move = await store.prepareMove(source)
+    if (!move) throw new Error('Missing source history')
+    const journal = await store.journalMove(move, destination)
+    if (!journal) throw new Error('Missing move journal')
+    await fs.rename(filePath, path.join(root, 'unrelated.txt'))
+    await fs.writeFile(destinationPath, 'new destination')
+
+    const repository = { ...source.location, relativePath: '' }
+    const now = Date.now() + FILE_VERSION_ABANDONED_GRACE_MS
+    const lstat = fs.lstat
+    const mounted = vi.spyOn(fs, 'lstat').mockImplementation(async (file, options) => {
+      const stats = await lstat(file, options)
+      if (file === destinationPath && typeof stats.dev === 'bigint') stats.dev += 1n
+      return stats
+    })
+    try {
+      await store.pruneRepository(repository, new Set(), now)
+      await expect(fs.stat(journal.path)).resolves.toBeDefined()
+      await expect(fs.stat(historyPath)).resolves.toBeDefined()
+    } finally {
+      mounted.mockRestore()
+    }
+
+    await store.pruneRepository(repository, new Set(), now)
+    await expect(fs.stat(journal.path)).rejects.toMatchObject({ code: 'ENOENT' })
+    await expect(fs.stat(historyPath)).rejects.toMatchObject({ code: 'ENOENT' })
   })
 
   it('detaches an abandoned held move and purges it after the detachment grace period', async () => {
@@ -874,8 +1193,24 @@ describe(FilesVersionStore.name, () => {
     const held = journal.path + '.history'
     const repository = { ...source.location, relativePath: '' }
     const now = Date.now()
-    await store.pruneRepository(repository, new Set(), now)
-    await expect(fs.stat(held)).resolves.toBeDefined()
+    const oldTimestamp = BigInt(now - 2 * FILE_VERSION_ABANDONED_GRACE_MS)
+    const lstat = fs.lstat
+    const oldHistory = vi.spyOn(fs, 'lstat').mockImplementation(async (file, options) => {
+      const stats = await lstat(file, options)
+      if (file === held && typeof stats.ctimeMs === 'bigint') {
+        // Simulate a filesystem preserving the old history's timestamps after rename.
+        stats.ctimeMs = oldTimestamp
+        stats.mtimeMs = oldTimestamp
+      }
+      return stats
+    })
+    try {
+      await store.pruneRepository(repository, new Set(), now)
+      await expect(fs.stat(journal.path)).resolves.toBeDefined()
+      await expect(fs.stat(held)).resolves.toBeDefined()
+    } finally {
+      oldHistory.mockRestore()
+    }
 
     const detachedAt = now + 2 * FILE_VERSION_ABANDONED_GRACE_MS
     await store.pruneRepository(repository, new Set(), detachedAt)
@@ -890,7 +1225,7 @@ describe(FilesVersionStore.name, () => {
     await expect(fs.readdir(detached)).resolves.toEqual([])
   })
 
-  it('purges abandoned temporary manifests from histories, revisions and move journals', async () => {
+  it('purges expired invalid journals, temporary manifests and unreferenced branches', async () => {
     const target = await store.target(user, space, filePath)
     if (!target) throw new Error('Missing version target')
     const [revision] = await createRevisions(historyPath, originalNode, 1)
@@ -904,13 +1239,41 @@ describe(FilesVersionStore.name, () => {
       path.join(moves, `.${uuid}-${uuid}.json`)
     ]
     for (const manifest of manifests) await fs.writeFile(manifest, '{')
+    const abandoned = path.join(moves, `${uuid}.json.history`)
+    const malformedJournal = path.join(moves, '22222222-2222-2222-2222-222222222222.json')
+    const invalidIntent = path.join(moves, '33333333-3333-3333-3333-333333333333.json')
+    const inaccessibleJournal = path.join(moves, '44444444-4444-4444-4444-444444444444.json')
+    await fs.mkdir(abandoned)
+    await fs.mkdir(malformedJournal + '.history')
+    await fs.mkdir(inaccessibleJournal + '.history')
+    await fs.writeFile(malformedJournal, '{')
+    await fs.writeFile(invalidIntent, '{}')
+    await fs.writeFile(inaccessibleJournal, '{}')
     const repository = { ...target.location, relativePath: '' }
     const now = Date.now()
     await store.pruneRepository(repository, new Set(), now)
     for (const manifest of manifests) await expect(fs.stat(manifest)).resolves.toBeDefined()
+    await expect(fs.stat(abandoned)).resolves.toBeDefined()
+    await expect(fs.stat(malformedJournal)).resolves.toBeDefined()
+    await expect(fs.stat(invalidIntent)).resolves.toBeDefined()
 
-    await store.pruneRepository(repository, new Set(), now + 2 * FILE_VERSION_ABANDONED_GRACE_MS)
+    const open = fs.open
+    const access = vi.spyOn(fs, 'open').mockImplementation((file, flags, mode) => {
+      if (file === inaccessibleJournal) return Promise.reject(Object.assign(new Error('Journal I/O error'), { code: 'EIO' }))
+      return open(file, flags, mode)
+    })
+    try {
+      await store.pruneRepository(repository, new Set(), now + 2 * FILE_VERSION_ABANDONED_GRACE_MS)
+    } finally {
+      access.mockRestore()
+    }
     for (const manifest of manifests) await expect(fs.stat(manifest)).rejects.toMatchObject({ code: 'ENOENT' })
+    await expect(fs.stat(abandoned)).rejects.toMatchObject({ code: 'ENOENT' })
+    await expect(fs.stat(malformedJournal)).rejects.toMatchObject({ code: 'ENOENT' })
+    await expect(fs.stat(malformedJournal + '.history')).rejects.toMatchObject({ code: 'ENOENT' })
+    await expect(fs.stat(invalidIntent)).rejects.toMatchObject({ code: 'ENOENT' })
+    await expect(fs.stat(inaccessibleJournal)).resolves.toBeDefined()
+    await expect(fs.stat(inaccessibleJournal + '.history')).resolves.toBeDefined()
     await expect(fs.stat(path.join(historyPath, 'node.json'))).resolves.toBeDefined()
     await expect(fs.stat(path.join(revisionPath, 'revision.json'))).resolves.toBeDefined()
   })
@@ -996,7 +1359,7 @@ describe(FilesVersionStore.name, () => {
     const renameHistory = vi.spyOn(fs, 'rename').mockImplementationOnce(async (from, to) => {
       await rename(from, to)
       const overwrite = await store.prepareWrite(user, space, destinationPath)
-      if (!overwrite?.preparedRevision) throw new Error('Revision was not prepared')
+      if (!overwrite?.publishedRevision) throw new Error('Revision was not published')
       await fs.writeFile(destinationPath, 'new content')
       await expect(store.recordWrite(overwrite, user)).resolves.toBe(true)
     })
@@ -1048,6 +1411,28 @@ describe(FilesVersionStore.name, () => {
     await expect(fs.readFile(destinationPath, 'utf8')).resolves.toBe('new destination')
   })
 
+  it('does not attach the history of a completed rename to a replacement file', async () => {
+    const destinationPath = path.join(root, 'moved.txt')
+    const destination = await store.target(user, space, destinationPath)
+    if (!destination) throw new Error('Missing move destination')
+    await createRevisions(historyPath, originalNode, 1)
+
+    await versions.moveWithHistory(user, { scope: space, path: filePath }, { scope: space, path: destinationPath }, async () => {
+      await fs.rename(filePath, destinationPath)
+      await fs.rename(destinationPath, path.join(root, 'moved-aside.txt'))
+      await fs.writeFile(destinationPath, 'new destination')
+    })
+
+    await expect(fs.stat(destination.historyPath)).rejects.toHaveProperty('code', 'ENOENT')
+    await expect(fs.stat(historyPath)).resolves.toBeDefined()
+    await expect(fs.readdir(path.join(storeRoot, FILE_VERSION_MOVE_DIRECTORY))).resolves.toHaveLength(1)
+
+    await store.pruneRepository({ ...destination.location, relativePath: '' }, new Set(), Date.now() + 2 * FILE_VERSION_ABANDONED_GRACE_MS)
+    await expect(fs.stat(historyPath)).rejects.toHaveProperty('code', 'ENOENT')
+    await expect(fs.readdir(path.join(storeRoot, FILE_VERSION_MOVE_DIRECTORY))).resolves.toEqual([])
+    await expect(fs.readFile(destinationPath, 'utf8')).resolves.toBe('new destination')
+  })
+
   it('detaches an obsolete branch at a move destination', async () => {
     const destinationPath = path.join(root, 'destination.txt')
     const trackedDestination = await store.prepareWrite(user, space, destinationPath)
@@ -1060,7 +1445,7 @@ describe(FilesVersionStore.name, () => {
     const move = await store.prepareMove(source)
     if (!move) throw new Error('Missing source history')
     await fs.rename(filePath, destinationPath)
-    await expect(store.moveHistory(move, trackedDestination.target)).resolves.toEqual([trackedDestination.target.location])
+    await expect(store.moveHistory(move, trackedDestination.target)).resolves.toEqual([])
     const [detached] = await fs.readdir(path.join(storeRoot, 'detached'))
     expect(JSON.parse(await fs.readFile(path.join(storeRoot, 'detached', detached, 'node.json'), 'utf8'))).toEqual(replaced)
     expect(JSON.parse(await fs.readFile(path.join(trackedDestination.target.historyPath, 'node.json'), 'utf8'))).toEqual(originalNode)
@@ -1068,17 +1453,146 @@ describe(FilesVersionStore.name, () => {
 
   it('keeps the branch with unknown attribution when a cross-volume copy changes mtime', async () => {
     const destinationPath = path.join(root, 'moved.txt')
-    await versions.moveWithHistory(user, { scope: space, path: filePath }, { scope: space, path: destinationPath }, async () => {
-      await fs.copyFile(filePath, destinationPath)
-      await fs.utimes(destinationPath, 1, 1)
-      await fs.unlink(filePath)
-    })
+    // The test uses one volume. A real copy across volumes cannot create an inode-based journal.
+    const journal = vi.spyOn(store, 'journalMove').mockResolvedValueOnce(undefined)
+    try {
+      await versions.moveWithHistory(user, { scope: space, path: filePath }, { scope: space, path: destinationPath }, async () => {
+        await fs.copyFile(filePath, destinationPath)
+        await fs.utimes(destinationPath, 1, 1)
+        await fs.unlink(filePath)
+      })
+    } finally {
+      journal.mockRestore()
+    }
 
     const next = await store.prepareWrite(user, space, destinationPath)
-    expect(next?.preparedRevision?.revision).toMatchObject({ lineageId: originalNode.lineageId, author: null, writtenAt: null })
+    expect(next?.publishedRevision?.revision).toMatchObject({ lineageId: originalNode.lineageId, author: null, writtenAt: null })
   })
 
-  it.each([false, true])('detaches only the original branches after a move between repositories (recreated: %s)', async (recreated) => {
+  it.each(['rename', 'EXDEV'])('moves an external history to its space trash and back (%s)', async (moveMethod) => {
+    const externalScope = {
+      ...space,
+      id: 11,
+      alias: 'project',
+      inFilesRepository: true,
+      inSharesRepository: false,
+      root: { ...space.root, id: 22, alias: 'archive', externalPath: root },
+      dbFile: { ownerId: null, spaceId: 11, spaceExternalRootId: 22, shareExternalId: null, path: path.basename(filePath), inTrash: false }
+    } as SpaceEnv
+    const trashScope = {
+      ownerId: null,
+      spaceId: externalScope.id,
+      spaceExternalRootId: null,
+      shareExternalId: null,
+      path: path.join('archive', externalScope.dbFile.path),
+      inTrash: true
+    }
+    const trashPath = path.join(SpaceModel.getTrashPath(externalScope.alias), trashScope.path)
+    const trashTarget = store.resolveTrashTarget(trashScope, trashPath)
+    if (!trashTarget) throw new Error('Missing trash target')
+    await fs.mkdir(path.dirname(trashPath), { recursive: true })
+    const [revisionId] = await createRevisions(historyPath, originalNode, 1)
+
+    const externalPending = path.join(storeRoot, 'pending')
+    const trashPending = path.join(trashTarget.storeRoot, 'pending')
+    const rename = fs.rename
+    const renameSpy = vi.spyOn(fs, 'rename').mockImplementation((source, destination) => {
+      if (
+        moveMethod === 'EXDEV' &&
+        typeof source === 'string' &&
+        path.basename(source) === 'history' &&
+        ((destination === trashTarget.historyPath && path.dirname(path.dirname(source)) === externalPending) ||
+          (destination === historyPath && path.dirname(path.dirname(source)) === trashPending))
+      ) {
+        return Promise.reject(Object.assign(new Error('Cross-device rename'), { code: 'EXDEV' }))
+      }
+      return rename(source, destination)
+    })
+    const moveFile = async (source: string, destination: string, observeCopy?: FileMoveCopyObserver): Promise<void> => {
+      if (moveMethod === 'EXDEV') {
+        await fs.copyFile(source, destination)
+        await observeCopy?.(destination)
+        await fs.unlink(source)
+      } else {
+        await fs.rename(source, destination)
+      }
+    }
+
+    const active = { scope: externalScope, path: filePath }
+    const trash = { scope: trashScope, path: trashPath }
+    try {
+      await versions.moveWithHistory(user, active, trash, (observeCopy) => moveFile(filePath, trashPath, observeCopy))
+      await expect(fs.readFile(trashPath, 'utf8')).resolves.toBe('old')
+      await expect(fs.stat(historyPath)).rejects.toMatchObject({ code: 'ENOENT' })
+      await expect(fs.readFile(path.join(trashTarget.historyPath, 'revisions', revisionId, 'content'))).resolves.toEqual(
+        Buffer.alloc(originalNode.fingerprint.size)
+      )
+
+      await versions.moveWithHistory(user, trash, active, (observeCopy) => moveFile(trashPath, filePath, observeCopy))
+      await expect(fs.readFile(filePath, 'utf8')).resolves.toBe('old')
+      await expect(fs.stat(trashTarget.historyPath)).rejects.toMatchObject({ code: 'ENOENT' })
+      await expect(store.listRevisions(user, externalScope, 10)).resolves.toEqual([expect.objectContaining({ revisionId })])
+      expect(JSON.parse(await fs.readFile(path.join(historyPath, 'node.json'), 'utf8'))).toEqual(originalNode)
+      expect(renameSpy).toHaveBeenCalledWith(expect.stringContaining(externalPending + path.sep), trashTarget.historyPath)
+      expect(renameSpy).toHaveBeenCalledWith(expect.stringContaining(trashPending + path.sep), historyPath)
+      await expect(fs.readdir(externalPending)).resolves.toEqual([])
+      await expect(fs.readdir(trashPending)).resolves.toEqual([])
+    } finally {
+      renameSpy.mockRestore()
+    }
+  })
+
+  it('cleans an interrupted external trash transfer without exposing its history at the reused path', async () => {
+    const source = await store.target(user, space, filePath)
+    const trashRelativePath = path.join('archive', path.basename(filePath))
+    const trashPath = path.join(SpaceModel.getTrashPath('project'), trashRelativePath)
+    const destination = store.resolveTrashTarget({ spaceId: 11, path: trashRelativePath, inTrash: true }, trashPath)
+    if (!source || !destination) throw new Error('Missing external trash transfer target')
+    await fs.mkdir(path.dirname(trashPath), { recursive: true })
+    const [revisionId] = await createRevisions(historyPath, originalNode, 1)
+    const move = await store.prepareRepositoryTransfer(source, destination)
+    if (!move?.repositoryTransfer) throw new Error('Missing interrupted external trash transfer')
+    const staging = path.dirname(move.source.historyPath)
+    await fs.rename(filePath, trashPath)
+    const partialCopy = path.join(destination.storeRoot, 'pending', 'revision-partial', 'history')
+    await fs.mkdir(partialCopy, { recursive: true })
+    await fs.writeFile(path.join(partialCopy, 'node.json'), JSON.stringify(originalNode))
+    await expect(fs.stat(historyPath)).rejects.toMatchObject({ code: 'ENOENT' })
+    await expect(fs.stat(path.join(move.source.historyPath, 'revisions', revisionId, 'content'))).resolves.toBeDefined()
+
+    const replacement = await store.prepareWrite(user, space, filePath)
+    if (!replacement) throw new Error('Replacement was not tracked')
+    await fs.writeFile(filePath, 'replacement')
+    await store.recordWrite(replacement, user)
+    await expect(store.listRevisions(user, space, 10)).resolves.toEqual([])
+    const replacementNode = JSON.parse(await fs.readFile(path.join(historyPath, 'node.json'), 'utf8')) as FileVersionNode
+    expect(replacementNode.lineageId).not.toBe(originalNode.lineageId)
+    const replacementRevisions = await createRevisions(historyPath, replacementNode, 2)
+
+    // Abandoned transfers still need cleanup when versioning is disabled.
+    Object.assign(store, { enabled: false })
+    configuration.applications.files.versions.retention = { mode: 'limits', maxVersionsPerFile: 1, maxVersionAgeDays: 0 }
+    spacesQueries.spacesQuotaPaths.mockResolvedValue([{ id: 11, alias: 'project', externalPaths: [root] }])
+    await scheduler.pruneRepositories()
+    await expect(fs.stat(staging)).resolves.toBeDefined()
+    await expect(fs.stat(partialCopy)).resolves.toBeDefined()
+
+    const now = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 2 * FILE_VERSION_ABANDONED_GRACE_MS)
+    try {
+      await scheduler.pruneRepositories()
+      await expect(fs.stat(staging)).rejects.toMatchObject({ code: 'ENOENT' })
+      await expect(fs.stat(path.dirname(partialCopy))).rejects.toMatchObject({ code: 'ENOENT' })
+      await expect(fs.stat(destination.historyPath)).rejects.toMatchObject({ code: 'ENOENT' })
+      await expect(fs.readFile(filePath, 'utf8')).resolves.toBe('replacement')
+      await expect(fs.readFile(trashPath, 'utf8')).resolves.toBe('old')
+      expect(JSON.parse(await fs.readFile(path.join(historyPath, 'node.json'), 'utf8'))).toEqual(replacementNode)
+      expect((await fs.readdir(path.join(historyPath, 'revisions'))).sort()).toEqual(replacementRevisions)
+    } finally {
+      now.mockRestore()
+    }
+  })
+
+  it.each(['unchanged', 'new histories', 'replaced file'])('checks both identities after a cross-repository move (%s)', async (changed) => {
     const destinationRoot = path.join(root, 'other-repository')
     await fs.mkdir(destinationRoot)
     const destinationPath = path.join(destinationRoot, 'destination.txt')
@@ -1093,49 +1607,155 @@ describe(FilesVersionStore.name, () => {
     if (!destination) throw new Error('Missing move destination')
     await fs.mkdir(destination.historyPath, { recursive: true })
     await fs.writeFile(path.join(destination.historyPath, 'node.json'), JSON.stringify(originalNode))
+    const [revisionId] = await createRevisions(historyPath, originalNode, 1)
 
     await versions.moveWithHistory(user, { scope: space, path: filePath }, { scope: destinationSpace, path: destinationPath }, async () => {
       await fs.rename(filePath, destinationPath)
-      if (!recreated) return
+      if (changed === 'replaced file') {
+        await fs.rename(destinationPath, path.join(destinationRoot, 'moved-aside.txt'))
+        await fs.writeFile(destinationPath, 'new file')
+      }
+      if (changed !== 'new histories') return
       await fs.writeFile(filePath, 'replacement file')
       for (const branch of [historyPath, destination.historyPath]) {
-        // Keep the previous directory on disk so its inode cannot be reused by the new branch.
-        await fs.rename(branch, `${branch}-old`)
+        // The source is in pending and the obsolete destination was detached before publishing the file.
         await fs.mkdir(branch)
         await fs.writeFile(path.join(branch, 'node.json'), 'replacement history')
       }
     })
 
-    for (const branch of [historyPath, destination.historyPath]) {
-      if (recreated) {
+    if (changed === 'new histories') {
+      for (const branch of [historyPath, destination.historyPath]) {
         await expect(fs.readFile(path.join(branch, 'node.json'), 'utf8')).resolves.toBe('replacement history')
-      } else {
-        await expect(fs.stat(branch)).rejects.toHaveProperty('code', 'ENOENT')
       }
     }
-    await expect(fs.readFile(destinationPath, 'utf8')).resolves.toBe('old')
+    if (changed === 'replaced file') {
+      await expect(fs.stat(destination.historyPath)).rejects.toHaveProperty('code', 'ENOENT')
+    }
+    if (changed !== 'unchanged') {
+      const pending = path.join(storeRoot, 'pending')
+      const [staging] = await fs.readdir(pending)
+      await expect(fs.readFile(path.join(pending, staging, 'history', 'revisions', revisionId, 'content'))).resolves.toEqual(
+        Buffer.alloc(originalNode.fingerprint.size)
+      )
+    } else {
+      await expect(fs.stat(historyPath)).rejects.toHaveProperty('code', 'ENOENT')
+      await expect(store.listRevisions(user, destinationSpace, 10)).resolves.toEqual([expect.objectContaining({ revisionId })])
+      await expect(fs.readdir(path.join(storeRoot, 'pending'))).resolves.toEqual([])
+    }
+    await expect(fs.readFile(destinationPath, 'utf8')).resolves.toBe(changed === 'replaced file' ? 'new file' : 'old')
+  })
+
+  it('restores a folder across spaces and keeps the replaced folder history in its trash', async () => {
+    const folder = 'folder'
+    const sourcePath = path.join(SpaceModel.getTrashPath('project'), folder)
+    const destinationPath = path.join(SpaceModel.getFilesPath('other-space'), folder)
+    const replacedPath = path.join(SpaceModel.getTrashPath('other-space'), folder)
+    const sourceScope = { spaceId: 11, path: folder, inTrash: true }
+    const destinationScope = { id: 12, alias: 'other-space', dbFile: { spaceId: 12, path: folder, inTrash: false } } as SpaceEnv
+    const replacedScope = { spaceId: 12, path: folder, inTrash: true }
+    const source = store.resolveTrashTarget(sourceScope, sourcePath)
+    const destination = await store.target(user, destinationScope, destinationPath)
+    const replaced = store.resolveTrashTarget(replacedScope, replacedPath)
+    if (!source || !destination || !replaced) throw new Error('Missing folder move targets')
+
+    await fs.mkdir(sourcePath, { recursive: true })
+    await fs.mkdir(source.historyPath, { recursive: true })
+    await fs.rename(filePath, path.join(sourcePath, 'source.txt'))
+    const sourceFileHistory = path.join(source.historyPath, 'source.txt')
+    await fs.rename(historyPath, sourceFileHistory)
+    const [revisionId] = await createRevisions(sourceFileHistory, originalNode, 1)
+
+    await fs.mkdir(destinationPath, { recursive: true })
+    await fs.mkdir(path.dirname(replacedPath), { recursive: true })
+    await fs.writeFile(path.join(destinationPath, 'replaced.txt'), 'replaced')
+    const replacedFileHistory = path.join(destination.historyPath, 'replaced.txt')
+    await fs.mkdir(replacedFileHistory, { recursive: true })
+    await fs.writeFile(path.join(replacedFileHistory, 'node.json'), JSON.stringify(originalNode))
+    await createRevisions(replacedFileHistory, originalNode, 1)
+
+    const rename = fs.rename
+    const sourcePending = path.join(source.storeRoot, 'pending')
+    const renameSpy = vi.spyOn(fs, 'rename').mockImplementation((from, to) => {
+      if (typeof from === 'string' && from.startsWith(sourcePending + path.sep) && to === destination.historyPath) {
+        return Promise.reject(Object.assign(new Error('Cross-device rename'), { code: 'EXDEV' }))
+      }
+      return rename(from, to)
+    })
+    const active = { scope: destinationScope, path: destinationPath }
+    try {
+      await versions.moveWithHistory(user, { scope: sourceScope, path: sourcePath }, active, async (observeCopy) => {
+        // A task overwrite sends the occupied destination to its own trash before publishing the incoming folder.
+        await versions.moveWithHistory(user, active, { scope: replacedScope, path: replacedPath }, () => fs.rename(destinationPath, replacedPath))
+        const stagedPath = path.join(SpaceModel.getTmpPath(destinationScope.alias), folder)
+        await fs.mkdir(path.dirname(stagedPath), { recursive: true })
+        await fs.cp(sourcePath, stagedPath, { recursive: true })
+        await observeCopy?.(stagedPath)
+        await fs.rename(stagedPath, destinationPath)
+        await fs.rm(sourcePath, { recursive: true })
+      })
+      expect(renameSpy).toHaveBeenCalledWith(expect.stringContaining(sourcePending + path.sep), destination.historyPath)
+      const destinationPending = path.join(destination.storeRoot, 'pending')
+      expect(renameSpy).toHaveBeenCalledWith(expect.stringContaining(destinationPending + path.sep), destination.historyPath)
+      await expect(fs.readdir(sourcePending)).resolves.toEqual([])
+      await expect(fs.readdir(destinationPending)).resolves.toEqual([])
+    } finally {
+      renameSpy.mockRestore()
+    }
+
+    await expect(fs.stat(source.historyPath)).rejects.toHaveProperty('code', 'ENOENT')
+    await expect(fs.readdir(destination.historyPath)).resolves.toEqual(['source.txt'])
+    await expect(fs.readFile(path.join(destinationPath, 'source.txt'), 'utf8')).resolves.toBe('old')
+    await expect(fs.stat(path.join(destination.historyPath, 'source.txt', 'revisions', revisionId, 'content'))).resolves.toBeDefined()
+    await expect(fs.readFile(path.join(replacedPath, 'replaced.txt'), 'utf8')).resolves.toBe('replaced')
+    await expect(fs.stat(path.join(replaced.historyPath, 'replaced.txt', 'revisions', revisionId, 'content'))).resolves.toBeDefined()
+    expect(cache.set).toHaveBeenCalledWith(source.quotaEventKey, true, CACHE_QUOTA_TTL)
+    expect(cache.set).toHaveBeenCalledWith(destination.quotaEventKey, true, CACHE_QUOTA_TTL)
   })
 
   it('detaches a stale history at the first directory created by recursive mkdir', async () => {
     await fs.unlink(filePath)
     const directory = { ...space, realPath: path.join(filePath, 'nested') } as SpaceEnv
 
-    await versions.createDirectoryWithHistory(user, directory, () => fs.mkdir(directory.realPath, { recursive: true }))
+    await versions.createDirectoryWithHistory(user, directory)
 
     await expect(fs.stat(historyPath)).rejects.toHaveProperty('code', 'ENOENT')
     await expect(fs.readdir(path.join(storeRoot, 'detached'))).resolves.toHaveLength(1)
     expect((await fs.stat(directory.realPath)).isDirectory()).toBe(true)
   })
 
-  it('detaches a stale history after a successful creation at the same path', async () => {
+  it.each(['requested', 'chosen'])('detaches a stale history after a successful creation at the %s path', async (destination) => {
     await fs.unlink(filePath)
+    if (destination === 'chosen') space.realPath = path.join(root, 'requested.txt')
 
-    await versions.createWithHistory(user, space, () => fs.writeFile(filePath, 'new file', { flag: 'wx' }))
+    await versions.createWithHistory(
+      user,
+      space,
+      () => fs.writeFile(filePath, 'new file', { flag: 'wx' }),
+      destination === 'chosen' ? { destinationPath: filePath } : undefined
+    )
 
     await expect(fs.stat(historyPath)).rejects.toHaveProperty('code', 'ENOENT')
     const [detached] = await fs.readdir(path.join(storeRoot, 'detached'))
     expect(JSON.parse(await fs.readFile(path.join(storeRoot, 'detached', detached, 'node.json'), 'utf8'))).toEqual(originalNode)
     await expect(fs.readFile(filePath, 'utf8')).resolves.toBe('new file')
+  })
+
+  it('keeps the previous history when creation is cancelled during recovery', async () => {
+    await fs.unlink(filePath)
+    const controller = new AbortController()
+    const reason = new Error('Cancelled')
+    const create = vi.fn(() => fs.writeFile(filePath, 'new file', { flag: 'wx' }))
+    const recover = vi.spyOn(store, 'recoverMovesBeforeMutation').mockImplementationOnce(async () => {
+      controller.abort(reason)
+    })
+    try {
+      await expect(versions.createWithHistory(user, space, create, { signal: controller.signal })).rejects.toBe(reason)
+      expect(create).not.toHaveBeenCalled()
+      await expect(fs.stat(path.join(historyPath, 'node.json'))).resolves.toBeDefined()
+    } finally {
+      recover.mockRestore()
+    }
   })
 
   it('detaches the original history after removing the file', async () => {
@@ -1190,6 +1810,7 @@ describe(FilesVersionStore.name, () => {
       finishCacheWrite = resolve
     })
     cache.set.mockReturnValueOnce(cacheWrite)
+    const journal = operation === 'copy' ? vi.spyOn(store, 'journalMove').mockResolvedValueOnce(undefined) : undefined
     try {
       await versions.moveWithHistory(user, { scope: space, path: sourcePath }, { scope: space, path: destinationPath }, async () => {
         if (operation === 'rename') return fs.rename(sourcePath, destinationPath)
@@ -1199,23 +1820,22 @@ describe(FilesVersionStore.name, () => {
       await vi.waitFor(() => expect(cache.set).toHaveBeenCalledOnce())
     } finally {
       finishCacheWrite(true)
+      journal?.mockRestore()
     }
 
     const metadata = JSON.parse(await fs.readFile(path.join(destination.historyPath, 'tracked.txt', 'node.json'), 'utf8')) as FileVersionNode
     expect(metadata.fingerprint).toEqual(trackedNode.fingerprint)
     expect(metadata.author).toEqual(originalNode.author)
     const next = await store.prepareWrite(user, space, path.join(destinationPath, 'reused.txt'))
-    expect(next?.preparedRevision?.revision).toMatchObject({ lineageId: reusedNode.lineageId, author: null, writtenAt: null })
+    expect(next?.publishedRevision?.revision).toMatchObject({ lineageId: reusedNode.lineageId, author: null, writtenAt: null })
 
     const trackedRelativePath = path.join('moved', 'tracked.txt')
-    await vi.waitFor(() => expect(cache.set).toHaveBeenCalledTimes(2))
-    for (const relativePath of [trackedRelativePath, path.join('moved', 'reused.txt')]) {
-      expect(cache.set).toHaveBeenCalledWith(
-        expect.stringContaining(FILE_VERSION_CACHE_PREFIX),
-        expect.objectContaining({ target: { ...destination.location, relativePath } }),
-        FILE_VERSION_CACHE_TTL
-      )
-    }
+    expect(cache.set).toHaveBeenCalledOnce()
+    expect(cache.set).toHaveBeenCalledWith(
+      expect.stringContaining(FILE_VERSION_CACHE_PREFIX),
+      expect.objectContaining({ target: { ...destination.location, relativePath: trackedRelativePath } }),
+      FILE_VERSION_CACHE_TTL
+    )
     const trackedMarker = cache.set.mock.calls.find(([, marker]) => marker.target.relativePath === trackedRelativePath)
     if (!trackedMarker) throw new Error('Missing retention marker')
     const [key, marker] = trackedMarker

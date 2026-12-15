@@ -127,6 +127,7 @@ export class FilesManager {
     // If tmpPath is used, we lock the final destination during the transfer
     // space.realPath is replaced by tmpPath (if allowed). If the move operation failed, we remove the tmp file
     this.checkNotTrashRepository(space)
+    const writePath = options?.tmpPath || space.realPath
     const fExists = await isPathExists(space.realPath)
     const fTmpExists = options?.tmpPath ? await isPathExists(options.tmpPath) : false
     if (fExists && req.method === HTTP_METHOD.POST) {
@@ -141,7 +142,7 @@ export class FilesManager {
     const range = contentRange === undefined ? undefined : parseContentRange(contentRange)
     const startRange = range?.start ?? 0
     if (range) {
-      const currentSize = fExists || fTmpExists ? await fileSize(options?.tmpPath || space.realPath) : 0
+      const currentSize = fExists || fTmpExists ? await fileSize(writePath) : 0
       if (startRange !== currentSize) {
         throw new FileError(HttpStatus.BAD_REQUEST, 'Content-range : start offset does not match the current file size')
       }
@@ -189,54 +190,52 @@ export class FilesManager {
       fileLock = lock
     }
     const fileEventAction = fExists ? ACTION.UPDATE : ACTION.ADD
-    let fileWritten = false
-    let versionWrite: FileVersionWrite | undefined
     try {
       // todo: check file in db to update
+      let versionWrite: FileVersionWrite | undefined
       let checksum: string | undefined
-      if (!range && !options?.tmpPath) {
-        versionWrite = await this.filesVersions.prepareWrite(user, space, space.realPath)
-      }
-      if (options?.checksumAlg) {
-        checksum = await writeUploadFromStreamAndChecksum(options?.tmpPath || space.realPath, req.raw, options.checksumAlg, { limiter: fileLimiter })
-      } else {
-        await writeUploadFromStream(options?.tmpPath || space.realPath, req.raw, { limiter: fileLimiter })
-      }
-      fileLimiter.assertComplete()
-      if (options?.tmpPath) {
-        await options.validateTmpFile?.({ tmpPath: options.tmpPath, realPath: space.realPath, checksum })
-        try {
-          // ensure parent path exists
-          await makeDir(path.dirname(space.realPath), true)
-          if (!range) {
-            versionWrite = await this.filesVersions.prepareWrite(user, space, space.realPath, options.tmpPath)
-          }
-          // move the uploaded file to destination
-          await publishStagedUpload(options.tmpPath, space.realPath, true)
-          fileWritten = true
-        } catch (e) {
-          // cleanup tmp file
-          await removeFiles(options.tmpPath).catch((error) =>
-            this.logger.warn({ tag: this.saveStream.name, msg: `Failed to remove temporary upload: ${toErrorMessage(error)}` })
-          )
-          this.logger.error({ tag: this.saveStream.name, msg: `unable to move ${options.tmpPath} -> ${space.realPath} : ${toErrorMessage(e)}` })
-          if (e instanceof FileError) throw e
-          throw new FileError(HttpStatus.INTERNAL_SERVER_ERROR, 'Unable to move tmp file to dst file')
+      try {
+        // Opening the destination for a direct upload can truncate it before the first byte is written.
+        if (!range && !options?.tmpPath) {
+          versionWrite = await this.filesVersions.prepareWrite(user, space, space.realPath)
         }
-      } else {
-        fileWritten = true
+        if (options?.checksumAlg) {
+          checksum = await writeUploadFromStreamAndChecksum(writePath, req.raw, options.checksumAlg, { limiter: fileLimiter })
+        } else {
+          await writeUploadFromStream(writePath, req.raw, { limiter: fileLimiter })
+        }
+        fileLimiter.assertComplete()
+        if (options?.tmpPath) {
+          await options.validateTmpFile?.({ tmpPath: options.tmpPath, realPath: space.realPath, checksum })
+          try {
+            const destinationParent = dirName(space.realPath)
+            if (!(await isPathExists(destinationParent))) {
+              await this.filesVersions.createDirectoryWithHistory(user, space, destinationParent)
+            }
+            if (!range) {
+              versionWrite = await this.filesVersions.prepareWrite(user, space, space.realPath, options.tmpPath)
+            }
+            await publishStagedUpload(options.tmpPath, space.realPath, true)
+          } catch (e) {
+            // cleanup tmp file
+            await removeFiles(options.tmpPath).catch((error) =>
+              this.logger.warn({ tag: this.saveStream.name, msg: `Failed to remove temporary upload: ${toErrorMessage(error)}` })
+            )
+            this.logger.error({ tag: this.saveStream.name, msg: `unable to move ${options.tmpPath} -> ${space.realPath} : ${toErrorMessage(e)}` })
+            if (e instanceof FileError) throw e
+            throw new FileError(HttpStatus.INTERNAL_SERVER_ERROR, 'Unable to move tmp file to dst file')
+          }
+        }
+      } catch (error) {
+        if (versionWrite) await this.filesVersions.recordFailedWrite(versionWrite)
+        throw error
       }
-      if (options?.checksumAlg) {
-        return checksum!
-      }
-      return fExists
+
+      // Keep the published archive if an event listener throws.
+      const versionTarget = versionWrite && (await this.filesVersions.recordWrite(versionWrite, user))
+      FileEvent.emit('event', { user, space, action: fileEventAction, rPath: space.realPath, ...(versionTarget && { versionTarget }) })
+      return options?.checksumAlg ? checksum! : fExists
     } finally {
-      if (fileWritten) {
-        const versionTarget = versionWrite && (await this.filesVersions.recordWrite(versionWrite, user))
-        FileEvent.emit('event', { user, space, action: fileEventAction, rPath: space.realPath, ...(versionTarget && { versionTarget }) })
-      } else if (versionWrite) {
-        await this.filesVersions.recordFailedWrite(versionWrite)
-      }
       if (fileLock) {
         try {
           await this.filesLockManager.removeLock(space.dbFile, fileLock)
@@ -378,9 +377,7 @@ export class FilesManager {
             fileLock = persistentLock[1]
           }
 
-          let fileWritten = false
           let versionWrite: FileVersionWrite | undefined
-          let versionTarget: FileVersionLocation | undefined
           try {
             const fileLimiter = uploadLimiter.createFileLimiter()
             await writeUploadFromStream(tmpFile, part.file, { limiter: fileLimiter })
@@ -396,16 +393,14 @@ export class FilesManager {
               await this.delete(user, dstParentSpaceToDeleteBeforeMove)
             }
             if (!(await isPathExists(dstDir))) {
-              await makeDir(dstDir, true)
+              await this.filesVersions.createDirectoryWithHistory(user, space, dstDir)
             }
             // POST keeps creation-only semantics while PUT/PATCH replace the destination.
             versionWrite = await this.filesVersions.prepareWrite(user, space, dstFile, tmpFile)
             await publishStagedUpload(tmpFile, dstFile, !postMethod)
-            fileWritten = true
-            versionTarget = await this.filesVersions.recordWrite(versionWrite, user)
           } catch (e) {
-            if (!fileWritten && versionWrite) await this.filesVersions.recordFailedWrite(versionWrite)
-            // Remove the upload temporary file independently of the prepared revision.
+            if (versionWrite) await this.filesVersions.recordFailedWrite(versionWrite)
+            // Clean up the temporary upload after handling any published revision.
             await removeFiles(tmpFile).catch((error) =>
               this.logger.warn({ tag: this.saveMultipart.name, ...toErrorLog(error, `Failed to remove temporary upload ${tmpFile}`) })
             )
@@ -416,20 +411,17 @@ export class FilesManager {
               throw maxFileSizeExceededError()
             }
             throw e
-          } finally {
-            if (fileWritten) {
-              // Emit only after the final destination has been written or moved into place.
-              const fileEventAction: ACTION = patchMethod || (dstExists && !dstIsDir) ? ACTION.UPDATE : ACTION.ADD
-              FileEvent.emit('event', {
-                user,
-                space,
-                action: fileEventAction,
-                rPath: dstFile,
-                ...(versionTarget && { versionTarget }),
-                ...(patchMethod && { source: 'editor' as const })
-              })
-            }
           }
+
+          const versionTarget = await this.filesVersions.recordWrite(versionWrite, user)
+          FileEvent.emit('event', {
+            user,
+            space,
+            action: patchMethod || (dstExists && !dstIsDir) ? ACTION.UPDATE : ACTION.ADD,
+            rPath: dstFile,
+            ...(versionTarget && { versionTarget }),
+            ...(patchMethod && { source: 'editor' as const })
+          })
         } finally {
           if (!patchMethod && created && fileLock) {
             try {
@@ -551,7 +543,7 @@ export class FilesManager {
     }
     await this.filesLockManager.checkConflicts(space.dbFile, dav?.depth || DEPTH.RESOURCE, { userId: user.id, lockTokens: dav?.lockTokens })
     if (recursive) {
-      await this.filesVersions.createDirectoryWithHistory(user, space, () => makeDir(space.realPath, true))
+      await this.filesVersions.createDirectoryWithHistory(user, space)
     } else {
       await this.filesVersions.createWithHistory(user, space, async () => {
         await makeDir(space.realPath, false)
@@ -668,7 +660,7 @@ export class FilesManager {
 
     if (!destinationParentExists) {
       try {
-        await this.filesVersions.createDirectoryWithHistory(user, dstSpace, () => makeDir(destinationParentPath, true), destinationParentPath)
+        await this.filesVersions.createDirectoryWithHistory(user, dstSpace, destinationParentPath)
       } catch (e) {
         this.logger.error({
           tag: this.copyMove.name,
@@ -696,11 +688,11 @@ export class FilesManager {
         user,
         { scope: srcSpace, path: srcSpace.realPath },
         { scope: dstSpace, path: dstSpace.realPath },
-        async () => {
+        async (observeCopy) => {
           if (useTaskTransfer && signal) {
-            return this.filesTasksTransfer.move(user, srcSpace, dstSpace, effectiveOverwrite, isDir, signal, deleteDestination)
+            return this.filesTasksTransfer.move(user, srcSpace, dstSpace, effectiveOverwrite, isDir, signal, deleteDestination, observeCopy)
           }
-          return moveFilesWithCleanup(srcSpace.realPath, dstSpace.realPath, effectiveOverwrite)
+          return moveFilesWithCleanup(srcSpace.realPath, dstSpace.realPath, effectiveOverwrite, observeCopy)
         }
       )
       // emit a file event when the source space is different from the destination space
@@ -837,14 +829,21 @@ export class FilesManager {
           user,
           { scope: space, path: space.realPath },
           { scope: destinationDbFile, path: trashFile },
-          async () => {
+          async (observeCopy) => {
             if (isTaskContext) {
-              return this.filesTasksTransfer.delete(user.id, space, trashFile, trashTarget.temporaryRoot, isDir, signal, () =>
-                this.moveExistingTrashFile(user, trashFile, destinationDbFile)
+              return this.filesTasksTransfer.delete(
+                user.id,
+                space,
+                trashFile,
+                trashTarget.temporaryRoot,
+                isDir,
+                signal,
+                () => this.moveExistingTrashFile(user, trashFile, destinationDbFile),
+                observeCopy
               )
             }
             await this.moveExistingTrashFile(user, trashFile, destinationDbFile)
-            return moveFilesWithCleanup(space.realPath, trashFile, true)
+            return moveFilesWithCleanup(space.realPath, trashFile, true, observeCopy)
           }
         )
         // emit an event for the file or directory moved to the trash
@@ -898,8 +897,7 @@ export class FilesManager {
         signal,
         onProgress: isTaskContext ? this.filesTasksTransfer.createByteProgressHandler(space) : undefined
       })
-      signal?.throwIfAborted()
-      await moveFiles(tmpPath, dstPath)
+      await this.filesVersions.createWithHistory(user, space, () => moveFiles(tmpPath, dstPath), { destinationPath: dstPath, signal })
     } catch (e) {
       await removeFiles(tmpPath).catch((err: Error) =>
         this.logger.error({ tag: this.downloadFromUrl.name, msg: `unable to remove ${tmpPath} : ${toErrorMessage(err)}` })
@@ -959,7 +957,7 @@ export class FilesManager {
         await createTar(tmpPath, entries, dto.compression, signal, onProgress, maxArchiveSize)
       }
       if (dto.compressInDirectory) {
-        await moveFiles(tmpPath, dstPath)
+        await this.filesVersions.createWithHistory(user, space, () => moveFiles(tmpPath, dstPath), { destinationPath: dstPath, signal })
       }
     } catch (e) {
       await removeFiles(tmpPath).catch((err: Error) =>
@@ -1020,7 +1018,7 @@ export class FilesManager {
       if (await isPathExists(dstPath)) {
         throw new FileError(HttpStatus.CONFLICT, 'The destination already exists')
       }
-      await moveFiles(tmpPath, dstPath)
+      await this.filesVersions.createWithHistory(user, space, () => moveFiles(tmpPath, dstPath), { destinationPath: dstPath, signal })
     } catch (e) {
       await removeFiles(tmpPath).catch((err: Error) =>
         this.logger.error({ tag: this.decompress.name, msg: `unable to remove ${tmpPath} : ${toErrorMessage(err)}` })

@@ -305,6 +305,7 @@ describe(FilesTasksTransfer.name, () => {
     const signal = new AbortController().signal
     const beforeCommit = vi.fn()
     const beforeTransfer = vi.fn()
+    const observeCopy = vi.fn()
     const content = 'content'
     const temporaryPath = filesUtils.temporaryFilePath(stagingDir, userId, dstPath, FILE_OPERATION.MOVE, taskId)
     let transferredBytes = 0
@@ -317,6 +318,7 @@ describe(FilesTasksTransfer.name, () => {
     await moveAbortable({
       beforeCommit,
       beforeTransfer,
+      observeCopy,
       onProgress: (bytes: number) => {
         transferredBytes += bytes
       },
@@ -329,6 +331,7 @@ describe(FilesTasksTransfer.name, () => {
     expect(transferredBytes).toBe(Buffer.byteLength(content))
     expect(renameSpy).toHaveBeenNthCalledWith(1, srcPath, dstPath)
     expect(renameSpy).toHaveBeenNthCalledWith(2, temporaryPath, dstPath)
+    expect(observeCopy.mock.calls).toEqual([[temporaryPath], [dstPath]])
     await expect(readFile(dstPath, 'utf8')).resolves.toBe(content)
     await expect(access(srcPath)).rejects.toMatchObject({ code: 'ENOENT' })
     await expect(readdir(stagingDir)).resolves.toEqual([])

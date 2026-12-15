@@ -42,16 +42,17 @@ export interface FileVersionRevision extends FileVersionNode {
 
 export type FileVersionIncomingFile = { path: string } | { size: number }
 
-export interface FileVersionPreparedRevision {
+export interface FileVersionPublishedRevision {
   directory: string
   revision: FileVersionRevision
+  firstUnattributed: boolean
 }
 
 export interface FileVersionWrite {
   target: FileVersionTarget
   previous: FileVersionFingerprint | undefined
   staged: FileVersionFingerprint | undefined
-  preparedRevision?: FileVersionPreparedRevision
+  publishedRevision?: FileVersionPublishedRevision
 }
 
 export interface FileVersionMutationTarget {
@@ -60,6 +61,11 @@ export interface FileVersionMutationTarget {
 }
 
 export type FileVersionDetachTarget = { user: UserModel; space: SpaceEnv } | { dbFile: FileDBProps; realPath: string }
+
+export interface FileVersionCreationOptions {
+  destinationPath?: string
+  signal?: AbortSignal
+}
 
 export interface FileVersionHistoryIdentity {
   dev: bigint
@@ -75,11 +81,19 @@ export interface FileVersionDetachGuard {
 export interface FileVersionMove {
   source: FileVersionTarget
   historyIdentity: FileVersionHistoryIdentity
+  repositoryTransfer?: {
+    originalHistoryPath: string
+    sourceFile: FileVersionFingerprint
+    copiedFile?: FileVersionFingerprint
+    destinationHistoryIdentity?: FileVersionHistoryIdentity
+  }
 }
 
+export type FileVersionMoveEndpoint = Pick<FileVersionLocation, 'relativePath' | 'inTrash'>
+
 export interface FileVersionMoveIntent {
-  source: FileVersionLocation
-  destination: FileVersionLocation
+  source: FileVersionMoveEndpoint
+  destination: FileVersionMoveEndpoint
   fileIdentity: Pick<FileVersionFingerprint, 'dev' | 'ino'>
   historyIdentity: Pick<FileVersionFingerprint, 'dev' | 'ino'>
   destinationHistoryIdentity?: Pick<FileVersionFingerprint, 'dev' | 'ino'>
@@ -88,6 +102,8 @@ export interface FileVersionMoveIntent {
 export interface FileVersionMoveJournal {
   path: string
   intent: FileVersionMoveIntent
+  source: FileVersionTarget
+  destination: FileVersionTarget
 }
 
 export interface FileVersionMarker {

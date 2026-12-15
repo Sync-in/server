@@ -1,6 +1,6 @@
 import type { FileTask } from '../models/file-task.js'
 import type { FILE_OPERATION } from '../../core/constants/operations.js'
-import type { CopyMoveDestinationMode } from '../../core/interfaces/copy-move-file.interface.js'
+import type { CopyMoveDestinationMode, FileMoveCopyObserver } from '../../core/interfaces/copy-move-file.interface.js'
 
 export interface FileTasksPollResponse {
   active: FileTask[]
@@ -11,6 +11,7 @@ export interface FileTaskTransferOptions {
   beforeCommit?: () => Promise<void>
   beforeTransfer?: () => Promise<void>
   executionId: string
+  observeCopy?: FileMoveCopyObserver
   onTransferStart?: () => void
   onProgress?: (bytes: number) => void
   operation: FILE_OPERATION
