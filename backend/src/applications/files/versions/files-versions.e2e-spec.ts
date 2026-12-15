@@ -982,21 +982,22 @@ describe('File versioning over WebDAV (e2e)', () => {
       await app.getHttpAdapter().getInstance().ready()
       configuration.applications.files.usersPath = root
       versions.minFreeSpace = 0
+      const login = 'sync-in'
       const fileName = `versioned-${crypto.randomUUID()}.txt`
-      const filePath = path.join(UserModel.getFilesPath('jo'), fileName)
-      const storeRoot = path.join(UserModel.getHomePath('jo'), FILES_VERSIONS_NATIVE_DIRECTORY)
+      const filePath = path.join(UserModel.getFilesPath(login), fileName)
+      const storeRoot = path.join(UserModel.getHomePath(login), FILES_VERSIONS_NATIVE_DIRECTORY)
       const history = path.join(storeRoot, 'active', fileName)
       await fs.mkdir(path.dirname(filePath), { recursive: true })
 
       const url = `/webdav/personal/${fileName}`
-      const authorization = 'Basic am86cGFzc3dvcmQ='
+      const authorization = `Basic ${Buffer.from(`${login}:password`).toString('base64')}`
       const http = app.getHttpAdapter().getInstance()
       const put = (body: string) => http.inject({ method: 'PUT', url, headers: { authorization, 'content-type': 'text/plain' }, body })
       const created = await put('original')
       expect(created.statusCode, created.body).toBe(201)
       const nodePath = path.join(history, 'node.json')
       const initialNode = await fs.readFile(nodePath, 'utf8')
-      expect(JSON.parse(initialNode).author.login).toBe('jo')
+      expect(JSON.parse(initialNode).author.login).toBe(login)
 
       const mtime = new Date('2020-01-01T12:00:00Z')
       const patched = await http.inject({
@@ -1020,7 +1021,7 @@ describe('File versioning over WebDAV (e2e)', () => {
       const revisionDir = path.join(revisions, revisionIds[0])
       expect(JSON.parse(await fs.readFile(path.join(revisionDir, 'revision.json'), 'utf8'))).toMatchObject({
         lineageId: JSON.parse(initialNode).lineageId,
-        author: { login: 'jo' },
+        author: { login },
         writtenAt: null
       })
       await expect(fs.readFile(path.join(revisionDir, 'content'), 'utf8')).resolves.toBe('original')
