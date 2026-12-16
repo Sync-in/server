@@ -101,7 +101,7 @@ export const configLogger = (loggerConfig: LoggerConfig) => {
         return 'silent'
       }
       if (res.statusCode >= 400 && res.statusCode < 500) {
-        return 'warn'
+        return res.statusCode === 404 ? 'info' : 'warn'
       } else if (res.statusCode >= 500 || err) {
         return 'error'
       }
