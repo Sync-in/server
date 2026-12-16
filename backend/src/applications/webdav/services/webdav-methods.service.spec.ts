@@ -1280,13 +1280,15 @@ describe('WebDAVMethods', () => {
         expect(res.body).toBe('/webdav/unknown')
       })
 
-      it('should return 403 for a forbidden destination before checking the filesystem', async () => {
+      it.each(['COPY', 'MOVE'] as const)('should return 403 for a forbidden %s destination before checking its ETag', async (method) => {
+        const destination = '/webdav/test/dest.txt'
         webDAVSpaces.spaceEnv.mockRejectedValueOnce(new FileError(HttpStatus.FORBIDDEN, 'Space is disabled'))
         const req = createBaseRequest({
-          method: 'COPY',
+          method,
           dav: {
             ...createBaseRequest().dav,
-            copyMove: { destination: '/webdav/test/dest.txt', isMove: false, overwrite: false }
+            copyMove: { destination, isMove: method === 'MOVE', overwrite: false },
+            ifHeaders: [{ path: destination, etag: { value: 'W/"expected"', mustMatch: true } }]
           }
         })
         const res = createMockResponse()
@@ -1295,7 +1297,9 @@ describe('WebDAVMethods', () => {
 
         expect(res.statusCode).toBe(HttpStatus.FORBIDDEN)
         expect(res.body).toBe('Space is disabled')
+        expect(webDAVSpaces.spaceEnv).toHaveBeenCalledExactlyOnceWith(req.user, destination)
         expect(isPathExists).not.toHaveBeenCalled()
+        expect(genEtag).not.toHaveBeenCalled()
         expect(filesManager.copyMove).not.toHaveBeenCalled()
       })
     })
@@ -1417,30 +1421,32 @@ describe('WebDAVMethods', () => {
       })
     })
 
-    describe('If-Headers on destination', () => {
-      it('should return early when evaluateIfHeaders fails for destination', async () => {
+    describe('If-Headers on copy and move', () => {
+      it('should allow copying when an untagged ETag matches only the source', async () => {
         const dstSpace = {
           ...createBaseRequest().space,
           url: '/webdav/test/dest.txt',
           realPath: '/real/path/to/dest.txt',
           dbFile: { path: 'dest.txt', spaceId: 1, inTrash: false }
         }
-        webDAVSpaces.spaceEnv.mockResolvedValue(dstSpace)
-        vi.spyOn<any, any>(service, 'evaluateIfHeaders').mockResolvedValue(false)
+        webDAVSpaces.spaceEnv.mockResolvedValueOnce(dstSpace)
+        const sourceEtag = 'W/"source-etag"'
         const req = createBaseRequest({
           method: 'COPY',
           dav: {
             ...createBaseRequest().dav,
-            copyMove: { destination: '/webdav/test/dest.txt', isMove: false, overwrite: true },
-            ifHeaders: [{ path: '/webdav/test/dest.txt', etag: { value: 'W/"wrong"', mustMatch: true } }]
+            copyMove: { destination: dstSpace.url, isMove: false, overwrite: true },
+            ifHeaders: [{ etag: { value: sourceEtag, mustMatch: true } }]
           }
         })
+        vi.mocked(genEtag).mockImplementationOnce((_stats, realPath) => (realPath === req.space.realPath ? sourceEtag : 'W/"destination-etag"'))
         const res = createMockResponse()
 
-        const result = await service.copyMove(req, res)
+        await service.copyMove(req, res)
 
-        expect(result).toBeUndefined()
-        expect(filesManager.copyMove).not.toHaveBeenCalled()
+        expect(res.statusCode).toBe(HttpStatus.NO_CONTENT)
+        expect(genEtag).toHaveBeenCalledExactlyOnceWith(null, req.space.realPath)
+        expect(filesManager.copyMove).toHaveBeenCalledExactlyOnceWith(req.user, req.space, dstSpace, false, true, false, expect.any(Object))
       })
 
       it('should return 412 when the destination If-Header condition fails', async () => {
@@ -1713,6 +1719,40 @@ describe('WebDAVMethods', () => {
         const result = await (service as any).evaluateIfHeaders(req, res)
 
         expect(result).toBe(true)
+      })
+
+      it('should accept a tagged list containing only Not DAV:no-lock without resolving the resource', async () => {
+        const req = createBaseRequest({
+          dav: {
+            ...createBaseRequest().dav,
+            ifHeaders: [{ path: '/webdav/test/tagged.txt', noLock: { mustMatch: false } }]
+          }
+        })
+        const res = createMockResponse()
+
+        await expect((service as any).evaluateIfHeaders(req, res)).resolves.toBe(true)
+
+        expect(webDAVSpaces.spaceEnv).not.toHaveBeenCalled()
+      })
+
+      it('should still evaluate an ETag next to Not DAV:no-lock in a tagged list', async () => {
+        const taggedPath = '/webdav/test/tagged.txt'
+        const taggedSpace = { ...createBaseRequest().space, realPath: '/real/path/to/tagged.txt' }
+        webDAVSpaces.spaceEnv.mockResolvedValueOnce(taggedSpace)
+        vi.mocked(genEtag).mockReturnValueOnce('W/"actual"')
+        const req = createBaseRequest({
+          dav: {
+            ...createBaseRequest().dav,
+            ifHeaders: [{ path: taggedPath, noLock: { mustMatch: false }, etag: { value: 'W/"expected"', mustMatch: true } }]
+          }
+        })
+        const res = createMockResponse()
+
+        await expect((service as any).evaluateIfHeaders(req, res)).resolves.toBe(false)
+
+        expect(res.statusCode).toBe(HttpStatus.PRECONDITION_FAILED)
+        expect(webDAVSpaces.spaceEnv).toHaveBeenCalledExactlyOnceWith(req.user, taggedPath)
+        expect(genEtag).toHaveBeenCalledExactlyOnceWith(null, taggedSpace.realPath)
       })
 
       it('should let a list with a missing lock token fall back to (Not <DAV:no-lock>)', async () => {

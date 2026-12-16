@@ -388,7 +388,6 @@ export class WebDAVMethods {
     return res.status(HttpStatus.CREATED).send()
   }
 
-  @IfHeaderDecorator()
   async copyMove(req: FastifyDAVSpaceRequest, res: FastifyReply) {
     let dstSpace: SpaceEnv | null = null
     try {
@@ -397,17 +396,9 @@ export class WebDAVMethods {
         this.logger.warn({ tag: this.copyMove.name, msg: `Space not found for destination : ${req.dav.copyMove!.destination}` })
         return res.status(HttpStatus.NOT_FOUND).send(req.dav.copyMove!.destination)
       }
+      // Untagged If conditions apply to the request URI (RFC 4918 section 10.4.2).
+      if (!(await this.evaluateIfHeaders(req, res, dstSpace))) return
       const dstExisted = await isPathExists(dstSpace.realPath)
-      // We must evaluate the if-headers on the destination
-      const fakeDstReq = {
-        dav: { ...req.dav, url: req.dav.copyMove!.destination },
-        user: req.user,
-        space: dstSpace
-      } as FastifyDAVSpaceRequest
-      if (!(await this.evaluateIfHeaders(fakeDstReq, res))) {
-        // if there is an error, the response is generated inside the `evaluateIfHeaders` function
-        return
-      }
       await this.filesManager.copyMove(req.user, req.space, dstSpace, req.dav.copyMove!.isMove, req.dav.copyMove!.overwrite, false, {
         depth: req.dav.depth as LOCK_DEPTH,
         lockTokens: extractAllTokens(req.dav.ifHeaders)
@@ -418,7 +409,7 @@ export class WebDAVMethods {
     }
   }
 
-  protected async evaluateIfHeaders(req: FastifyDAVSpaceRequest, res: FastifyReply): Promise<boolean> {
+  protected async evaluateIfHeaders(req: FastifyDAVSpaceRequest, res: FastifyReply, dstSpace?: SpaceEnv): Promise<boolean> {
     if (!req.dav.ifHeaders) return true
     const errors: string[] = []
     let lastPath: string | null = null
@@ -428,11 +419,18 @@ export class WebDAVMethods {
     let atLeastOneOk = false
 
     for (const condition of req.dav.ifHeaders) {
+      // DAV:no-lock never matches (RFC 4918 section 10.4.8).
+      if (condition.noLock?.mustMatch) {
+        errors.push('DAV:no-lock condition never matches')
+        continue
+      }
+      if (condition.noLock && !condition.token && !condition.etag) return true
+
       if (condition.path) {
         if (condition.path !== lastPath) {
           lastPath = condition.path
           try {
-            lastSpaceEnv = await this.webDAVHandler.spaceEnv(req.user, lastPath)
+            lastSpaceEnv = dstSpace && lastPath === req.dav.copyMove?.destination ? dstSpace : await this.webDAVHandler.spaceEnv(req.user, lastPath)
           } catch (e) {
             if (!(e instanceof FileError) || e.httpCode !== HttpStatus.FORBIDDEN) throw e
             lastSpaceEnv = null
@@ -446,12 +444,6 @@ export class WebDAVMethods {
       } else {
         lastPath = req.dav.url
         lastSpaceEnv = req.space
-      }
-
-      // DAV:no-lock never matches (RFC 4918 section 10.4.8): <DAV:no-lock> fails the list, Not <DAV:no-lock> always holds
-      if (condition.noLock?.mustMatch) {
-        errors.push('DAV:no-lock condition never matches')
-        continue
       }
 
       if (condition.token) {
