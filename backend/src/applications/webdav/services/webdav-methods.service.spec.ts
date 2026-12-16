@@ -1279,6 +1279,25 @@ describe('WebDAVMethods', () => {
         expect(res.statusCode).toBe(HttpStatus.NOT_FOUND)
         expect(res.body).toBe('/webdav/unknown')
       })
+
+      it('should return 403 for a forbidden destination before checking the filesystem', async () => {
+        webDAVSpaces.spaceEnv.mockRejectedValueOnce(new FileError(HttpStatus.FORBIDDEN, 'Space is disabled'))
+        const req = createBaseRequest({
+          method: 'COPY',
+          dav: {
+            ...createBaseRequest().dav,
+            copyMove: { destination: '/webdav/test/dest.txt', isMove: false, overwrite: false }
+          }
+        })
+        const res = createMockResponse()
+
+        await service.copyMove(req, res)
+
+        expect(res.statusCode).toBe(HttpStatus.FORBIDDEN)
+        expect(res.body).toBe('Space is disabled')
+        expect(isPathExists).not.toHaveBeenCalled()
+        expect(filesManager.copyMove).not.toHaveBeenCalled()
+      })
     })
 
     describe('COPY operation', () => {
@@ -1617,12 +1636,19 @@ describe('WebDAVMethods', () => {
         expect(res.statusCode).toBeUndefined()
       })
 
-      it('should return false when path cannot be resolved', async () => {
-        webDAVSpaces.spaceEnv.mockResolvedValue(null)
+      it.each([
+        { reason: 'missing', error: null },
+        { reason: 'forbidden', error: new FileError(HttpStatus.FORBIDDEN, 'Space is disabled') }
+      ])('should return 412 for a $reason tagged resource', async ({ error }) => {
+        if (error) {
+          webDAVSpaces.spaceEnv.mockRejectedValueOnce(error)
+        } else {
+          webDAVSpaces.spaceEnv.mockResolvedValueOnce(null)
+        }
         const req = createBaseRequest({
           dav: {
             ...createBaseRequest().dav,
-            ifHeaders: [{ path: '/webdav/unknown/file.txt' }]
+            ifHeaders: [{ path: '/webdav/other/file.txt', etag: { value: 'W/"etag-123"', mustMatch: true } }]
           }
         })
         const res = createMockResponse()
@@ -1630,7 +1656,28 @@ describe('WebDAVMethods', () => {
         const result = await (service as any).evaluateIfHeaders(req, res)
 
         expect(result).toBe(false)
+        expect(res.statusCode).toBe(HttpStatus.PRECONDITION_FAILED)
+        expect(genEtag).not.toHaveBeenCalled()
+      })
+
+      it('should accept a matching condition after a forbidden tagged resource', async () => {
+        webDAVSpaces.spaceEnv.mockRejectedValueOnce(new FileError(HttpStatus.FORBIDDEN, 'Space is disabled'))
+        const req = createBaseRequest({
+          dav: {
+            ...createBaseRequest().dav,
+            ifHeaders: [
+              { path: '/webdav/other/file.txt', etag: { value: 'W/"other-etag"', mustMatch: true } },
+              { etag: { value: 'W/"etag-123"', mustMatch: true } }
+            ]
+          }
+        })
+        const res = createMockResponse()
+
+        const result = await (service as any).evaluateIfHeaders(req, res)
+
+        expect(result).toBe(true)
         expect(res.statusCode).toBeUndefined()
+        expect(genEtag).toHaveBeenCalledExactlyOnceWith(null, req.space.realPath)
       })
     })
 

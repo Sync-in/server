@@ -47,7 +47,7 @@ describe(WebDAVSpaces.name, () => {
 
   beforeAll(async () => {
     const spacesManagerMock: Partial<Mocked<SpacesManager>> = {
-      spaceEnv: vi.fn(),
+      resolveAccessibleSpace: vi.fn(),
       listSpaces: vi.fn(),
       listTrashes: vi.fn()
     }
@@ -76,25 +76,34 @@ describe(WebDAVSpaces.name, () => {
   describe('spaceEnv', () => {
     it('returns space when manager resolves', async () => {
       const fakeSpace = { alias: 'personal', id: 0 } as any
-      vi.mocked(spacesManager.spaceEnv).mockResolvedValue(fakeSpace)
+      spacesManager.resolveAccessibleSpace.mockResolvedValue(fakeSpace)
 
       const res = await service.spaceEnv(user as any, '/webdav/personal')
       expect(res).toBe(fakeSpace)
-      expect(spacesManager.spaceEnv).toHaveBeenCalled()
+      expect(spacesManager.resolveAccessibleSpace).toHaveBeenCalledExactlyOnceWith(user, ['files', 'personal'])
     })
 
     it('returns null when manager throws', async () => {
-      vi.mocked(spacesManager.spaceEnv).mockRejectedValue(new Error('boom'))
+      spacesManager.resolveAccessibleSpace.mockRejectedValue(new Error('boom'))
 
       const res = await service.spaceEnv(user as any, '/webdav/personal')
       expect(res).toBeNull()
     })
 
     it('returns null when space not found', async () => {
-      vi.mocked(spacesManager.spaceEnv).mockResolvedValue(null)
+      spacesManager.resolveAccessibleSpace.mockRejectedValue(new HttpException('Space not found', HttpStatus.NOT_FOUND))
 
       const res = await service.spaceEnv(user as any, '/webdav/personal')
       expect(res).toBeNull()
+    })
+
+    it('preserves the forbidden status for an inaccessible space', async () => {
+      spacesManager.resolveAccessibleSpace.mockRejectedValue(new HttpException('Space is disabled', HttpStatus.FORBIDDEN))
+
+      await expect(service.spaceEnv(user, '/webdav/personal')).rejects.toMatchObject({
+        httpCode: HttpStatus.FORBIDDEN,
+        message: 'Space is disabled'
+      })
     })
   })
 

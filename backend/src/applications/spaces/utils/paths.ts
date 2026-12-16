@@ -8,7 +8,6 @@ import { FileError } from '../../files/core/models/file-error.js'
 import { TEMPORARY_PATH } from '../../files/core/constants/files.js'
 import { isInternalStorageEntry, isInternalStoragePath, isInternalTemporaryEntry, isPathInside } from '../../files/core/utils/files.js'
 import { UserModel } from '../../users/models/user.model.js'
-import { SPACE_REPOSITORY } from '../constants/spaces.js'
 import type { TrashTarget, TrashTargetResolution } from '../interfaces/space-trash.interface.js'
 import { SpaceEnv } from '../models/space-env.model.js'
 import { SpaceModel } from '../models/space.model.js'
@@ -116,7 +115,7 @@ export function trashTargetFromSpace(user: UserModel, space: SpaceEnv): TrashTar
     // space case: use the space trash
     if (space.root.file?.space?.alias) {
       return spaceTarget(space.root.file.space.id, space.root.file.space.alias)
-    } else if (space.inFilesRepository && !space.inSharesRepository) {
+    } else if (space.inFilesRepository) {
       return spaceTarget(space.id, space.alias)
     }
     // external shares have no managed owner and are deleted permanently
@@ -247,13 +246,11 @@ export function realPathFromRootFile(f: FileProps): string | undefined {
 }
 
 export function dbFileFromSpace(userId: number, space: SpaceEnv): FileDBProps {
-  const dbFile: FileDBProps = {} as FileDBProps
-  dbFile.inTrash = space.repository === SPACE_REPOSITORY.TRASH
+  const dbFile = { inTrash: space.inTrashRepository } as FileDBProps
   if (space.inPersonalSpace) {
     // personal user space (ignore root alias)
     dbFile.ownerId = userId
     dbFile.path = path.join(...space.paths)
-    dbFile.inTrash = space.inTrashRepository
   } else if (space.root?.externalPath) {
     // external path from space or share
     dbFile.spaceId = space.inSharesRepository ? null : space.id
@@ -290,7 +287,6 @@ export function dbFileFromSpace(userId: number, space: SpaceEnv): FileDBProps {
     dbFile.spaceId = space.id
     dbFile.spaceExternalRootId = null
     dbFile.path = path.join(space.root.alias, ...space.paths)
-    dbFile.inTrash = space.inTrashRepository
   } else {
     throw new FileError(HttpStatus.NOT_FOUND, 'Space root not found')
   }

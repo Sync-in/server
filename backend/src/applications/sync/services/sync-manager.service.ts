@@ -132,9 +132,14 @@ export class SyncManager {
   async copyMove(req: FastifySpaceRequest, syncCopyMoveDto: SyncCopyMoveDto, isMove: true): Promise<void>
   async copyMove(req: FastifySpaceRequest, syncCopyMoveDto: SyncCopyMoveDto, isMove: false): Promise<{ ino: number; mtime: number }>
   async copyMove(req: FastifySpaceRequest, syncCopyMoveDto: SyncCopyMoveDto, isMove: boolean): Promise<void | { ino: number; mtime: number }> {
-    const dstSpace = await this.spacesManager.spaceEnv(req.user, SYNC_PATH_TO_SPACE_SEGMENTS(syncCopyMoveDto.destination))
-    if (!dstSpace) {
-      throw new HttpException('Destination space not found', HttpStatus.NOT_FOUND)
+    let dstSpace: SpaceEnv
+    try {
+      dstSpace = await this.spacesManager.resolveAccessibleSpace(req.user, SYNC_PATH_TO_SPACE_SEGMENTS(syncCopyMoveDto.destination))
+    } catch (e) {
+      if (e instanceof HttpException && e.getStatus() === HttpStatus.NOT_FOUND && e.message === 'Space not found') {
+        throw new HttpException('Destination space not found', HttpStatus.NOT_FOUND)
+      }
+      throw e
     }
     try {
       await this.filesManager.copyMove(
@@ -166,14 +171,12 @@ export class SyncManager {
     if (!syncPathSettings) {
       throw new HttpException('Path not found', HttpStatus.NOT_FOUND)
     }
-    let space: SpaceEnv | null
+    let space: SpaceEnv
     try {
-      space = await this.spacesManager.spaceEnv(user, SYNC_PATH_TO_SPACE_SEGMENTS(syncPathSettings.remotePath))
+      space = await this.spacesManager.resolveAccessibleSpace(user, SYNC_PATH_TO_SPACE_SEGMENTS(syncPathSettings.remotePath))
     } catch (e) {
+      if (e instanceof HttpException && (e.getStatus() === HttpStatus.FORBIDDEN || e.getStatus() === HttpStatus.NOT_FOUND)) throw e
       throw new HttpException(toErrorMessage(e), HttpStatus.BAD_REQUEST)
-    }
-    if (!space) {
-      throw new HttpException('Space not found', HttpStatus.NOT_FOUND)
     }
     if (space.quotaIsExceeded) {
       throw new HttpException(FILE_ERROR.STORAGE_QUOTA_EXCEEDED, HttpStatus.INSUFFICIENT_STORAGE)

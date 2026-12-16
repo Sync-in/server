@@ -1,11 +1,15 @@
 import { Test, TestingModule } from '@nestjs/testing'
 import { FilesQuotaManager } from './files-quota-manager.service.js'
+import { SPACE_REPOSITORY, SPACE_SHARES } from '../../../spaces/constants/spaces.js'
 import { SpacesQueries } from '../../../spaces/services/spaces-queries.service.js'
+import { USER_PERMISSION, USER_ROLE } from '../../../users/constants/user.js'
+import { UserModel } from '../../../users/models/user.model.js'
 import { UsersQueries } from '../../../users/services/users-queries.service.js'
 import { SharesQueries } from '../../../shares/services/shares-queries.service.js'
 import { CACHE_QUOTA_TTL } from '../../core/constants/cache.js'
 import { FILE_REPOSITORY } from '../../core/constants/operations.js'
 import { genQuotaCacheKey } from '../utils/quota.js'
+import { SpaceEnv } from '../../../spaces/models/space-env.model.js'
 import { SpaceModel } from '../../../spaces/models/space.model.js'
 import * as filesUtils from '../../core/utils/files.js'
 import { Mock, MockInstance } from 'vitest'
@@ -83,8 +87,9 @@ describe(FilesQuotaManager.name, () => {
   })
 
   it('should skip quota update when the space is a shares list', async () => {
-    const user = { id: 3 } as any
-    const space = { id: 10, alias: 'shares', inSharesList: true } as any
+    const user = new UserModel({ id: 3, login: 'john', role: USER_ROLE.USER, permissions: USER_PERMISSION.SHARES })
+    const space = new SpaceEnv(SPACE_SHARES, null, false)
+    space.setup(user, SPACE_REPOSITORY.SHARES, null, [], [SPACE_REPOSITORY.SHARES])
 
     await service.setQuotaExceeded(user, space)
 

@@ -90,12 +90,12 @@ export class LinksManager {
       throw new HttpException('This link does not allow file download', HttpStatus.BAD_REQUEST)
     }
     const user = new UserModel(link.user)
+    const spaceEnv = await this.spaceEnvFromLink(user, spaceLink.share)
     // A direct download without an existing link session consumes an access
     if (link.user.id !== identity.id) {
       await this.consumeLinkAccess(link)
     }
     this.logger.log({ tag: this.linkDownload.name, msg: `*${user.login}* (${user.id}) downloading ${spaceLink.share.name}` })
-    const spaceEnv: SpaceEnv = await this.spaceEnvFromLink(user, spaceLink.share)
     const sendFile: SendFile = this.filesManager.sendFileFromSpace(spaceEnv, spaceLink.share.name)
     try {
       await sendFile.checks()
@@ -130,11 +130,19 @@ export class LinksManager {
   }
 
   private async spaceEnvFromLink(user: UserModel, share: NonNullable<SpaceLink['share']>): Promise<SpaceEnv> {
-    const spaceEnv = await this.spacesManager.spaceEnv(user, [SPACE_REPOSITORY.SHARES, share.alias])
-    if (!spaceEnv) {
-      throw new HttpException(LINK_ERROR.NOT_FOUND, HttpStatus.BAD_REQUEST)
+    try {
+      return await this.spacesManager.resolveAccessibleSpace(user, [SPACE_REPOSITORY.SHARES, share.alias])
+    } catch (error) {
+      if (error instanceof HttpException) {
+        switch (error.getStatus()) {
+          case HttpStatus.NOT_FOUND:
+            throw new HttpException(LINK_ERROR.NOT_FOUND, HttpStatus.BAD_REQUEST)
+          case HttpStatus.FORBIDDEN:
+            throw new HttpException(LINK_ERROR.UNAUTHORIZED, HttpStatus.BAD_REQUEST)
+        }
+      }
+      throw error
     }
-    return spaceEnv
   }
 
   private async linkEnv(identity: JwtIdentityPayload, uuid: string, ignoreAuth: boolean = false): Promise<LinkEnv> {

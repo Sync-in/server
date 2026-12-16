@@ -55,11 +55,15 @@ export class SpaceEnv implements Pick<Space, 'id' | 'alias' | 'name' | 'enabled'
   dbFile!: FileDBProps
   // merged permissions from space and root
   envPermissions!: string
-  // states
+  // setup() sets exactly one of these three repository flags from the requested URL.
   inFilesRepository = false
+  /** Access through `trash`. Use `dbFile.inTrash` for the stored file's state. */
   inTrashRepository = false
+  /** Access through `shares`, including the virtual listing. */
   inSharesRepository = false
+  /** The personal space can be accessed through `files` or `trash`. */
   inPersonalSpace = false
+  /** The virtual `shares` listing. setup() skips path resolution and dbFile creation. */
   inSharesList = false
   // quota
   storageUsage!: number
@@ -111,15 +115,13 @@ export class SpaceEnv implements Pick<Space, 'id' | 'alias' | 'name' | 'enabled'
     /* If we are in a root space, we have to intersect the space & the root permissions */
     this.envPermissions = getEnvPermissions(this, this.root)
     /* Protects against the deletion of virtual endpoints */
-    if (!skipEndpointProtection && this.envPermissions.indexOf(SPACE_OPERATION.DELETE) > -1) {
-      if (this.inFilesRepository && !this.paths.length && (this.root?.id || (!this.root?.id && !this.root?.alias))) {
-        /* Protects the spaces : /spaces/space_alias */
-        /* Protects the root spaces : /spaces/space_alias/root_anchored */
-        this.envPermissions = removePermissions(this.envPermissions, [SPACE_OPERATION.DELETE])
-      } else if (this.inSharesRepository && !this.paths.length && (this.root?.id || this.root?.externalPath)) {
-        /* Protects the shares to be deleted by the users : shares/share_alias */
-        this.envPermissions = removePermissions(this.envPermissions, [SPACE_OPERATION.DELETE])
-      }
+    if (
+      !skipEndpointProtection &&
+      this.envPermissions.indexOf(SPACE_OPERATION.DELETE) > -1 &&
+      ((this.inFilesRepository && !this.paths.length && (this.root?.id || !this.root?.alias)) ||
+        (this.inSharesRepository && !this.paths.length && (this.root?.id || this.root?.externalPath)))
+    ) {
+      this.envPermissions = removePermissions(this.envPermissions, [SPACE_OPERATION.DELETE])
     }
   }
 

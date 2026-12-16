@@ -317,7 +317,7 @@ describe(SpaceGuard.name, () => {
     }
     // should pass because it is a standard user
     // should not pass because user is a guest (and dot not have the permission to access to a personal space)
-    spacesManager.spaceEnv = vi.fn().mockReturnValueOnce({ enabled: true }) // only for user role
+    spacesManager.spaceEnv = vi.fn().mockReturnValueOnce({ enabled: true, inPersonalSpace: true }) // only for user role
     context.switchToHttp().getRequest.mockReturnValue({
       user: userTest,
       params: { '*': 'files/personal/root/foo/bar' }
@@ -336,6 +336,7 @@ describe(SpaceGuard.name, () => {
     userTest.role = USER_ROLE.USER
     spacesManager.spaceEnv = vi.fn().mockReturnValue({
       enabled: true,
+      inPersonalSpace: true,
       envPermissions: `${SPACE_OPERATION.MODIFY}`
     } as Partial<SpaceEnv>)
     // does not allow creation (only modify)
@@ -363,6 +364,7 @@ describe(SpaceGuard.name, () => {
     SkipSpacePermissionsCheck()(context.getHandler())
     spacesManager.spaceEnv = vi.fn().mockReturnValue({
       enabled: true,
+      inPersonalSpace: true,
       envPermissions: `${SPACE_OPERATION.MODIFY}`
     } as Partial<SpaceEnv>)
     // does not allow creation but pass
@@ -378,6 +380,7 @@ describe(SpaceGuard.name, () => {
     userTest.role = USER_ROLE.USER
     spacesManager.spaceEnv = vi.fn().mockReturnValueOnce({
       enabled: true,
+      inPersonalSpace: true,
       envPermissions: `${SPACE_OPERATION.ADD}`,
       quotaIsExceeded: true
     } as Partial<SpaceEnv>)
@@ -396,6 +399,7 @@ describe(SpaceGuard.name, () => {
     const willExceedQuota = vi.fn((contentLength: number) => contentLength > storageQuota - storageUsage)
     spacesManager.spaceEnv = vi.fn().mockReturnValue({
       enabled: true,
+      inPersonalSpace: true,
       envPermissions: `${SPACE_OPERATION.ADD}`,
       storageQuota: storageQuota,
       storageUsage: storageUsage,
@@ -415,6 +419,7 @@ describe(SpaceGuard.name, () => {
     userTest.role = USER_ROLE.USER
     spacesManager.spaceEnv = vi.fn().mockReturnValue({
       enabled: true,
+      inPersonalSpace: true,
       inTrashRepository: true,
       envPermissions: SPACE_ALL_OPERATIONS
     } as Partial<SpaceEnv>)
@@ -449,7 +454,8 @@ describe(SpaceGuard.name, () => {
   it('should fail with space disabled', async () => {
     userTest.role = USER_ROLE.USER
     spacesManager.spaceEnv = vi.fn().mockReturnValueOnce({
-      enabled: false
+      enabled: false,
+      inPersonalSpace: true
     } as Partial<SpaceEnv>)
     context.switchToHttp().getRequest.mockReturnValueOnce({
       method: 'POST',
@@ -461,7 +467,7 @@ describe(SpaceGuard.name, () => {
 
   it('should validate (or not) the webdav routes', async () => {
     userTest.role = USER_ROLE.USER
-    spacesManager.spaceEnv = vi.fn().mockReturnValue({ enabled: true })
+    spacesManager.spaceEnv = vi.fn().mockReturnValue({ enabled: true, inPersonalSpace: true })
     const spyUrlSegment = vi.spyOn(spacesGuard as any, 'urlSegmentsFromContext')
     WebDAVContext()(context.getHandler())
     context.switchToHttp().getRequest.mockReturnValueOnce({
@@ -481,7 +487,7 @@ describe(SpaceGuard.name, () => {
 
   it('should validate (or not) the sync routes', async () => {
     userTest.role = USER_ROLE.USER
-    spacesManager.spaceEnv = vi.fn().mockReturnValue({ enabled: true })
+    spacesManager.spaceEnv = vi.fn().mockReturnValue({ enabled: true, inPersonalSpace: true })
     const spyUrlSegment = vi.spyOn(spacesGuard as any, 'urlSegmentsFromContext')
     SyncContext()(context.getHandler())
     context.switchToHttp().getRequest.mockReturnValueOnce({
@@ -501,7 +507,7 @@ describe(SpaceGuard.name, () => {
 
   it('should allow the modify permission when using the POST method with override space permission decorator', async () => {
     userTest.role = USER_ROLE.USER
-    spacesManager.spaceEnv = vi.fn().mockReturnValue({ enabled: true, envPermissions: `${SPACE_OPERATION.MODIFY}` })
+    spacesManager.spaceEnv = vi.fn().mockReturnValue({ enabled: true, inPersonalSpace: true, envPermissions: `${SPACE_OPERATION.MODIFY}` })
     OverrideSpacePermission(SPACE_OPERATION.MODIFY)(context.getHandler())
     context.switchToHttp().getRequest.mockReturnValue({
       method: 'POST',
@@ -512,7 +518,7 @@ describe(SpaceGuard.name, () => {
     expect(await spacesGuard.canActivate(context)).toBe(true)
     // reset context
     context = createMock<ExecutionContext>()
-    spacesManager.spaceEnv = vi.fn().mockReturnValue({ enabled: true, envPermissions: `${SPACE_OPERATION.ADD}` })
+    spacesManager.spaceEnv = vi.fn().mockReturnValue({ enabled: true, inPersonalSpace: true, envPermissions: `${SPACE_OPERATION.ADD}` })
     await expect(spacesGuard.canActivate(context)).rejects.toThrow(HttpException)
     context.switchToHttp().getRequest.mockReturnValue({
       method: 'POST',
@@ -528,6 +534,7 @@ describe(SpaceGuard.name, () => {
     spacesManager.spaceEnv = vi.fn().mockReturnValue({
       alias: 'personal',
       enabled: true,
+      inPersonalSpace: true,
       envPermissions: `${SPACE_OPERATION.MODIFY}`,
       id: 0,
       inTrashRepository: false,

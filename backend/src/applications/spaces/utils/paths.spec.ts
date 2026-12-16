@@ -84,8 +84,7 @@ describe('temporary path resolution', () => {
         id: 1,
         alias: 'project',
         root: { externalPath: '/mnt/archive' },
-        inFilesRepository: true,
-        inSharesRepository: false
+        inFilesRepository: true
       } as any)
     ).toEqual({
       dbScope: { ...emptyTrashDbScope, spaceId: 1 },
@@ -113,7 +112,7 @@ describe('temporary path resolution', () => {
   })
 
   it('permanently deletes external shares and uses the owner trash for an anchored personal root', () => {
-    expect(trashTargetFromSpace(user, { root: { externalPath: '/mnt/share' }, inFilesRepository: false, inSharesRepository: true } as any)).toEqual({
+    expect(trashTargetFromSpace(user, { root: { externalPath: '/mnt/share' }, inSharesRepository: true } as any)).toEqual({
       mode: 'permanent',
       reason: 'external-share'
     })

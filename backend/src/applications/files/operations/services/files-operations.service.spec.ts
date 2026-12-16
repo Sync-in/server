@@ -11,6 +11,7 @@ import { SpaceEnv } from '../../../spaces/models/space-env.model.js'
 import { SpaceModel } from '../../../spaces/models/space.model.js'
 import { SpacesManager } from '../../../spaces/services/spaces-manager.service.js'
 import { SpacesQueries } from '../../../spaces/services/spaces-queries.service.js'
+import { USER_PERMISSION, USER_ROLE } from '../../../users/constants/user.js'
 import { UserModel } from '../../../users/models/user.model.js'
 import { UsersQueries } from '../../../users/services/users-queries.service.js'
 import { generateUserTest } from '../../../users/utils/test.js'
@@ -18,6 +19,7 @@ import { TAR_EXTENSION } from '../../core/constants/compress.js'
 import { type CompressFileDto, compressFileSchema, type CopyMoveFileDto, copyMoveFileSchema } from '../dto/file-operations.dto.js'
 import { FileError } from '../../core/models/file-error.js'
 import { FilesManager } from '../../core/services/files-manager.service.js'
+import * as filesUtils from '../../core/utils/files.js'
 import { FilesOperations } from './files-operations.service.js'
 import { FilesQuotaManager } from '../../quota/services/files-quota-manager.service.js'
 
@@ -25,7 +27,7 @@ describe(FilesOperations.name, () => {
   let filesMethods: FilesOperations
   let spacesManager: SpacesManager
   let filesQuotaManager: FilesQuotaManager
-  let filesManager: { compress: Mock; delete: Mock; sendFileFromSpace: Mock }
+  let filesManager: { compress: Mock; copyMove: Mock; delete: Mock; sendFileFromSpace: Mock }
   let sendFileChecks: Mock
   let userTest: UserModel
   const getFileProps = vi.fn<SpaceEnv['getFileProps']>()
@@ -34,6 +36,8 @@ describe(FilesOperations.name, () => {
       id: 1,
       alias: 'project',
       name: 'project',
+      repository: SPACE_REPOSITORY.FILES,
+      inFilesRepository: true,
       enabled: true,
       permissions: 'a:d:m:so',
       role: 0,
@@ -51,6 +55,7 @@ describe(FilesOperations.name, () => {
     sendFileChecks = vi.fn()
     filesManager = {
       compress: vi.fn(),
+      copyMove: vi.fn(),
       delete: vi.fn(),
       sendFileFromSpace: vi.fn().mockReturnValue({ checks: sendFileChecks })
     }
@@ -165,7 +170,53 @@ describe(FilesOperations.name, () => {
     await expect((filesMethods as any).copyMove(userTest, spaceEnv, copyMoveFileDto, false)).rejects.toThrow(/is not valid/i)
   })
 
-  it('should avoid path traversal on Compress action', async () => {
+  describe('copy and move destinations', () => {
+    const destinationName = 'destination.txt'
+    const dto = copyMoveFileSchema.parse({ dstDirectory: 'files/project', dstName: destinationName, overwrite: true })
+
+    beforeEach(() => {
+      filesManager.copyMove.mockClear()
+    })
+
+    afterEach(() => {
+      vi.restoreAllMocks()
+    })
+
+    it.each([
+      { scenario: 'missing', destination: null, status: HttpStatus.NOT_FOUND },
+      { scenario: 'disabled', destination: new SpaceEnv({ ...spaceEnv, enabled: false }, null, false), status: HttpStatus.FORBIDDEN }
+    ])('should reject a $scenario destination before copying', async ({ destination, status }) => {
+      vi.spyOn(spacesManager, 'spaceEnv').mockResolvedValueOnce(destination)
+
+      await expect(filesMethods.copy(userTest, spaceEnv, dto)).rejects.toMatchObject({ status })
+      expect(filesManager.copyMove).not.toHaveBeenCalled()
+    })
+
+    it.each(['copy', 'move'] as const)('should use the validated destination for %s', async (operation) => {
+      const destination = new SpaceEnv({ ...spaceEnv, realPath: path.join(spaceEnv.realBasePath, destinationName) }, null, false)
+      const resolveSpace = vi.spyOn(spacesManager, 'spaceEnv').mockResolvedValueOnce(destination)
+      vi.spyOn(filesUtils, 'isPathIsDir').mockResolvedValueOnce(false)
+      const signal = new AbortController().signal
+
+      await expect(filesMethods[operation](userTest, spaceEnv, dto, signal)).resolves.toMatchObject({
+        path: dto.dstDirectory,
+        name: destinationName
+      })
+      expect(resolveSpace).toHaveBeenCalledExactlyOnceWith(userTest, ['files', 'project', destinationName])
+      expect(filesManager.copyMove).toHaveBeenCalledExactlyOnceWith(
+        userTest,
+        spaceEnv,
+        destination,
+        operation === 'move',
+        true,
+        false,
+        undefined,
+        signal
+      )
+    })
+  })
+
+  it('should reject invalid names and source paths on Compress action', async () => {
     const compressFileDto: CompressFileDto = {
       name: '../../archive',
       compressInDirectory: false,
@@ -178,6 +229,121 @@ describe(FilesOperations.name, () => {
     compressFileDto.files[0].name = 'foo'
     compressFileDto.files[0].path = '../../../bar/../'
     await expect(filesMethods.compress(userTest, spaceEnv, compressFileDto)).rejects.toThrow(/is not valid/i)
+    compressFileDto.files[0].path = 'unknown/project/foo'
+    await expect(filesMethods.compress(userTest, spaceEnv, compressFileDto)).rejects.toMatchObject({ status: HttpStatus.BAD_REQUEST })
+  })
+
+  describe('compression sources', () => {
+    beforeEach(() => {
+      filesManager.compress.mockClear()
+    })
+
+    afterEach(() => {
+      vi.restoreAllMocks()
+    })
+
+    it.each([
+      { requester: 'guest', role: USER_ROLE.GUEST, repository: SPACE_REPOSITORY.TRASH },
+      { requester: 'user without share access', role: USER_ROLE.USER, repository: SPACE_REPOSITORY.SHARES }
+    ])('should deny $repository sources before resolving them for a $requester', async ({ role, repository }) => {
+      const user = new UserModel({ ...generateUserTest(), role, permissions: USER_PERMISSION.SPACES })
+      const resolveSpace = vi.spyOn(spacesManager, 'spaceEnv').mockResolvedValue(null)
+      const dto: CompressFileDto = {
+        compressInDirectory: false,
+        compression: false,
+        extension: TAR_EXTENSION,
+        files: [{ name: 'note.txt', path: `${repository}/other/note.txt`, rootAlias: '' }]
+      }
+
+      await expect(filesMethods.compress(user, spaceEnv, dto)).rejects.toMatchObject({ status: HttpStatus.FORBIDDEN })
+
+      expect(resolveSpace).not.toHaveBeenCalled()
+      expect(filesManager.compress).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      {
+        scenario: 'a disabled share',
+        file: { name: 'note.txt', path: 'shares/other/note.txt', rootAlias: '' },
+        resolvedSpace: new SpaceEnv({ alias: 'other', repository: SPACE_REPOSITORY.SHARES, inSharesRepository: true, enabled: false }),
+        status: HttpStatus.FORBIDDEN
+      },
+      {
+        scenario: 'an unavailable anchor',
+        file: { name: 'note.txt', rootAlias: 'note' },
+        resolvedSpace: null,
+        status: HttpStatus.NOT_FOUND
+      }
+    ])('should reject $scenario before creating an archive', async ({ file, resolvedSpace, status }) => {
+      vi.spyOn(spacesManager, 'spaceEnv').mockResolvedValueOnce(resolvedSpace)
+      const dto: CompressFileDto = {
+        compressInDirectory: false,
+        compression: false,
+        extension: TAR_EXTENSION,
+        files: [{ ...file }]
+      }
+
+      await expect(filesMethods.compress(userTest, spaceEnv, dto)).rejects.toMatchObject({ status })
+
+      expect(filesManager.compress).not.toHaveBeenCalled()
+    })
+
+    it('should export authorized files from anchored roots, shares and trash', async () => {
+      const anchoredFile = path.join(SpaceModel.getFilesPath('storage'), 'private-note.txt')
+      const sharedDirectory = SpaceModel.getFilesPath('shared-storage')
+      const trashedDirectory = SpaceModel.getRepositoryPath('project', true)
+      const resolveSpace = vi
+        .spyOn(spacesManager, 'spaceEnv')
+        .mockResolvedValueOnce(new SpaceEnv({ ...spaceEnv, realBasePath: anchoredFile, realPath: anchoredFile }))
+        .mockResolvedValueOnce(
+          new SpaceEnv({
+            repository: SPACE_REPOSITORY.SHARES,
+            inSharesRepository: true,
+            realBasePath: sharedDirectory,
+            realPath: path.join(sharedDirectory, 'report.txt')
+          })
+        )
+        .mockResolvedValueOnce(
+          new SpaceEnv({
+            repository: SPACE_REPOSITORY.TRASH,
+            inTrashRepository: true,
+            realBasePath: trashedDirectory,
+            realPath: path.join(trashedDirectory, 'deleted.txt')
+          })
+        )
+      vi.spyOn(filesUtils, 'isPathExists').mockResolvedValue(true)
+      const dto: CompressFileDto = {
+        compressInDirectory: false,
+        compression: false,
+        extension: TAR_EXTENSION,
+        files: [
+          { name: 'local.txt', rootAlias: '' },
+          { name: 'note.txt', rootAlias: 'note' },
+          { name: 'report.txt', path: '/shares/other//report.txt', rootAlias: 'other' },
+          { name: 'deleted.txt', path: 'trash/project/deleted.txt', rootAlias: '' }
+        ]
+      }
+
+      await filesMethods.compress(userTest, spaceEnv, dto)
+
+      expect(resolveSpace).toHaveBeenCalledTimes(3)
+      expect(resolveSpace).toHaveBeenNthCalledWith(1, userTest, ['files', 'project', 'note'])
+      expect(resolveSpace).toHaveBeenNthCalledWith(2, userTest, ['shares', 'other', 'report.txt'])
+      expect(resolveSpace).toHaveBeenNthCalledWith(3, userTest, ['trash', 'project', 'deleted.txt'])
+      expect(filesManager.compress).toHaveBeenCalledExactlyOnceWith(
+        userTest,
+        spaceEnv,
+        expect.objectContaining({
+          files: [
+            { name: 'local.txt', rootAlias: '', path: path.join(spaceEnv.realBasePath, 'local.txt') },
+            { name: 'note.txt', rootAlias: 'note', path: anchoredFile },
+            { name: 'report.txt', rootAlias: 'other', path: path.join(sharedDirectory, 'report.txt') },
+            { name: 'deleted.txt', rootAlias: '', path: path.join(trashedDirectory, 'deleted.txt') }
+          ]
+        }),
+        undefined
+      )
+    })
   })
 
   it('should preserve the cancellation reason from an abort error', async () => {

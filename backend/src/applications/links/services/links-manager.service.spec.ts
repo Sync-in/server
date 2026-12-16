@@ -11,6 +11,7 @@ import { FilesQueries } from '../../files/core/services/files-queries.service.js
 import { NotificationsManager } from '../../notifications/services/notifications-manager.service.js'
 import { SharesManager } from '../../shares/services/shares-manager.service.js'
 import { SharesQueries } from '../../shares/services/shares-queries.service.js'
+import { SpaceEnv } from '../../spaces/models/space-env.model.js'
 import { SpacesManager } from '../../spaces/services/spaces-manager.service.js'
 import { SpacesQueries } from '../../spaces/services/spaces-queries.service.js'
 import { AdminUsersManager } from '../../users/services/admin-users-manager.service.js'
@@ -19,6 +20,7 @@ import { UsersManager } from '../../users/services/users-manager.service.js'
 import { UsersQueries } from '../../users/services/users-queries.service.js'
 import { getAvatarBase64 } from '../../users/utils/avatar.js'
 import { LINK_ERROR } from '../constants/links.js'
+import type { SpaceLink } from '../interfaces/link-space.interface.js'
 import { LinksManager } from './links-manager.service.js'
 import { LinksQueries } from './links-queries.service.js'
 import { Mocked } from 'vitest'
@@ -63,7 +65,7 @@ describe(LinksManager.name, () => {
     } as any
 
     spacesManagerMock = {
-      spaceEnv: vi.fn()
+      resolveAccessibleSpace: vi.fn()
     } as any
 
     authManagerMock = {
@@ -181,16 +183,17 @@ describe(LinksManager.name, () => {
   describe('linkAccess', () => {
     const req: any = { ip: '127.0.0.1' }
     const res: any = {}
+    const fileLink = {
+      space: null,
+      share: { isDir: false, name: 'file.txt', alias: 'share-alias', hasParent: false, mtime: 0, mime: 'text/plain', size: 4, permissions: '' }
+    } satisfies SpaceLink
+    const fileSpace = new SpaceEnv({ realPath: '/files/file.txt' })
 
     it('streams a file when link targets a single file', async () => {
       const link = { ...baseLink, limitAccess: 10 }
       linksQueriesMock.linkFromUUID.mockResolvedValueOnce(link)
-      const spaceLink = {
-        space: null,
-        share: { isDir: false, name: 'file.txt', alias: 'share-alias' }
-      } as any
-      linksQueriesMock.spaceLink.mockResolvedValueOnce(spaceLink)
-      spacesManagerMock.spaceEnv.mockResolvedValueOnce({} as any)
+      linksQueriesMock.spaceLink.mockResolvedValueOnce(fileLink)
+      spacesManagerMock.resolveAccessibleSpace.mockResolvedValueOnce(fileSpace)
       const streamable: any = { some: 'stream' }
       filesManagerMock.sendFileFromSpace.mockReturnValueOnce({
         checks: vi.fn().mockResolvedValueOnce(undefined),
@@ -200,11 +203,52 @@ describe(LinksManager.name, () => {
       const result = await service.linkDownload(identity, link.uuid, req, res)
 
       expect(result).toBe(streamable)
-      expect(filesManagerMock.sendFileFromSpace).toHaveBeenCalled()
+      expect(filesManagerMock.sendFileFromSpace).toHaveBeenCalledWith(fileSpace, fileLink.share.name)
       expect(linksQueriesMock.consumeLinkAccess).toHaveBeenCalledWith(link.uuid)
-      // Assert repository selection for a share file (space falsy)
-      // should call spacesManager.spaceEnv with SHARES and share alias when link.space is falsy
-      expect(spacesManagerMock.spaceEnv).toHaveBeenCalledWith(expect.anything(), ['shares', 'share-alias'])
+      expect(spacesManagerMock.resolveAccessibleSpace).toHaveBeenCalledWith(expect.objectContaining({ id: link.user.id }), ['shares', 'share-alias'])
+    })
+
+    it.each([
+      { status: HttpStatus.NOT_FOUND, response: LINK_ERROR.NOT_FOUND },
+      { status: HttpStatus.FORBIDDEN, response: LINK_ERROR.UNAUTHORIZED }
+    ])('does not consume an access when the download target returns $status', async ({ status, response }) => {
+      linksQueriesMock.linkFromUUID.mockResolvedValueOnce(baseLink)
+      linksQueriesMock.spaceLink.mockResolvedValueOnce(fileLink)
+      spacesManagerMock.resolveAccessibleSpace.mockRejectedValueOnce(new HttpException('Unable to access space', status))
+
+      await expect(service.linkDownload(identity, baseLink.uuid, req, res)).rejects.toMatchObject({ status: HttpStatus.BAD_REQUEST, response })
+
+      expect(linksQueriesMock.consumeLinkAccess).not.toHaveBeenCalled()
+      expect(filesManagerMock.sendFileFromSpace).not.toHaveBeenCalled()
+    })
+
+    it('propagates download target resolution failures without consuming an access', async () => {
+      linksQueriesMock.linkFromUUID.mockResolvedValueOnce(baseLink)
+      linksQueriesMock.spaceLink.mockResolvedValueOnce(fileLink)
+      const error = new HttpException('Service unavailable', HttpStatus.SERVICE_UNAVAILABLE)
+      spacesManagerMock.resolveAccessibleSpace.mockRejectedValueOnce(error)
+
+      await expect(service.linkDownload(identity, baseLink.uuid, req, res)).rejects.toBe(error)
+
+      expect(linksQueriesMock.consumeLinkAccess).not.toHaveBeenCalled()
+      expect(filesManagerMock.sendFileFromSpace).not.toHaveBeenCalled()
+    })
+
+    it('does not send a file when the remaining access is consumed by another request', async () => {
+      const link = { ...baseLink, limitAccess: 1 }
+      linksQueriesMock.linkFromUUID.mockResolvedValueOnce(link)
+      linksQueriesMock.spaceLink.mockResolvedValueOnce(fileLink)
+      spacesManagerMock.resolveAccessibleSpace.mockResolvedValueOnce(fileSpace)
+      linksQueriesMock.consumeLinkAccess.mockResolvedValueOnce(false)
+
+      await expect(service.linkDownload(identity, link.uuid, req, res)).rejects.toMatchObject({
+        status: HttpStatus.BAD_REQUEST,
+        response: LINK_ERROR.EXCEEDED
+      })
+
+      expect(spacesManagerMock.resolveAccessibleSpace).toHaveBeenCalled()
+      expect(linksQueriesMock.consumeLinkAccess).toHaveBeenCalledWith(link.uuid)
+      expect(filesManagerMock.sendFileFromSpace).not.toHaveBeenCalled()
     })
 
     it('authenticates and returns cookies when link targets a directory and user is different', async () => {
@@ -253,14 +297,10 @@ describe(LinksManager.name, () => {
     it('downloads through an existing link session after the limit is reached without consuming another access', async () => {
       const sameUserIdentity = { id: baseLink.user.id, login: 'john' }
       const link = { ...baseLink, requireAuth: true, limitAccess: 1, nbAccess: 1 }
-      const spaceLink = {
-        space: null,
-        share: { isDir: false, name: 'file.txt', alias: 'share-alias' }
-      } as any
       const streamable = { some: 'stream' } as any
       linksQueriesMock.linkFromUUID.mockResolvedValueOnce(link)
-      linksQueriesMock.spaceLink.mockResolvedValueOnce(spaceLink)
-      spacesManagerMock.spaceEnv.mockResolvedValueOnce({} as any)
+      linksQueriesMock.spaceLink.mockResolvedValueOnce(fileLink)
+      spacesManagerMock.resolveAccessibleSpace.mockResolvedValueOnce(fileSpace)
       filesManagerMock.sendFileFromSpace.mockReturnValueOnce({
         checks: vi.fn().mockResolvedValueOnce(undefined),
         stream: vi.fn().mockResolvedValueOnce(streamable)
@@ -282,7 +322,7 @@ describe(LinksManager.name, () => {
       linksQueriesMock.spaceLink.mockReset()
       linksQueriesMock.spaceLink.mockResolvedValueOnce(spaceLink)
 
-      spacesManagerMock.spaceEnv.mockResolvedValueOnce({} as any)
+      spacesManagerMock.resolveAccessibleSpace.mockResolvedValueOnce(fileSpace)
       filesManagerMock.sendFileFromSpace.mockReturnValueOnce({
         checks: vi.fn().mockRejectedValueOnce(new Error('disk error')),
         stream: vi.fn()

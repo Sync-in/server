@@ -27,9 +27,8 @@ import { OverrideSpacePermission } from '../decorators/space-override-permission
 import { SKIP_SPACE_GUARD } from '../decorators/space-skip-guard.decorator.js'
 import { SKIP_SPACE_PERMISSIONS_CHECK } from '../decorators/space-skip-permissions.decorator.js'
 import { FastifySpaceRequest } from '../interfaces/space-request.interface.js'
-import { SpaceEnv } from '../models/space-env.model.js'
 import { SpacesManager } from '../services/spaces-manager.service.js'
-import { canAccessToSpaceUrl, haveSpaceEnvPermissions } from '../utils/permissions.js'
+import { haveSpaceEnvPermissions } from '../utils/permissions.js'
 import { PATH_TO_SPACE_SEGMENTS } from '../utils/routes.js'
 
 @Injectable()
@@ -85,10 +84,8 @@ export class SpaceGuard implements CanActivate {
     const collaboraOnlineContext = this.reflector.getAllAndOverride(COLLABORA_CONTEXT, [ctx.getHandler(), ctx.getClass()])
 
     const urlSegments = this.urlSegmentsFromContext(req, webDAVContext, syncContext, collaboraOnlineContext)
-    this.checkAccessToSpace(req, urlSegments)
-    let space: SpaceEnv | null
     try {
-      space = await this.spacesManager.spaceEnv(req.user, urlSegments)
+      req.space = await this.spacesManager.resolveAccessibleSpace(req.user, urlSegments)
     } catch (e) {
       if (e instanceof HttpException) throw e
       this.logger.error({
@@ -100,15 +97,6 @@ export class SpaceGuard implements CanActivate {
       }
       throw new InternalServerErrorException('Internal server error')
     }
-    if (!space) {
-      this.logger.warn({ tag: this.canActivate.name, msg: `space not authorized or not found : ${req.params['*']}` })
-      throw new HttpException('Space not found', HttpStatus.NOT_FOUND)
-    }
-    if (!space.enabled) {
-      throw new HttpException('Space is disabled', HttpStatus.FORBIDDEN)
-    }
-    // assign space to request
-    req.space = space
     const skipSpacePermissionsCheck = this.reflector.getAllAndOverride(SKIP_SPACE_PERMISSIONS_CHECK, [ctx.getHandler(), ctx.getClass()])
     if (skipSpacePermissionsCheck === undefined) {
       const overrideSpacePermission: SPACE_OPERATION = this.reflector.getAllAndOverride(OverrideSpacePermission, [ctx.getHandler(), ctx.getClass()])
@@ -134,13 +122,6 @@ export class SpaceGuard implements CanActivate {
     } catch (e) {
       this.logger.warn({ tag: this.canActivate.name, msg: toErrorMessage(e) })
       throw new HttpException(toErrorMessage(e), HttpStatus.NOT_FOUND)
-    }
-  }
-
-  private checkAccessToSpace(req: FastifySpaceRequest, urlSegments: string[]) {
-    if (!canAccessToSpaceUrl(req.user, urlSegments)) {
-      this.logger.warn({ tag: this.checkAccessToSpace.name, msg: `is not allowed to access to this space repository : ${req.params['*']}` })
-      throw new HttpException('You are not allowed to access to this repository', HttpStatus.FORBIDDEN)
     }
   }
 }

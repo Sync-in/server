@@ -14,6 +14,7 @@ import { NotificationsManager } from '../../notifications/services/notifications
 import { SharesManager } from '../../shares/services/shares-manager.service.js'
 import { SharesQueries } from '../../shares/services/shares-queries.service.js'
 import { MEMBER_TYPE } from '../../users/constants/member.js'
+import { USER_PERMISSION } from '../../users/constants/user.js'
 import { UserModel } from '../../users/models/user.model.js'
 import { UsersQueries } from '../../users/services/users-queries.service.js'
 import { generateUserTest } from '../../users/utils/test.js'
@@ -85,6 +86,29 @@ describe(SpacesManager.name, () => {
     await expect(spacesManager.spaceEnv(userTest, ['invalid'])).rejects.toMatchObject({
       status: HttpStatus.BAD_REQUEST,
       message: 'Space path is not valid'
+    })
+  })
+
+  describe('resolveAccessibleSpace', () => {
+    const user = new UserModel({ ...generateUserTest(), permissions: USER_PERMISSION.SHARES })
+    const shareSegments = [SPACE_REPOSITORY.SHARES, 'example-share']
+
+    afterEach(() => {
+      vi.restoreAllMocks()
+    })
+
+    it('should reject a resolved personal space when the user only has share access', async () => {
+      const personalSpace = new SpaceEnv({ inPersonalSpace: true, inSharesRepository: true })
+      vi.spyOn(spacesManager, 'spaceEnv').mockResolvedValueOnce(personalSpace)
+
+      await expect(spacesManager.resolveAccessibleSpace(user, shareSegments)).rejects.toMatchObject({ status: HttpStatus.FORBIDDEN })
+    })
+
+    it('should allow a resolved share when the user only has share access', async () => {
+      const share = new SpaceEnv({ inSharesRepository: true }, null, false)
+      vi.spyOn(spacesManager, 'spaceEnv').mockResolvedValueOnce(share)
+
+      await expect(spacesManager.resolveAccessibleSpace(user, shareSegments)).resolves.toBe(share)
     })
   })
 

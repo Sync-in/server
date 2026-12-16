@@ -576,6 +576,9 @@ export class FilesManager {
     if (!dstSpace.enabled) {
       throw new FileError(HttpStatus.FORBIDDEN, 'Space is disabled')
     }
+    if (dstSpace.inSharesList) {
+      throw new FileError(HttpStatus.NOT_FOUND, 'Destination space not found')
+    }
     if (!(await isPathExists(srcSpace.realPath))) {
       throw new FileError(HttpStatus.NOT_FOUND, 'Location not found')
     }

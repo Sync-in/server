@@ -1,5 +1,6 @@
 import { toErrorMessage } from '../../../common/errors.js'
 import { HttpException, HttpStatus, Injectable, Logger } from '@nestjs/common'
+import { FileError } from '../../files/core/models/file-error.js'
 import { getProps, isPathExists, isPathIsDir } from '../../files/core/utils/files.js'
 import { SPACE_REPOSITORY } from '../../spaces/constants/spaces.js'
 import { SpaceEnv } from '../../spaces/models/space-env.model.js'
@@ -40,17 +41,14 @@ export class WebDAVSpaces {
 
   async spaceEnv(user: UserModel, path: string): Promise<SpaceEnv | null> {
     try {
-      const space = await this.spacesManager.spaceEnv(user, WEBDAV_PATH_TO_SPACE_SEGMENTS(path))
-      if (space) {
-        return space
-      }
+      return await this.spacesManager.resolveAccessibleSpace(user, WEBDAV_PATH_TO_SPACE_SEGMENTS(path))
     } catch (e) {
+      if (e instanceof HttpException && e.getStatus() === HttpStatus.FORBIDDEN) {
+        throw new FileError(HttpStatus.FORBIDDEN, e.message)
+      }
       this.logger.warn({ tag: this.spaceEnv.name, msg: toErrorMessage(e) })
       return null
     }
-
-    this.logger.warn({ tag: this.spaceEnv.name, msg: `Space not authorized or not found : ${path}` })
-    return null
   }
 
   propfind(req: FastifyDAVRequest, space: string): AsyncGenerator<WebDAVFile> {

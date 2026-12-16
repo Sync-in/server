@@ -9,7 +9,8 @@ import * as imageUtils from '../../../../common/image.js'
 import { configuration } from '../../../../configuration/config.environment.js'
 import { NotificationsManager } from '../../../notifications/services/notifications-manager.service.js'
 import { SpacesManager } from '../../../spaces/services/spaces-manager.service.js'
-import { SPACE_OPERATION } from '../../../spaces/constants/spaces.js'
+import { SPACE_OPERATION, SPACE_REPOSITORY, SPACE_SHARES } from '../../../spaces/constants/spaces.js'
+import { SpaceEnv } from '../../../spaces/models/space-env.model.js'
 import { SpaceModel } from '../../../spaces/models/space.model.js'
 import * as spacesPathUtils from '../../../spaces/utils/paths.js'
 import * as spacesPermsUtils from '../../../spaces/utils/permissions.js'
@@ -1477,6 +1478,22 @@ describe(FilesManager.name, () => {
     })
 
     describe('destination permissions', () => {
+      it.each([
+        { operation: 'copy', isMove: false },
+        { operation: 'move', isMove: true }
+      ])('should reject a $operation to the shares list before checking the filesystem', async ({ isMove }) => {
+        const destination = new SpaceEnv(SPACE_SHARES, null, false)
+        destination.setup(user, SPACE_REPOSITORY.SHARES, null, [], [SPACE_REPOSITORY.SHARES])
+
+        await expect(service.copyMove(user, makeSpace(), destination, isMove)).rejects.toMatchObject({
+          httpCode: HttpStatus.NOT_FOUND,
+          message: 'Destination space not found'
+        })
+
+        expect(filesUtils.isPathExists).not.toHaveBeenCalled()
+        expectNoWriteOperations()
+      })
+
       it.each([
         { operation: 'copy', isMove: false },
         { operation: 'move', isMove: true }

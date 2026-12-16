@@ -390,31 +390,32 @@ export class WebDAVMethods {
 
   @IfHeaderDecorator()
   async copyMove(req: FastifyDAVSpaceRequest, res: FastifyReply) {
-    const dstSpace = await this.webDAVHandler.spaceEnv(req.user, req.dav.copyMove!.destination)
-    if (!dstSpace) {
-      this.logger.warn({ tag: this.copyMove.name, msg: `Space not found for destination : ${req.dav.copyMove!.destination}` })
-      return res.status(HttpStatus.NOT_FOUND).send(req.dav.copyMove!.destination)
-    }
-    const dstExisted = await isPathExists(dstSpace.realPath)
-    // We must evaluate the if-headers on the destination
-    const fakeDstReq = {
-      dav: { ...req.dav, url: req.dav.copyMove!.destination },
-      user: req.user,
-      space: dstSpace
-    } as FastifyDAVSpaceRequest
-    if (!(await this.evaluateIfHeaders(fakeDstReq, res))) {
-      // if there is an error, the response is generated inside the `evaluateIfHeaders` function
-      return
-    }
+    let dstSpace: SpaceEnv | null = null
     try {
+      dstSpace = await this.webDAVHandler.spaceEnv(req.user, req.dav.copyMove!.destination)
+      if (!dstSpace) {
+        this.logger.warn({ tag: this.copyMove.name, msg: `Space not found for destination : ${req.dav.copyMove!.destination}` })
+        return res.status(HttpStatus.NOT_FOUND).send(req.dav.copyMove!.destination)
+      }
+      const dstExisted = await isPathExists(dstSpace.realPath)
+      // We must evaluate the if-headers on the destination
+      const fakeDstReq = {
+        dav: { ...req.dav, url: req.dav.copyMove!.destination },
+        user: req.user,
+        space: dstSpace
+      } as FastifyDAVSpaceRequest
+      if (!(await this.evaluateIfHeaders(fakeDstReq, res))) {
+        // if there is an error, the response is generated inside the `evaluateIfHeaders` function
+        return
+      }
       await this.filesManager.copyMove(req.user, req.space, dstSpace, req.dav.copyMove!.isMove, req.dav.copyMove!.overwrite, false, {
         depth: req.dav.depth as LOCK_DEPTH,
         lockTokens: extractAllTokens(req.dav.ifHeaders)
       })
+      return res.status(dstExisted ? HttpStatus.NO_CONTENT : HttpStatus.CREATED).send()
     } catch (e) {
-      return this.handleError(req, res, e, dstSpace.url)
+      return this.handleError(req, res, e, dstSpace?.url ?? req.dav.copyMove!.destination)
     }
-    return res.status(dstExisted ? HttpStatus.NO_CONTENT : HttpStatus.CREATED).send()
   }
 
   protected async evaluateIfHeaders(req: FastifyDAVSpaceRequest, res: FastifyReply): Promise<boolean> {
@@ -430,12 +431,17 @@ export class WebDAVMethods {
       if (condition.path) {
         if (condition.path !== lastPath) {
           lastPath = condition.path
-          lastSpaceEnv = await this.webDAVHandler.spaceEnv(req.user, lastPath)
+          try {
+            lastSpaceEnv = await this.webDAVHandler.spaceEnv(req.user, lastPath)
+          } catch (e) {
+            if (!(e instanceof FileError) || e.httpCode !== HttpStatus.FORBIDDEN) throw e
+            lastSpaceEnv = null
+          }
         }
         // the path will be the same across conditions
         if (!lastSpaceEnv) {
-          this.logger.warn({ tag: this.evaluateIfHeaders.name, msg: `If Header : path mismatch (${condition.path})` })
-          return false
+          errors.push('Tagged resource is not accessible')
+          continue
         }
       } else {
         lastPath = req.dav.url

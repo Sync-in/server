@@ -10,6 +10,7 @@ import { FilesManager } from '../../files/core/services/files-manager.service.js
 import { checksumFile, isPathExists, isPathIsDir, makeDir, removeFiles, touchFile } from '../../files/core/utils/files.js'
 import { SpacesManager } from '../../spaces/services/spaces-manager.service.js'
 import { F_SPECIAL_STAT, F_STAT, SYNC_CHECKSUM_ALG, SYNC_DIFF_DONE } from '../constants/sync.js'
+import { SYNC_PATH_TO_SPACE_SEGMENTS } from '../utils/routes.js'
 import { SyncManager } from './sync-manager.service.js'
 import { SyncQueries } from './sync-queries.service.js'
 import { Mock } from 'vitest'
@@ -91,7 +92,7 @@ describe(SyncManager.name, () => {
     mkFile: Mock
     copyMove: Mock
   }
-  let spacesManager: { spaceEnv: Mock }
+  let spacesManager: { resolveAccessibleSpace: Mock }
   let syncQueries: { getPathSettings: Mock }
 
   beforeAll(async () => {
@@ -104,7 +105,7 @@ describe(SyncManager.name, () => {
       mkFile: vi.fn(),
       copyMove: vi.fn()
     }
-    spacesManager = { spaceEnv: vi.fn() }
+    spacesManager = { resolveAccessibleSpace: vi.fn() }
     syncQueries = { getPathSettings: vi.fn() }
 
     const module: TestingModule = await Test.createTestingModule({
@@ -344,14 +345,32 @@ describe(SyncManager.name, () => {
   })
 
   describe('copyMove', () => {
+    it.each([
+      { status: HttpStatus.NOT_FOUND, message: 'Space not found', expectedMessage: 'Destination space not found' },
+      { status: HttpStatus.NOT_FOUND, message: 'Space root not found', expectedMessage: 'Space root not found' },
+      { status: HttpStatus.FORBIDDEN, message: 'Space is disabled', expectedMessage: 'Space is disabled' }
+    ])('should return $status $expectedMessage before transferring a file', async ({ status, message, expectedMessage }) => {
+      const req = makeReq()
+      spacesManager.resolveAccessibleSpace.mockRejectedValueOnce(new HttpException(message, status))
+
+      await expect(service.copyMove(req as any, { destination: 'personal/dst.txt' }, false)).rejects.toMatchObject({
+        status,
+        message: expectedMessage
+      })
+
+      expect(filesManager.copyMove).not.toHaveBeenCalled()
+      expect(fsPromises.stat).not.toHaveBeenCalled()
+    })
+
     it('should move (no return) and not touch mtime', async () => {
       const req = makeReq()
       const dstSpace = { realPath: '/dst/moved', url: '/space/dst/moved' }
-      spacesManager.spaceEnv.mockResolvedValue(dstSpace)
+      vi.mocked(SYNC_PATH_TO_SPACE_SEGMENTS).mockReturnValueOnce(['files', 'personal', 'moved'])
+      spacesManager.resolveAccessibleSpace.mockResolvedValue(dstSpace)
       filesManager.copyMove.mockResolvedValue(undefined)
 
-      const r = await service.copyMove(req as any, { destination: '/dst/moved' } as any, true)
-      expect(spacesManager.spaceEnv).toHaveBeenCalled()
+      const r = await service.copyMove(req as any, { destination: 'personal/moved' }, true)
+      expect(spacesManager.resolveAccessibleSpace).toHaveBeenCalledWith(req.user, ['files', 'personal', 'moved'])
       expect(filesManager.copyMove).toHaveBeenCalledWith(req.user, req.space, dstSpace, true, true, true, undefined, undefined, undefined)
       expect(touchFile).not.toHaveBeenCalled()
       expect(r).toBeUndefined()
@@ -360,7 +379,7 @@ describe(SyncManager.name, () => {
     it('should pass the requested mtime to the copy and return ino/mtime', async () => {
       const req = makeReq()
       const dstSpace = { realPath: '/dst/copied', url: '/space/dst/copied' }
-      spacesManager.spaceEnv.mockResolvedValue(dstSpace)
+      spacesManager.resolveAccessibleSpace.mockResolvedValue(dstSpace)
       filesManager.copyMove.mockResolvedValue(undefined)
       fsPromises.stat.mockResolvedValue({ ino: 999, mtime: new Date(1710000500 * 1000) })
 
@@ -373,7 +392,7 @@ describe(SyncManager.name, () => {
     it('should copy without mtime and still return ino/mtime', async () => {
       const req = makeReq()
       const dstSpace = { realPath: '/dst/copied2', url: '/space/dst/copied2' }
-      spacesManager.spaceEnv.mockResolvedValue(dstSpace)
+      spacesManager.resolveAccessibleSpace.mockResolvedValue(dstSpace)
       filesManager.copyMove.mockResolvedValue(undefined)
       fsPromises.stat.mockResolvedValue({ ino: 1001, mtime: new Date(1710000600 * 1000) })
 
@@ -385,7 +404,7 @@ describe(SyncManager.name, () => {
     it('should map errors via handleError', async () => {
       const req = makeReq()
       const dstSpace = { realPath: '/dst/err', url: '/space/dst/err' }
-      spacesManager.spaceEnv.mockResolvedValue(dstSpace)
+      spacesManager.resolveAccessibleSpace.mockResolvedValue(dstSpace)
       filesManager.copyMove.mockRejectedValue(new FileError(HttpStatus.BAD_REQUEST, 'bad'))
 
       await expect(service.copyMove(req as any, { destination: '/dst/err' } as any, false)).rejects.toMatchObject({ status: HttpStatus.BAD_REQUEST })
@@ -394,7 +413,7 @@ describe(SyncManager.name, () => {
     it('should map errors via handleError for move (isMove=true)', async () => {
       const req = makeReq()
       const dstSpace = { realPath: '/dst/err-move', url: '/space/dst/err-move' }
-      spacesManager.spaceEnv.mockResolvedValue(dstSpace)
+      spacesManager.resolveAccessibleSpace.mockResolvedValue(dstSpace)
       filesManager.copyMove.mockRejectedValue(new LockConflict(null as never, 'locked'))
 
       const spy = vi.spyOn(service as any, 'handleError')
@@ -444,29 +463,54 @@ describe(SyncManager.name, () => {
       await expect(service.diff(user, 1, {} as any, res as any)).rejects.toMatchObject({ status: HttpStatus.NOT_FOUND })
     })
 
-    it('should map spaceEnv thrown error to BAD_REQUEST', async () => {
+    it('should map space resolution errors to BAD_REQUEST', async () => {
       const res = makeReply()
       const user = { id: 1, clientId: 9 } as any
       syncQueries.getPathSettings.mockResolvedValue({ remotePath: '/base' })
-      spacesManager.spaceEnv.mockRejectedValue(new Error('boom'))
+      spacesManager.resolveAccessibleSpace.mockRejectedValue(new Error('boom'))
 
       await expect(service.diff(user, 1, {} as any, res as any)).rejects.toMatchObject({ status: HttpStatus.BAD_REQUEST, message: 'boom' })
     })
 
-    it('should fail when space not found', async () => {
+    it('should reject an invalid configured path before resolving it', async () => {
       const res = makeReply()
       const user = { id: 1, clientId: 9 } as any
-      syncQueries.getPathSettings.mockResolvedValue({ remotePath: '/base' })
-      spacesManager.spaceEnv.mockResolvedValue(undefined)
+      syncQueries.getPathSettings.mockResolvedValue({ remotePath: 'unknown/base' })
+      vi.mocked(SYNC_PATH_TO_SPACE_SEGMENTS).mockImplementationOnce(() => {
+        throw new Error('Repository not found : unknown')
+      })
 
-      await expect(service.diff(user, 1, {} as any, res as any)).rejects.toMatchObject({ status: HttpStatus.NOT_FOUND })
+      await expect(service.diff(user, 1, {} as any, res as any)).rejects.toMatchObject({
+        status: HttpStatus.BAD_REQUEST,
+        message: 'Repository not found : unknown'
+      })
+      expect(spacesManager.resolveAccessibleSpace).not.toHaveBeenCalled()
+      expect(res.raw.writeHead).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      { status: HttpStatus.FORBIDDEN, message: 'You are not allowed to access to this repository' },
+      { status: HttpStatus.FORBIDDEN, message: 'Space is disabled' },
+      { status: HttpStatus.NOT_FOUND, message: 'Space not found' }
+    ])('should preserve $status $message before accessing or streaming a configured path', async ({ status, message }) => {
+      const res = makeReply()
+      const user = { id: 1, clientId: 9 } as any
+      syncQueries.getPathSettings.mockResolvedValue({ remotePath: 'personal/base' })
+      const error = new HttpException(message, status)
+      spacesManager.resolveAccessibleSpace.mockRejectedValueOnce(error)
+
+      await expect(service.diff(user, 1, {} as any, res as any)).rejects.toBe(error)
+
+      expect(isPathExists).not.toHaveBeenCalled()
+      expect(res.raw.writeHead).not.toHaveBeenCalled()
+      expect(res.raw.write).not.toHaveBeenCalled()
     })
 
     it('should fail when space quota exceeded', async () => {
       const res = makeReply()
       const user = { id: 1, clientId: 9 } as any
       syncQueries.getPathSettings.mockResolvedValue({ remotePath: '/base' })
-      spacesManager.spaceEnv.mockResolvedValue({ realPath: '/base', url: '/space', quotaIsExceeded: true })
+      spacesManager.resolveAccessibleSpace.mockResolvedValue({ realPath: '/base', url: '/space', quotaIsExceeded: true })
 
       await expect(service.diff(user, 1, {} as any, res as any)).rejects.toMatchObject({ status: HttpStatus.INSUFFICIENT_STORAGE })
     })
@@ -475,7 +519,7 @@ describe(SyncManager.name, () => {
       const res = makeReply()
       const user = { id: 1, clientId: 9 } as any
       syncQueries.getPathSettings.mockResolvedValue({ remotePath: '/base' })
-      spacesManager.spaceEnv.mockResolvedValue({ realPath: '/base', url: '/space', quotaIsExceeded: false })
+      spacesManager.resolveAccessibleSpace.mockResolvedValue({ realPath: '/base', url: '/space', quotaIsExceeded: false })
       vi.mocked(isPathExists).mockResolvedValue(false)
 
       await expect(service.diff(user, 1, {} as any, res as any)).rejects.toMatchObject({
@@ -488,7 +532,7 @@ describe(SyncManager.name, () => {
       const res = makeReply()
       const user = { id: 1, clientId: 9 } as any
       syncQueries.getPathSettings.mockResolvedValue({ remotePath: '/base' })
-      spacesManager.spaceEnv.mockResolvedValue({ realPath: '/base', url: '/space', quotaIsExceeded: false })
+      spacesManager.resolveAccessibleSpace.mockResolvedValue({ realPath: '/base', url: '/space', quotaIsExceeded: false })
       vi.mocked(isPathExists).mockResolvedValue(true)
       vi.mocked(isPathIsDir).mockResolvedValue(false)
 
@@ -501,9 +545,10 @@ describe(SyncManager.name, () => {
     it('should stream diff results successfully', async () => {
       const res = makeReply()
       const user = { id: 1, clientId: 9 } as any
-      syncQueries.getPathSettings.mockResolvedValue({ remotePath: '/base' })
+      syncQueries.getPathSettings.mockResolvedValue({ remotePath: 'personal/base' })
+      vi.mocked(SYNC_PATH_TO_SPACE_SEGMENTS).mockReturnValueOnce(['files', 'personal', 'base'])
       const space = { realPath: '/base', url: '/space', quotaIsExceeded: false }
-      spacesManager.spaceEnv.mockResolvedValue(space)
+      spacesManager.resolveAccessibleSpace.mockResolvedValue(space)
       vi.mocked(isPathExists).mockResolvedValue(true)
       vi.mocked(isPathIsDir).mockResolvedValue(true)
 
@@ -515,6 +560,7 @@ describe(SyncManager.name, () => {
 
       await service.diff(user, 1, { secureDiff: false } as any, res as any)
 
+      expect(spacesManager.resolveAccessibleSpace).toHaveBeenCalledWith(user, ['files', 'personal', 'base'])
       expect(res.raw.writeHead).toHaveBeenCalledWith(200, {
         'Content-Type': 'text/plain; charset=utf-8',
         'Transfer-Encoding': 'chunked'
@@ -530,7 +576,7 @@ describe(SyncManager.name, () => {
       const user = { id: 1, clientId: 9 } as any
       syncQueries.getPathSettings.mockResolvedValue({ remotePath: '/base' })
       const space = { realPath: '/base', url: '/space', quotaIsExceeded: false }
-      spacesManager.spaceEnv.mockResolvedValue(space)
+      spacesManager.resolveAccessibleSpace.mockResolvedValue(space)
       vi.mocked(isPathExists).mockResolvedValue(true)
       vi.mocked(isPathIsDir).mockResolvedValue(true)
 

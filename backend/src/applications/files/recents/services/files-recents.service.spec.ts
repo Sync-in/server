@@ -2,6 +2,8 @@ import { Test, TestingModule } from '@nestjs/testing'
 import { convertHumanTimeToMs } from '../../../../common/functions.js'
 import { currentTimeStamp } from '../../../../common/shared.js'
 import { SharesQueries } from '../../../shares/services/shares-queries.service.js'
+import { SPACE_REPOSITORY, SPACE_SHARES } from '../../../spaces/constants/spaces.js'
+import { SpaceEnv } from '../../../spaces/models/space-env.model.js'
 import { SpacesQueries } from '../../../spaces/services/spaces-queries.service.js'
 import { USER_PERMISSION } from '../../../users/constants/user.js'
 import { FilesQueries } from '../../core/services/files-queries.service.js'
@@ -255,12 +257,14 @@ describe(FilesRecents.name, () => {
 
   it('should replace the shares snapshot and deduplicate by file id', async () => {
     const now = currentTimeStamp(null, true)
-    const space = { inTrashRepository: false, inSharesList: true, inSharesRepository: false, inPersonalSpace: false, id: 0, url: 'shares' } as any
+    const user = userWithPermissions([USER_PERMISSION.SHARES], { id: 5 })
+    const space = new SpaceEnv(SPACE_SHARES, null, false)
+    space.setup(user, SPACE_REPOSITORY.SHARES, null, [], [SPACE_REPOSITORY.SHARES])
     const files = [
       { id: 10, name: 'report.pdf', isDir: false, size: 5, mtime: now, mime: 'application-pdf', root: { id: 101 } },
       { id: 10, name: 'report.pdf', isDir: false, size: 5, mtime: now, mime: 'application-pdf', root: { id: 102 } }
     ]
-    await service.updateRecents({ id: 5 } as any, space, files as any)
+    await service.updateRecents(user, space, files as any)
 
     expect(filesQueries.getRecentsFromLocation).not.toHaveBeenCalled()
     expect(filesQueries.updateRecents).not.toHaveBeenCalled()

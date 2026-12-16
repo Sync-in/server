@@ -113,7 +113,12 @@ describe('File versioning (e2e)', () => {
         { provide: FilesLockManager, useValue: locks },
         {
           provide: SpacesManager,
-          useValue: { spaceEnv: async (_user: UserModel, segments: string[]) => destinations.get(segments.join('/')) ?? null }
+          inject: [SpacesQueries],
+          useFactory: (spacesQueries: SpacesQueries) => {
+            const spacesManager = new SpacesManager(spacesQueries, createMock(), createMock(), createMock(), createMock())
+            spacesManager.spaceEnv = async (_user, segments) => destinations.get(segments.join('/')) ?? null
+            return spacesManager
+          }
         }
       ]
     }).compile()

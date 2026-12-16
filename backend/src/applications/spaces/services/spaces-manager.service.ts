@@ -54,7 +54,7 @@ import { SpaceModel } from '../models/space.model.js'
 import type { Space } from '../schemas/space.interface.js'
 import { spaces } from '../schemas/spaces.schema.js'
 import { createUniqueAlias } from '../utils/alias.js'
-import { haveSpacePermission } from '../utils/permissions.js'
+import { canAccessToSpace, canAccessToSpaceUrl, haveSpacePermission } from '../utils/permissions.js'
 import { SpacesQueries } from './spaces-queries.service.js'
 import { FilesQuotaManager } from '../../files/quota/services/files-quota-manager.service.js'
 import { genQuotaCacheKey } from '../../files/quota/utils/quota.js'
@@ -100,6 +100,25 @@ export class SpacesManager {
     return null
   }
 
+  async resolveAccessibleSpace(user: UserModel, urlSegments: string[]): Promise<SpaceEnv> {
+    if (!canAccessToSpaceUrl(user, urlSegments)) {
+      this.logger.warn({ tag: this.resolveAccessibleSpace.name, msg: `is not allowed to access to this space repository : ${urlSegments.join('/')}` })
+      throw new HttpException('You are not allowed to access to this repository', HttpStatus.FORBIDDEN)
+    }
+    const space = await this.spaceEnv(user, urlSegments)
+    if (!space) {
+      this.logger.warn({ tag: this.resolveAccessibleSpace.name, msg: `space not authorized or not found : ${urlSegments.join('/')}` })
+      throw new HttpException('Space not found', HttpStatus.NOT_FOUND)
+    }
+    if (!space.enabled) {
+      throw new HttpException('Space is disabled', HttpStatus.FORBIDDEN)
+    }
+    if (!canAccessToSpace(user, space)) {
+      throw new HttpException('You are not allowed to access to this repository', HttpStatus.FORBIDDEN)
+    }
+    return space
+  }
+
   async spaceEnv(user: UserModel, urlSegments: string[], skipEndpointProtection = false): Promise<SpaceEnv | null> {
     /* SpaceEnv builder */
     const [repository, spaceAlias, initialRootAlias, ...paths] = urlSegments
@@ -116,15 +135,9 @@ export class SpacesManager {
     let space: SpaceEnv | undefined
     const isPersonal = spaceAlias === SPACE_ALIAS.PERSONAL
     if (repository === SPACE_REPOSITORY.SHARES && !isPersonal) {
-      if (spaceAlias) {
-        /* Share */
-        const spacePermissions = await this.sharesManager.permissions(user, spaceAlias)
-        if (spacePermissions) {
-          space = new SpaceEnv(spacePermissions, null, false)
-        }
-      } else {
-        /* Shares List (static) */
-        space = new SpaceEnv(SPACE_SHARES, null, false)
+      const sharePermissions = spaceAlias ? await this.sharesManager.permissions(user, spaceAlias) : SPACE_SHARES
+      if (sharePermissions) {
+        space = new SpaceEnv(sharePermissions, null, false)
       }
     } else {
       /* Space */

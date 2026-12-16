@@ -12,9 +12,11 @@ import path from 'node:path'
 import { toErrorMessage } from '../../../../common/errors.js'
 import { toErrorLog } from '../../../../infrastructure/errors.js'
 import { isRetryableConnectionError } from '../../../../infrastructure/utils.js'
+import { SPACE_REPOSITORY } from '../../../spaces/constants/spaces.js'
 import { FastifySpaceRequest } from '../../../spaces/interfaces/space-request.interface.js'
 import { SpaceEnv } from '../../../spaces/models/space-env.model.js'
 import { SpacesManager } from '../../../spaces/services/spaces-manager.service.js'
+import { PATH_TO_SPACE_SEGMENTS } from '../../../spaces/utils/routes.js'
 import { UserModel } from '../../../users/models/user.model.js'
 import { FILE_OPERATION } from '../../core/constants/operations.js'
 import type { CompressFileDto, DownloadFileDto, MakeFileDto, ValidatedCopyMoveFileDto } from '../dto/file-operations.dto.js'
@@ -101,19 +103,20 @@ export class FilesOperations {
           return this.handleError(space, FILE_OPERATION.COMPRESS, new FileError(HttpStatus.BAD_REQUEST, `${f.name} is not valid`))
         }
         f.name = sanitizedName
-        // handles the case where the file is an anchored file
-        let baseSpace: SpaceEnv
-        if (f.path) {
-          baseSpace = (await this.spacesManager.spaceEnv(user, f.path.split('/')))!
+        const sourceUrl = f.path || (f.rootAlias && path.join(dirName(space.url), f.rootAlias))
+        let baseSpace = space
+        if (sourceUrl) {
+          const segments = PATH_TO_SPACE_SEGMENTS(sourceUrl)
+          if (!Object.values(SPACE_REPOSITORY).some((repository) => repository === segments[0])) {
+            throw new FileError(HttpStatus.BAD_REQUEST, 'Space path is not valid')
+          }
+          baseSpace = await this.spacesManager.resolveAccessibleSpace(user, segments)
+          if (baseSpace.inSharesList) {
+            throw new FileError(HttpStatus.NOT_FOUND, 'Space not found')
+          }
           f.path = baseSpace.realPath
         } else {
-          if (f.rootAlias) {
-            baseSpace = (await this.spacesManager.spaceEnv(user, path.join(dirName(space.url), f.rootAlias).split('/')))!
-            f.path = baseSpace.realPath
-          } else {
-            baseSpace = space
-            f.path = path.resolve(dirName(space.realPath), f.name)
-          }
+          f.path = path.resolve(dirName(space.realPath), f.name)
         }
         if (!isPathInside(baseSpace.realBasePath, f.path, true)) {
           return this.handleError(space, FILE_OPERATION.COMPRESS, new FileError(HttpStatus.FORBIDDEN, `${f.name} not allowed`))
@@ -204,16 +207,16 @@ export class FilesOperations {
     signal?: AbortSignal
   ): Promise<CopyMoveFileResponse> {
     const dstUrl = path.join(copyMoveFileDto.dstDirectory, copyMoveFileDto.dstName || fileName(space.realPath))
-    let dstSpace: SpaceEnv | null | undefined
+    const segments = dstUrl.split('/')
     try {
-      dstSpace = await this.spacesManager.spaceEnv(user, dstUrl.split('/'))
-      if (!dstSpace) {
-        throw new Error(`Destination space not found: ${dstUrl}`)
+      if (!Object.values(SPACE_REPOSITORY).some((repository) => repository === segments[0])) {
+        throw new FileError(HttpStatus.BAD_REQUEST, 'Space path is not valid')
       }
+      const dstSpace = await this.spacesManager.resolveAccessibleSpace(user, segments)
       await this.filesManager.copyMove(user, space, dstSpace, isMove, copyMoveFileDto.overwrite ?? false, false, undefined, signal)
       return { path: dirName(dstUrl), name: fileName(dstUrl), mime: getMimeType(dstSpace.realPath, await isPathIsDir(dstSpace.realPath)) }
     } catch (e) {
-      this.handleError(space, isMove ? FILE_OPERATION.MOVE : FILE_OPERATION.COPY, e, signal, undefined, dstSpace?.url)
+      this.handleError(space, isMove ? FILE_OPERATION.MOVE : FILE_OPERATION.COPY, e, signal, undefined, dstUrl)
     }
   }
 
