@@ -9,7 +9,7 @@ import { SpaceGuard } from '../../spaces/guards/space.guard.js'
 import type { FastifySpaceRequest } from '../../spaces/interfaces/space-request.interface.js'
 import { FILE_OPERATION } from '../core/constants/operations.js'
 import { FilesOperationsController } from './files-operations.controller.js'
-import { FilesMethods } from './services/files-methods.service.js'
+import { FilesOperations } from './services/files-operations.service.js'
 import { FilesUploadSessionManager } from './services/files-upload-session-manager.service.js'
 import { FilesTasksManager } from '../tasks/services/files-tasks-manager.service.js'
 
@@ -49,7 +49,7 @@ describe(FilesOperationsController.name, () => {
     const testingModuleBuilder = Test.createTestingModule({
       controllers: [FilesOperationsController],
       providers: [
-        { provide: FilesMethods, useValue: filesMethodsMock },
+        { provide: FilesOperations, useValue: filesMethodsMock },
         { provide: FilesTasksManager, useValue: filesTasksManagerMock },
         { provide: FilesUploadSessionManager, useValue: uploadSessionsMock }
       ]

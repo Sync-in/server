@@ -6,7 +6,7 @@ import { SPACE_OPERATION } from '../../../spaces/constants/spaces.js'
 import { OverrideSpacePermission } from '../../../spaces/decorators/space-override-permission.decorator.js'
 import { SpaceGuard } from '../../../spaces/guards/space.guard.js'
 import { type FastifySpaceRequest } from '../../../spaces/interfaces/space-request.interface.js'
-import { FilesMethods } from '../../operations/services/files-methods.service.js'
+import { FilesOperations } from '../../operations/services/files-operations.service.js'
 import { fileVersionRevisionIdSchema } from '../../versions/dto/file-versions.dto.js'
 import { FilesVersions } from '../../versions/services/files-versions.service.js'
 import { CollaboraOnlineEnvironment } from './collabora-online-environment.decorator.js'
@@ -18,7 +18,7 @@ import { COLLABORA_ONLINE_ROUTE } from './collabora-online.routes.js'
 @Controller(COLLABORA_ONLINE_ROUTE.BASE)
 export class CollaboraOnlineController {
   constructor(
-    private readonly filesMethods: FilesMethods,
+    private readonly filesMethods: FilesOperations,
     private readonly filesCollaboraOnlineService: CollaboraOnlineManager,
     private readonly versions: FilesVersions
   ) {}

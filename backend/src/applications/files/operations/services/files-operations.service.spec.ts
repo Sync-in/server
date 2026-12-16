@@ -18,11 +18,11 @@ import { TAR_EXTENSION } from '../../core/constants/compress.js'
 import { type CompressFileDto, compressFileSchema, type CopyMoveFileDto, copyMoveFileSchema } from '../dto/file-operations.dto.js'
 import { FileError } from '../../core/models/file-error.js'
 import { FilesManager } from '../../core/services/files-manager.service.js'
-import { FilesMethods } from './files-methods.service.js'
+import { FilesOperations } from './files-operations.service.js'
 import { FilesQuotaManager } from '../../quota/services/files-quota-manager.service.js'
 
-describe(FilesMethods.name, () => {
-  let filesMethods: FilesMethods
+describe(FilesOperations.name, () => {
+  let filesMethods: FilesOperations
   let spacesManager: SpacesManager
   let filesQuotaManager: FilesQuotaManager
   let filesManager: { compress: Mock; delete: Mock; sendFileFromSpace: Mock }
@@ -57,7 +57,7 @@ describe(FilesMethods.name, () => {
     const module: TestingModule = await Test.createTestingModule({
       imports: [],
       providers: [
-        FilesMethods,
+        FilesOperations,
         SpacesManager,
         { provide: DB_TOKEN_PROVIDER, useValue: {} },
         {
@@ -85,7 +85,7 @@ describe(FilesMethods.name, () => {
     }).compile()
 
     module.useLogger(['fatal'])
-    filesMethods = module.get<FilesMethods>(FilesMethods)
+    filesMethods = module.get<FilesOperations>(FilesOperations)
     spacesManager = module.get<SpacesManager>(SpacesManager)
     filesQuotaManager = module.get<FilesQuotaManager>(FilesQuotaManager)
     userTest = new UserModel(generateUserTest())

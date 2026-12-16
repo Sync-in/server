@@ -61,7 +61,7 @@ import type {
 } from './only-office.interfaces.js'
 import { API_ONLY_OFFICE_CALLBACK, API_ONLY_OFFICE_DOCUMENT } from './only-office.routes.js'
 import { createUploadStreamLimiter, parseContentLength } from '../../core/utils/upload-file.js'
-import { FilesMethods } from '../../operations/services/files-methods.service.js'
+import { FilesOperations } from '../../operations/services/files-operations.service.js'
 import { FilesVersions } from '../../versions/services/files-versions.service.js'
 import { FilesVersionStore } from '../../versions/services/files-version-store.service.js'
 
@@ -87,7 +87,7 @@ export class OnlyOfficeManager {
     private readonly cache: Cache,
     private readonly jwt: JwtService,
     private readonly filesLockManager: FilesLockManager,
-    private readonly filesMethods: FilesMethods,
+    private readonly filesMethods: FilesOperations,
     private readonly filesVersions: FilesVersions,
     private readonly versionStore: FilesVersionStore
   ) {}

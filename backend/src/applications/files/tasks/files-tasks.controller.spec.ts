@@ -1,7 +1,7 @@
 import { Test, TestingModule } from '@nestjs/testing'
 import { Cache } from '../../../infrastructure/cache/cache.service.js'
 import { FilesTasksController } from './files-tasks.controller.js'
-import { FilesMethods } from '../operations/services/files-methods.service.js'
+import { FilesOperations } from '../operations/services/files-operations.service.js'
 import { FilesTasksManager } from './services/files-tasks-manager.service.js'
 import { Mock } from 'vitest'
 
@@ -24,7 +24,7 @@ describe(FilesTasksController.name, () => {
           provide: Cache,
           useValue: {}
         },
-        { provide: FilesMethods, useValue: {} },
+        { provide: FilesOperations, useValue: {} },
         { provide: FilesTasksManager, useValue: filesTasksManager }
       ]
     }).compile()

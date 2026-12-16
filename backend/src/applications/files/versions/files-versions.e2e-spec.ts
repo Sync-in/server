@@ -23,7 +23,7 @@ import { FilesManager } from '../core/services/files-manager.service.js'
 import { FilesScheduler } from '../scheduler/files-scheduler.service.js'
 import { FilesLockManager } from '../locks/services/files-lock-manager.service.js'
 import { FilesOperationsController } from '../operations/files-operations.controller.js'
-import { FilesMethods } from '../operations/services/files-methods.service.js'
+import { FilesOperations } from '../operations/services/files-operations.service.js'
 import { FilesUploadSessionManager } from '../operations/services/files-upload-session-manager.service.js'
 import type { FilesRecents } from '../recents/services/files-recents.service.js'
 import { FilesTasksManager } from '../tasks/services/files-tasks-manager.service.js'
@@ -89,7 +89,7 @@ describe('File versioning (e2e)', () => {
       controllers: [FilesOperationsController, FilesVersionsController],
       providers: [
         FilesUploadSessionManager,
-        FilesMethods,
+        FilesOperations,
         {
           provide: FilesManager,
           inject: [SpacesManager, FilesLockManager, FilesVersions],

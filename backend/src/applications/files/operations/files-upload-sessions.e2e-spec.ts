@@ -13,7 +13,7 @@ import { FilesLockManager } from '../locks/services/files-lock-manager.service.j
 import { SpaceGuard } from '../../spaces/guards/space.guard.js'
 import type { SpaceEnv } from '../../spaces/models/space-env.model.js'
 import { FilesOperationsController } from './files-operations.controller.js'
-import { FilesMethods } from './services/files-methods.service.js'
+import { FilesOperations } from './services/files-operations.service.js'
 import { FilesUploadSessionManager } from './services/files-upload-session-manager.service.js'
 import { FilesTasksManager } from '../tasks/services/files-tasks-manager.service.js'
 import { FilesVersions } from '../versions/services/files-versions.service.js'
@@ -50,7 +50,7 @@ describe('File upload sessions (e2e)', () => {
     const testingModuleBuilder = Test.createTestingModule({
       controllers: [FilesOperationsController],
       providers: [
-        { provide: FilesMethods, useValue: {} },
+        { provide: FilesOperations, useValue: {} },
         FilesUploadSessionManager,
         { provide: FilesVersions, useValue: { prepareWrite: vi.fn(), recordWrite: vi.fn() } },
         { provide: FilesLockManager, useValue: filesLockManager },

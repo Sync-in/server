@@ -10,7 +10,7 @@ import { FilesContentStore } from './search/models/files-content-store.js'
 import { FilesContentIndexer } from './search/services/files-content-indexer.service.js'
 import { FilesLockManager } from './locks/services/files-lock-manager.service.js'
 import { FilesManager } from './core/services/files-manager.service.js'
-import { FilesMethods } from './operations/services/files-methods.service.js'
+import { FilesOperations } from './operations/services/files-operations.service.js'
 import { FilesContentParser } from './search/services/files-content-parser.service.js'
 import { FilesQueries } from './core/services/files-queries.service.js'
 import { FilesRecents } from './recents/services/files-recents.service.js'
@@ -43,7 +43,7 @@ import { FilesVersions } from './versions/services/files-versions.service.js'
     FilesVersionsController
   ],
   providers: [
-    FilesMethods,
+    FilesOperations,
     FilesUploadSessionManager,
     FilesManager,
     FilesQueries,
@@ -73,7 +73,7 @@ import { FilesVersions } from './versions/services/files-versions.service.js'
     FilesQueries,
     FilesLockManager,
     FilesQuotaManager,
-    FilesMethods,
+    FilesOperations,
     FilesRecents,
     FilesUploadSessionManager,
     FilesVersions,

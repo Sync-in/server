@@ -20,7 +20,7 @@ import { FileError } from '../../core/models/file-error.js'
 import { dirName, fileName, removeFiles, temporaryFilePath } from '../../core/utils/files.js'
 import { SendFile } from '../../core/utils/send-file.js'
 import { isTaskCancellable } from '../utils/tasks.js'
-import { FilesMethods } from '../../operations/services/files-methods.service.js'
+import { FilesOperations } from '../../operations/services/files-operations.service.js'
 import { FilesTasksQueue } from './files-tasks-queue.service.js'
 import { FilesTasksWatcher } from './files-tasks-watcher.service.js'
 
@@ -32,7 +32,7 @@ export class FilesTasksManager implements OnModuleDestroy {
 
   constructor(
     private readonly cache: Cache,
-    private readonly filesMethods: FilesMethods,
+    private readonly filesMethods: FilesOperations,
     private readonly filesTasksQueue: FilesTasksQueue,
     private readonly filesTasksWatcher: FilesTasksWatcher,
     private readonly spacesManager: SpacesManager
@@ -212,8 +212,8 @@ export class FilesTasksManager implements OnModuleDestroy {
     // Transfer-capable tasks receive a signal; successful native renames still stay atomic.
     const controller = this.watchCancellation(task.task, task.user.id, task.cacheKey)
     const taskPromise = controller
-      ? (this.filesMethods[task.method as keyof FilesMethods] as FileTaskMethod)(task.user, task.space, task.dto, controller.signal)
-      : (this.filesMethods[task.method as keyof FilesMethods] as FileTaskMethod)(task.user, task.space, task.dto)
+      ? (this.filesMethods[task.method as keyof FilesOperations] as FileTaskMethod)(task.user, task.space, task.dto, controller.signal)
+      : (this.filesMethods[task.method as keyof FilesOperations] as FileTaskMethod)(task.user, task.space, task.dto)
     taskPromise
       .then(async (data: any) => {
         this.logger.debug({ tag: this.runTask.name, msg: `${task.task.name} : ${task.method} done` })

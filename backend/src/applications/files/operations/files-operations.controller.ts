@@ -50,7 +50,7 @@ import { forceAsFileOwnerQuerySchema, thumbnailSizeQuerySchema } from '../core/s
 import type { CopyMoveFileResponse } from '../core/interfaces/copy-move-file.interface.js'
 import type { FileLockProps, FilePropsWithPermissions } from '../core/interfaces/file-props.interface.js'
 import { FileTask } from '../tasks/models/file-task.js'
-import { FilesMethods } from './services/files-methods.service.js'
+import { FilesOperations } from './services/files-operations.service.js'
 import { FilesUploadSessionManager } from './services/files-upload-session-manager.service.js'
 import { FilesTasksManager } from '../tasks/services/files-tasks-manager.service.js'
 
@@ -60,7 +60,7 @@ export class FilesOperationsController {
   private readonly logger = new Logger(FilesOperationsController.name)
 
   constructor(
-    private readonly filesMethods: FilesMethods,
+    private readonly filesMethods: FilesOperations,
     private readonly filesTasksManager: FilesTasksManager,
     private readonly uploadSessions: FilesUploadSessionManager
   ) {}

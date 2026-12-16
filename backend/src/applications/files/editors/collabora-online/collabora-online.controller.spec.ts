@@ -4,7 +4,7 @@ import { ContextInterceptor } from '../../../../infrastructure/context/intercept
 import { ContextManager } from '../../../../infrastructure/context/services/context-manager.service.js'
 import { SpaceGuard } from '../../../spaces/guards/space.guard.js'
 import { SpacesManager } from '../../../spaces/services/spaces-manager.service.js'
-import { FilesMethods } from '../../operations/services/files-methods.service.js'
+import { FilesOperations } from '../../operations/services/files-operations.service.js'
 import { FilesVersions } from '../../versions/services/files-versions.service.js'
 import { COLLABORA_CONTEXT } from './collabora-online.constants.js'
 import { CollaboraOnlineManager } from './collabora-online-manager.service.js'
@@ -21,7 +21,7 @@ describe(CollaboraOnlineController.name, () => {
         ContextManager,
         ContextInterceptor,
         { provide: CollaboraOnlineManager, useValue: {} },
-        { provide: FilesMethods, useValue: {} },
+        { provide: FilesOperations, useValue: {} },
         { provide: FilesVersions, useValue: {} },
         { provide: SpacesManager, useValue: {} }
       ]

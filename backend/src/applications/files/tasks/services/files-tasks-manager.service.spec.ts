@@ -10,7 +10,7 @@ import { FILE_OPERATION } from '../../core/constants/operations.js'
 import { CACHE_TASK_CANCEL_PREFIX, CACHE_TASK_PREFIX, CACHE_TASK_TTL, CACHE_TASK_USER_PREFIX } from '../../core/constants/cache.js'
 import { FileError } from '../../core/models/file-error.js'
 import { FileTaskStatus } from '../models/file-task.js'
-import { FilesMethods } from '../../operations/services/files-methods.service.js'
+import { FilesOperations } from '../../operations/services/files-operations.service.js'
 import { FilesTasksManager } from './files-tasks-manager.service.js'
 import { FilesTasksQueue } from './files-tasks-queue.service.js'
 import { FilesTasksWatcher } from './files-tasks-watcher.service.js'
@@ -104,7 +104,7 @@ describe(FilesTasksManager.name, () => {
           useValue: cache
         },
         { provide: SpacesManager, useValue: spacesManager },
-        { provide: FilesMethods, useValue: filesMethods }
+        { provide: FilesOperations, useValue: filesMethods }
       ]
     }).compile()
 

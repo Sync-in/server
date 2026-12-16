@@ -573,6 +573,9 @@ export class FilesManager {
       this.logger.warn({ tag: this.copyMove.name, msg: `is not allowed to access to this space repository : ${dstSpace.repository}` })
       throw new FileError(HttpStatus.FORBIDDEN, 'You are not allowed to access to this repository')
     }
+    if (!dstSpace.enabled) {
+      throw new FileError(HttpStatus.FORBIDDEN, 'Space is disabled')
+    }
     if (!(await isPathExists(srcSpace.realPath))) {
       throw new FileError(HttpStatus.NOT_FOUND, 'Location not found')
     }

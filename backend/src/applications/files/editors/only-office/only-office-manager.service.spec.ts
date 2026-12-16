@@ -21,7 +21,7 @@ import { LockConflict } from '../../locks/models/file-lock-error.js'
 import { FilesLockManager } from '../../locks/services/files-lock-manager.service.js'
 import { maxFileSizeExceededError } from '../../core/utils/errors.js'
 import * as filesUtils from '../../core/utils/files.js'
-import { FilesMethods } from '../../operations/services/files-methods.service.js'
+import { FilesOperations } from '../../operations/services/files-operations.service.js'
 import { FilesVersionStore } from '../../versions/services/files-version-store.service.js'
 import { FilesVersions } from '../../versions/services/files-versions.service.js'
 import { OnlyOfficeManager } from './only-office-manager.service.js'
@@ -40,7 +40,7 @@ describe(OnlyOfficeManager.name, () => {
   let httpService: Mocked<HttpService>
   let jwtService: Mocked<JwtService>
   let filesLockManager: Mocked<FilesLockManager>
-  let filesMethods: Mocked<FilesMethods>
+  let filesMethods: Mocked<FilesOperations>
   let filesVersions: FilesVersions
   let versionStore: FilesVersionStore
   const revisionContent = vi.fn<FilesVersionStore['revisionContent']>()
@@ -128,7 +128,7 @@ describe(OnlyOfficeManager.name, () => {
             isPathLocked: vi.fn()
           }
         },
-        { provide: FilesMethods, useValue: { headOrGet: vi.fn() } },
+        { provide: FilesOperations, useValue: { headOrGet: vi.fn() } },
         { provide: FilesVersions, useValue: { download: downloadRevision, saveEditorFile } },
         { provide: FilesVersionStore, useValue: { revisionContent } }
       ]
@@ -140,7 +140,7 @@ describe(OnlyOfficeManager.name, () => {
     httpService = module.get(HttpService)
     jwtService = module.get(JwtService)
     filesLockManager = module.get(FilesLockManager)
-    filesMethods = module.get(FilesMethods)
+    filesMethods = module.get(FilesOperations)
     filesVersions = module.get(FilesVersions)
     versionStore = module.get(FilesVersionStore)
   })

@@ -28,8 +28,8 @@ import { SendFile } from '../../core/utils/send-file.js'
 import { FilesManager } from '../../core/services/files-manager.service.js'
 
 @Injectable()
-export class FilesMethods {
-  private readonly logger = new Logger(FilesMethods.name)
+export class FilesOperations {
+  private readonly logger = new Logger(FilesOperations.name)
 
   constructor(
     private readonly spacesManager: SpacesManager,
