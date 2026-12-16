@@ -224,7 +224,7 @@ describe(AuthController.name, () => {
     const req = { user: twoFaUser, ip: '127.0.0.1' } as any
     const res: any = { setCookie: vi.fn(), clearCookie: vi.fn() }
     vi.spyOn(authProvider2FA, 'loadUser').mockResolvedValue(twoFaUser)
-    vi.spyOn(authProvider2FA, 'validateTwoFactorCode').mockReturnValue({ success: true, message: '' })
+    vi.spyOn(authProvider2FA, 'validateTwoFactorCode').mockResolvedValue({ success: true, message: '' })
 
     const result = await authController.twoFaLogin(body, req, res)
 
@@ -242,7 +242,7 @@ describe(AuthController.name, () => {
     const req = { user: twoFaUser, ip: '127.0.0.1' } as any
     const res: any = { setCookie: vi.fn(), clearCookie: vi.fn() }
     vi.spyOn(authProvider2FA, 'loadUser').mockResolvedValue(twoFaUser)
-    vi.spyOn(authProvider2FA, 'validateTwoFactorCode').mockReturnValue({ success: false, message: 'Incorrect code or password' })
+    vi.spyOn(authProvider2FA, 'validateTwoFactorCode').mockResolvedValue({ success: false, message: 'Incorrect code or password' })
 
     const result = await authController.twoFaLogin(body, req, res)
 
@@ -392,7 +392,7 @@ describe(`${AuthController.name} HTTP`, () => {
 
   it('should reject token issuance with an invalid 2FA code', async () => {
     vi.spyOn(authProvider2FA, 'loadUser').mockResolvedValue(createTwoFaUser())
-    vi.spyOn(authProvider2FA, 'validateTwoFactorCode').mockReturnValue({ success: false, message: 'Incorrect code or password' })
+    vi.spyOn(authProvider2FA, 'validateTwoFactorCode').mockResolvedValue({ success: false, message: 'Incorrect code or password' })
     const getTokensSpy = vi.spyOn(authManager, 'getTokens')
 
     const response = await injectToken('000000')
@@ -405,7 +405,7 @@ describe(`${AuthController.name} HTTP`, () => {
   it('should issue tokens with a valid 2FA code', async () => {
     const twoFaUser = createTwoFaUser()
     vi.spyOn(authProvider2FA, 'loadUser').mockResolvedValue(twoFaUser)
-    const validateTwoFactorCodeSpy = vi.spyOn(authProvider2FA, 'validateTwoFactorCode').mockReturnValue({ success: true, message: '' })
+    const validateTwoFactorCodeSpy = vi.spyOn(authProvider2FA, 'validateTwoFactorCode').mockResolvedValue({ success: true, message: '' })
     const getTokensSpy = vi.spyOn(authManager, 'getTokens')
 
     const response = await injectToken('123456')
@@ -417,7 +417,7 @@ describe(`${AuthController.name} HTTP`, () => {
         [TOKEN_TYPE.REFRESH]: expect.any(String)
       })
     )
-    expect(validateTwoFactorCodeSpy).toHaveBeenCalledWith('123456', twoFaUser.secrets!.twoFaSecret)
+    expect(validateTwoFactorCodeSpy).toHaveBeenCalledWith(twoFaUser.id, '123456', twoFaUser.secrets!.twoFaSecret)
     expect(getTokensSpy).toHaveBeenCalledWith(userTest)
   })
 
@@ -473,7 +473,7 @@ describe(`${AuthController.name} HTTP`, () => {
       }
     )
     vi.spyOn(authProvider2FA, 'loadUser').mockResolvedValue(twoFaUser)
-    vi.spyOn(authProvider2FA, 'validateTwoFactorCode').mockReturnValue({ success: true, message: '' })
+    vi.spyOn(authProvider2FA, 'validateTwoFactorCode').mockResolvedValue({ success: true, message: '' })
 
     const response = await app.inject({
       method: 'POST',
@@ -537,7 +537,7 @@ describe(`${AuthController.name} HTTP`, () => {
     const result = { success: true, message: '' }
     const loadUserSpy = vi.spyOn(authProvider2FA, 'loadUser').mockResolvedValue(administrator)
     const verifyUserPasswordSpy = vi.spyOn(authProvider2FA, 'verifyUserPassword').mockResolvedValue(undefined)
-    const validateTwoFactorCodeSpy = vi.spyOn(authProvider2FA, 'validateTwoFactorCode').mockReturnValue({ success: true, message: '' })
+    const validateTwoFactorCodeSpy = vi.spyOn(authProvider2FA, 'validateTwoFactorCode').mockResolvedValue({ success: true, message: '' })
     const adminResetUserTwoFaSpy = vi.spyOn(authProvider2FA, 'adminResetUserTwoFa').mockResolvedValue(result)
 
     const response = await app.inject({
@@ -553,7 +553,7 @@ describe(`${AuthController.name} HTTP`, () => {
     expect(response.json()).toEqual(result)
     expect(loadUserSpy).toHaveBeenCalledWith(administrator.id, expect.any(String))
     expect(verifyUserPasswordSpy).toHaveBeenCalledWith(administrator, 'password', expect.any(String))
-    expect(validateTwoFactorCodeSpy).toHaveBeenCalledWith('123456', administrator.secrets!.twoFaSecret)
+    expect(validateTwoFactorCodeSpy).toHaveBeenCalledWith(administrator.id, '123456', administrator.secrets!.twoFaSecret)
     expect(adminResetUserTwoFaSpy).toHaveBeenCalledWith(42)
   })
 
@@ -597,7 +597,7 @@ describe(`${AuthController.name} HTTP`, () => {
     requestUser = administrator
     vi.spyOn(authProvider2FA, 'loadUser').mockResolvedValue(administrator)
     vi.spyOn(authProvider2FA, 'verifyUserPassword').mockResolvedValue(undefined)
-    vi.spyOn(authProvider2FA, 'validateTwoFactorCode').mockReturnValue({ success: true, message: '' })
+    vi.spyOn(authProvider2FA, 'validateTwoFactorCode').mockResolvedValue({ success: true, message: '' })
     const adminResetUserTwoFaSpy = vi.spyOn(authProvider2FA, 'adminResetUserTwoFa')
 
     const response = await app.inject({

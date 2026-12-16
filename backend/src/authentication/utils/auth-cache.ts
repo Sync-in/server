@@ -16,3 +16,9 @@ export function genWebDAVAuthCacheKey(loginOrEmail: string, password: string, se
 
   return `${CACHE_AUTH_WEBDAV_PREFIX}-${digest}`
 }
+
+export function genTotpReplayCacheKey(userId: number, code: string, secret: string): string {
+  const prefix = `auth-totp-replay-${userId}-`
+  const digest = crypto.createHmac('sha256', secret).update(prefix).update(code.replace(/\s/g, '')).digest('hex')
+  return `${prefix}${digest}`
+}

@@ -1,5 +1,5 @@
 import { HttpException, HttpStatus, Injectable, Logger } from '@nestjs/common'
-import { Totp } from 'time2fa'
+import { Totp, type TotpValidateOptions } from 'time2fa'
 import { NOTIFICATION_APP, NOTIFICATION_APP_EVENT } from '../../../applications/notifications/constants/notifications.js'
 import { NotificationContent } from '../../../applications/notifications/interfaces/notification-properties.interface.js'
 import { NotificationsManager } from '../../../applications/notifications/services/notifications-manager.service.js'
@@ -11,8 +11,9 @@ import { generateShortUUID } from '../../../common/functions.js'
 import { qrcodeToDataURL } from '../../../common/qrcode.js'
 import { configuration } from '../../../configuration/config.environment.js'
 import { Cache } from '../../../infrastructure/cache/cache.service.js'
-import { TWO_FA_CODE_LENGTH } from '../../constants/auth.js'
+import { TWO_FA_CODE_LENGTH, TWO_FA_TOTP_DRIFT, TWO_FA_TOTP_REPLAY_TTL } from '../../constants/auth.js'
 import { FastifyAuthenticatedRequest } from '../../interfaces/auth-request.interface.js'
+import { genTotpReplayCacheKey } from '../../utils/auth-cache.js'
 import { decryptSecret, encryptSecret } from '../../utils/crypt-secret.js'
 import type { TwoFaVerifyDto, TwoFaVerifyWithPasswordDto } from './auth-two-fa.dtos.js'
 import { TwoFaEnableResult, TwoFaSetup, TwoFaVerifyResult } from './auth-two-fa.interfaces.js'
@@ -129,23 +130,30 @@ export class AuthProvider2FA {
     secret = secret || user.secrets!.twoFaSecret
     return verifyDto.isRecoveryCode
       ? await this.validateRecoveryCode(user.id, verifyDto.code, user.secrets!.recoveryCodes)
-      : this.validateTwoFactorCode(verifyDto.code, secret)
+      : this.validateTwoFactorCode(user.id, verifyDto.code, secret)
   }
 
-  validateTwoFactorCode(code: string, encryptedSecret?: string): TwoFaVerifyResult {
-    const auth: TwoFaVerifyResult = { success: false, message: '' }
-    if (!encryptedSecret) {
-      auth.message = 'Incorrect code or password'
-      return auth
-    }
+  async validateTwoFactorCode(userId: number, code: string, encryptedSecret?: string): Promise<TwoFaVerifyResult> {
+    const auth: TwoFaVerifyResult = { success: false, message: 'Incorrect code or password' }
+    if (!encryptedSecret) return auth
+
+    let options: TotpValidateOptions
+    let key: string
     try {
-      auth.success = Totp.validate({ passcode: code, secret: this.decryptSecret(encryptedSecret), drift: 1 })
-      if (!auth.success) auth.message = 'Incorrect code or password'
+      options = { passcode: code, secret: this.decryptSecret(encryptedSecret), drift: TWO_FA_TOTP_DRIFT }
+      if (!Totp.validate(options)) return auth
+      key = genTotpReplayCacheKey(userId, code, options.secret)
     } catch (e) {
       this.logger.error({ tag: this.validateTwoFactorCode.name, msg: toErrorMessage(e) })
       auth.message = toErrorMessage(e)
+      return auth
     }
-    return auth
+
+    // Propagate cache failures before callers record the TOTP result.
+    if (!(await this.cache.compareAndSwap({ key, expectedVersion: null, value: { version: '1' }, ttl: TWO_FA_TOTP_REPLAY_TTL }))) return auth
+
+    // The TOTP can expire while the cache write is pending, so check it again before accepting it.
+    return Totp.validate(options) ? { success: true, message: '' } : auth
   }
 
   async validateRecoveryCode(userId: number, code: string, encryptedCodes?: string[]): Promise<TwoFaVerifyResult> {

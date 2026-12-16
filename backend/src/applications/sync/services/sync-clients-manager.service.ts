@@ -65,7 +65,7 @@ export class SyncClientsManager {
         this.logger.warn({ tag: this.register.name, msg: `missing two-fa code for user *${user.login}* (${user.id})` })
         throw new HttpException('Missing TWO-FA code', HttpStatus.UNAUTHORIZED)
       }
-      const authCode = this.authProvider2FA.validateTwoFactorCode(clientRegistrationDto.code, user.secrets!.twoFaSecret!)
+      const authCode = await this.authProvider2FA.validateTwoFactorCode(user.id, clientRegistrationDto.code, user.secrets!.twoFaSecret!)
       if (!authCode.success) {
         this.logger.warn({ tag: this.register.name, msg: `two-fa code for *${user.login}* (${user.id}) - ${authCode.message}` })
         const authRCode = await this.authProvider2FA.validateRecoveryCode(user.id, clientRegistrationDto.code, user.secrets!.recoveryCodes!)

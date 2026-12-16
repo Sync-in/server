@@ -168,7 +168,7 @@ describe(SyncClientsManager.name, () => {
     vi.mocked(readFile).mockReset()
     vi.mocked(syncQueries.updateClientInfo).mockResolvedValue(undefined)
     vi.mocked(usersManager.updateAccesses).mockResolvedValue(undefined)
-    vi.mocked(authProvider2FA.validateTwoFactorCode).mockReturnValue({ success: true, message: '' })
+    vi.mocked(authProvider2FA.validateTwoFactorCode).mockResolvedValue({ success: true, message: '' })
     vi.mocked(authProvider2FA.validateRecoveryCode).mockResolvedValue({ success: true, message: '' })
     ;(configuration as any).auth.mfa.totp.enabled = false
     ;(service as any).cache = cacheMock
@@ -212,7 +212,7 @@ describe(SyncClientsManager.name, () => {
       }
       ;(configuration as any).auth.mfa.totp.enabled = true
       authProvider.validateUser.mockResolvedValue(user)
-      authProvider2FA.validateTwoFactorCode.mockReturnValue({ success: false, message: 'Invalid code' })
+      authProvider2FA.validateTwoFactorCode.mockResolvedValue({ success: false, message: 'Invalid code' })
       authProvider2FA.validateRecoveryCode.mockResolvedValue({ success: false, message: 'Invalid recovery code' })
 
       await expect(service.register({ ...baseDto, code: '000000' } as any, '1.2.3.4')).rejects.toMatchObject({

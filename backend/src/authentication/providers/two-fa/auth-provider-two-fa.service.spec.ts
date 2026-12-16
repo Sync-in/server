@@ -45,6 +45,7 @@ describe(AuthProvider2FA.name, () => {
           useValue: {
             get: vi.fn(),
             set: vi.fn(),
+            compareAndSwap: vi.fn().mockResolvedValue(true),
             del: vi.fn().mockResolvedValue(true)
           }
         },
@@ -118,7 +119,7 @@ describe(AuthProvider2FA.name, () => {
       cache.get.mockResolvedValue('encrypted-secret')
       usersManager.fromUserId.mockResolvedValue(mockUser as UserModel)
       usersManager.compareUserPassword.mockResolvedValue(true)
-      vi.spyOn(service, 'validateTwoFactorCode').mockReturnValue({ success: false, message: 'Invalid code' })
+      vi.spyOn(service, 'validateTwoFactorCode').mockResolvedValue({ success: false, message: 'Invalid code' })
 
       await expect(service.enableTwoFactor(enableDto, mockRequest as FastifyAuthenticatedRequest)).rejects.toThrow(
         new HttpException('Invalid code', HttpStatus.FORBIDDEN)
@@ -142,7 +143,7 @@ describe(AuthProvider2FA.name, () => {
     it('should enable 2FA and return recovery codes on success', async () => {
       cache.get.mockResolvedValue('encrypted-secret')
       usersManager.fromUserId.mockResolvedValue(mockUser as UserModel)
-      vi.spyOn(service, 'validateTwoFactorCode').mockReturnValue({ success: true, message: '' })
+      vi.spyOn(service, 'validateTwoFactorCode').mockResolvedValue({ success: true, message: '' })
       usersManager.compareUserPassword.mockResolvedValue(true)
 
       const result = await service.enableTwoFactor(enableDto, mockRequest as FastifyAuthenticatedRequest)
@@ -173,7 +174,7 @@ describe(AuthProvider2FA.name, () => {
     it('should throw error if verification fails', async () => {
       usersManager.fromUserId.mockResolvedValue(mockUser as UserModel)
       usersManager.compareUserPassword.mockResolvedValue(true)
-      vi.spyOn(service, 'validateTwoFactorCode').mockReturnValue({ success: false, message: 'Invalid code' })
+      vi.spyOn(service, 'validateTwoFactorCode').mockResolvedValue({ success: false, message: 'Invalid code' })
 
       await expect(service.disableTwoFactor(disableDto, mockRequest as FastifyAuthenticatedRequest)).rejects.toThrow(
         new HttpException('Invalid code', HttpStatus.FORBIDDEN)
@@ -195,7 +196,7 @@ describe(AuthProvider2FA.name, () => {
 
     it('should disable 2FA on success', async () => {
       usersManager.fromUserId.mockResolvedValue(mockUser as UserModel)
-      vi.spyOn(service, 'validateTwoFactorCode').mockReturnValue({ success: true, message: '' })
+      vi.spyOn(service, 'validateTwoFactorCode').mockResolvedValue({ success: true, message: '' })
       usersManager.compareUserPassword.mockResolvedValue(true)
 
       const result = await service.disableTwoFactor(disableDto, mockRequest as FastifyAuthenticatedRequest)
@@ -222,7 +223,7 @@ describe(AuthProvider2FA.name, () => {
 
     it('should verify 2FA code successfully', async () => {
       usersManager.fromUserId.mockResolvedValue(mockUser as UserModel)
-      vi.spyOn(service, 'validateTwoFactorCode').mockReturnValue({ success: true, message: '' })
+      vi.spyOn(service, 'validateTwoFactorCode').mockResolvedValue({ success: true, message: '' })
 
       const result = await service.verify(verifyDto, mockRequest as FastifyAuthenticatedRequest)
 
@@ -232,7 +233,7 @@ describe(AuthProvider2FA.name, () => {
 
     it('should wait for access tracking before returning the verification result', async () => {
       usersManager.fromUserId.mockResolvedValue(mockUser as UserModel)
-      vi.spyOn(service, 'validateTwoFactorCode').mockReturnValue({ success: true, message: '' })
+      vi.spyOn(service, 'validateTwoFactorCode').mockResolvedValue({ success: true, message: '' })
       usersManager.updateAccesses.mockRejectedValueOnce(new Error('access tracking failed'))
 
       await expect(service.verify(verifyDto, mockRequest as FastifyAuthenticatedRequest)).rejects.toThrow('access tracking failed')
@@ -294,7 +295,7 @@ describe(AuthProvider2FA.name, () => {
 
     it('should return user when fromLogin is true', async () => {
       usersManager.fromUserId.mockResolvedValue(mockUser as UserModel)
-      vi.spyOn(service, 'validateTwoFactorCode').mockReturnValue({ success: true, message: '' })
+      vi.spyOn(service, 'validateTwoFactorCode').mockResolvedValue({ success: true, message: '' })
 
       const result = await service.verify(verifyDto, mockRequest as FastifyAuthenticatedRequest, true)
 
@@ -369,37 +370,72 @@ describe(AuthProvider2FA.name, () => {
   })
 
   describe('validateTwoFactorCode', () => {
-    it('should validate code successfully', () => {
+    it('should validate code successfully', async () => {
       vi.spyOn(Totp, 'validate').mockReturnValue(true)
 
-      const result = service.validateTwoFactorCode('123456', 'encrypted-secret')
+      const result = await service.validateTwoFactorCode(1, '123456', 'encrypted-secret')
 
       expect(result.success).toBe(true)
       expect(result.message).toBe('')
     })
 
-    it('should fail validation for incorrect code', () => {
+    it('should reject reuse of a valid code written with different spacing', async () => {
+      vi.spyOn(Totp, 'validate').mockReturnValue(true)
+      cache.compareAndSwap.mockResolvedValueOnce(true).mockResolvedValueOnce(false)
+
+      await expect(service.validateTwoFactorCode(1, '123456', 'encrypted-secret')).resolves.toEqual({ success: true, message: '' })
+      await expect(service.validateTwoFactorCode(1, '123 456', 'encrypted-secret')).resolves.toEqual({
+        success: false,
+        message: 'Incorrect code or password'
+      })
+
+      expect(cache.compareAndSwap).toHaveBeenNthCalledWith(1, {
+        key: expect.stringMatching(/^auth-totp-replay-1-[a-f0-9]{64}$/),
+        expectedVersion: null,
+        value: { version: '1' },
+        ttl: 90
+      })
+      expect(cache.compareAndSwap).toHaveBeenNthCalledWith(2, cache.compareAndSwap.mock.calls[0][0])
+    })
+
+    it('should reject a code that expires during the cache reservation', async () => {
+      const validate = vi.spyOn(Totp, 'validate').mockReturnValue(true)
+      cache.compareAndSwap.mockImplementationOnce(async () => {
+        await Promise.resolve()
+        validate.mockReturnValue(false)
+        return true
+      })
+
+      await expect(service.validateTwoFactorCode(1, '123456', 'encrypted-secret')).resolves.toEqual({
+        success: false,
+        message: 'Incorrect code or password'
+      })
+      expect(validate).toHaveBeenCalledTimes(2)
+    })
+
+    it('should fail validation for incorrect code', async () => {
       vi.spyOn(Totp, 'validate').mockReturnValue(false)
 
-      const result = service.validateTwoFactorCode('wrong-code', 'encrypted-secret')
+      const result = await service.validateTwoFactorCode(1, 'wrong-code', 'encrypted-secret')
+
+      expect(result.success).toBe(false)
+      expect(result.message).toBe('Incorrect code or password')
+      expect(cache.compareAndSwap).not.toHaveBeenCalled()
+    })
+
+    it('should return error if secret is not provided', async () => {
+      const result = await service.validateTwoFactorCode(1, '123456', '')
 
       expect(result.success).toBe(false)
       expect(result.message).toBe('Incorrect code or password')
     })
 
-    it('should return error if secret is not provided', () => {
-      const result = service.validateTwoFactorCode('123456', '')
-
-      expect(result.success).toBe(false)
-      expect(result.message).toBe('Incorrect code or password')
-    })
-
-    it('should handle validation errors', () => {
+    it('should handle validation errors', async () => {
       vi.spyOn(Totp, 'validate').mockImplementation(() => {
         throw new Error('Validation error')
       })
 
-      const result = service.validateTwoFactorCode('123456', 'encrypted-secret')
+      const result = await service.validateTwoFactorCode(1, '123456', 'encrypted-secret')
 
       expect(result.success).toBe(false)
       expect(result.message).toBe('Validation error')

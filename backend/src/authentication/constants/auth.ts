@@ -7,6 +7,9 @@ export const CSRF_KEY = 'sync-in-csrf'
 export const WS_KEY = 'sync-in-ws'
 
 export const TWO_FA_CODE_LENGTH = 6
+export const TWO_FA_TOTP_DRIFT = 1
+// time2fa uses 30-second steps and includes the current step and the drift on both sides.
+export const TWO_FA_TOTP_REPLAY_TTL = 30 * (1 + 2 * TWO_FA_TOTP_DRIFT)
 export const TWO_FA_VERIFY_EXPIRATION = '5m'
 export const TWO_FA_HEADER_CODE = 'sync-in-two-fa-code'
 export const TWO_FA_HEADER_PASSWORD = 'sync-in-two-fa-password'
