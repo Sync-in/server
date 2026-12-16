@@ -11,11 +11,22 @@ ALTER TABLE `files_recents` CONVERT TO CHARACTER SET utf8mb4 COLLATE utf8mb4_uca
 --> statement-breakpoint
 -- Cache values are JSON and must keep their binary collation.
 -- MariaDB uses its long UNIQUE hash index for full-key uniqueness; the prefix index supports lookups.
-ALTER TABLE `cache`
-  DROP PRIMARY KEY,
-  MODIFY COLUMN `key` varchar(8192) CHARACTER SET utf8mb4 COLLATE utf8mb4_uca1400_nopad_as_ci NOT NULL,
-  ADD UNIQUE KEY `cache_key_unique` (`key`),
-  ADD KEY `cache_key_prefix_idx` (`key`(768));
+BEGIN NOT ATOMIC
+  -- Preserve the binary key collation if migration 0007 already changed the cache schema.
+  IF NOT EXISTS (
+    SELECT 1
+    FROM information_schema.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE()
+      AND TABLE_NAME = 'cache'
+      AND COLUMN_NAME = 'key_hash'
+  ) THEN
+    ALTER TABLE `cache`
+      DROP INDEX IF EXISTS `PRIMARY`,
+      MODIFY COLUMN `key` varchar(8192) CHARACTER SET utf8mb4 COLLATE utf8mb4_uca1400_nopad_as_ci NOT NULL,
+      ADD UNIQUE KEY IF NOT EXISTS `cache_key_unique` (`key`),
+      ADD KEY IF NOT EXISTS `cache_key_prefix_idx` (`key`(768));
+  END IF;
+END;
 --> statement-breakpoint
 -- Trash tables are created at runtime and are not part of the Drizzle snapshot.
 BEGIN NOT ATOMIC
