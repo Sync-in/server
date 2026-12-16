@@ -11,8 +11,8 @@ export const createOrUpdateLinkSchema = z.object({
   expiresAt: z
     .preprocess((value) => (typeof value === 'string' ? (value ? currentDate(value) : null) : value ? value : null), z.date().nullable())
     .optional(),
-  requireAuth: z.coerce.boolean().optional(),
-  isActive: z.coerce.boolean().optional(),
+  requireAuth: z.boolean().optional(),
+  isActive: z.boolean().optional(),
   permissions: z.string().nullish(),
   password: z.string().min(USER_PASSWORD_MIN_LENGTH).nullish(),
   // used for update link from links component
