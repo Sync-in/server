@@ -17,6 +17,7 @@ export class NotificationsService {
   private readonly http = inject(HttpClient)
   private readonly store = inject(StoreService)
   private readonly layout = inject(LayoutService)
+  private readonly shownNotificationIds = new Set<number>()
 
   getNotifications(unread: boolean = false): Observable<NotificationModel[]> {
     return this.http
@@ -35,15 +36,18 @@ export class NotificationsService {
   checkUnreadNotifications(checkLast = false): void {
     this.getNotifications().subscribe((notifications: NotificationModel[]) => {
       let layoutNotification: ToastRef | void
-      if (checkLast && notifications.length) {
-        const n = notifications[0]
-        layoutNotification = this.layout.sendNotification(
-          'warning',
-          n.fromUser.fullName,
-          this.layout.translateString(`${this.layout.translateString(n.content.event)}: <b>${n.content.element}</b>`),
-          null,
-          { enableHtml: true }
-        )
+      if (checkLast) {
+        const notification = notifications[0]
+        if (notification && !this.shownNotificationIds.has(notification.id)) {
+          this.shownNotificationIds.add(notification.id)
+          layoutNotification = this.layout.sendNotification(
+            'warning',
+            notification.fromUser.fullName,
+            this.layout.translateString(`${this.layout.translateString(notification.content.event)}: <b>${notification.content.element}</b>`),
+            null,
+            { enableHtml: true }
+          )
+        }
       } else {
         const nbUnread = notifications.filter((n: NotificationModel) => !n.wasRead).length
         if (nbUnread) {
