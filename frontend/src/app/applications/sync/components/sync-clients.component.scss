@@ -1,5 +1,3 @@
-$sync-clients-panel-padding-y: 0.85rem;
-$sync-clients-panel-padding-x: 0.95rem;
 $sync-clients-icon-col-width: 1rem;
 $sync-clients-icon-col-gap: 0.45rem;
 $sync-path-rail-padding: 0.45rem;
@@ -36,10 +34,6 @@ $sync-client-card-radius: 0.9rem;
     box-shadow: var(--sync-client-card-shadow);
   }
 
-  .sync-client-card > .card-body {
-    border-radius: inherit;
-  }
-
   .sync-client-card--selected {
     border-color: var(--sync-client-card-selected-border);
   }
@@ -51,13 +45,17 @@ $sync-client-card-radius: 0.9rem;
     min-width: 0;
   }
 
+  .sync-client-details,
+  .sync-client-paths {
+    padding: 0.85rem 0.95rem;
+    min-width: 0;
+  }
+
   .sync-client-details {
-    padding: $sync-clients-panel-padding-y $sync-clients-panel-padding-x;
     border-right: 1px solid var(--sync-client-details-border);
     background: var(--sync-client-details-bg);
     border-top-left-radius: inherit;
     border-bottom-left-radius: inherit;
-    min-width: 0;
   }
 
   .sync-client-header {
@@ -68,21 +66,24 @@ $sync-client-card-radius: 0.9rem;
     margin-bottom: 0.8rem;
   }
 
+  .sync-client-identity {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+  }
+
   .sync-client-title {
     font-size: calc(var(--font-size-base) * 1.0453333);
     font-weight: 600;
     line-height: 1.2;
   }
 
-  .sync-client-subtitle {
-    font-size: var(--font-size-xs);
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
-  }
-
   .sync-client-subtitle,
   .sync-client-paths-header {
     color: var(--sync-client-subtle-color);
+    font-size: var(--font-size-xs);
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
   }
 
   .sync-client-current-indicator {
@@ -118,19 +119,11 @@ $sync-client-card-radius: 0.9rem;
     display: flex;
     flex-direction: column;
     gap: 0.45rem;
-    padding: $sync-clients-panel-padding-y $sync-clients-panel-padding-x;
     border-top-right-radius: inherit;
     border-bottom-right-radius: inherit;
-    min-width: 0;
   }
 
   .sync-client-paths-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
-    font-size: var(--font-size-xs);
     font-weight: 600;
     padding: 0 0.15rem;
   }
@@ -160,7 +153,10 @@ $sync-client-card-radius: 0.9rem;
   }
 
   .sync-path-row {
+    display: flex;
+    gap: 0.4rem;
     min-height: 58px;
+    overflow: hidden;
   }
 
   .sync-path-main {
@@ -175,21 +171,16 @@ $sync-client-card-radius: 0.9rem;
     justify-content: center;
     gap: 0.5rem;
     padding-right: $sync-path-rail-padding;
-    height: 100%;
     flex-shrink: 0;
   }
 
   .sync-path-side {
     display: flex;
-    align-items: stretch;
-    margin-left: 0.4rem;
-    align-self: stretch;
     flex-shrink: 0;
   }
 
   .sync-path-actions {
     display: flex;
-    align-self: stretch;
     align-items: center;
     justify-content: flex-end;
     gap: 0.25rem;
@@ -225,8 +216,8 @@ $sync-client-card-radius: 0.9rem;
   }
 
   @media (max-width: 767.98px) {
-    .sync-path-side {
-      margin-left: 0.25rem;
+    .sync-path-row {
+      gap: 0.25rem;
     }
   }
 
@@ -242,11 +233,9 @@ $sync-client-card-radius: 0.9rem;
 
     .sync-path-row {
       flex-wrap: wrap;
-      align-items: flex-start !important;
+      align-items: flex-start;
       gap: 0.45rem;
-      white-space: normal !important;
-      overflow: visible !important;
-      text-overflow: clip !important;
+      overflow: visible;
     }
 
     .sync-path-main {
@@ -255,9 +244,7 @@ $sync-client-card-radius: 0.9rem;
 
     .sync-path-side {
       width: 100%;
-      margin-left: 0;
       flex-direction: column;
-      align-items: stretch;
       gap: 0.35rem;
 
       .sync-path-badges {
@@ -266,15 +253,12 @@ $sync-client-card-radius: 0.9rem;
         flex-wrap: wrap;
         gap: 0.35rem;
         padding-right: 0;
-        height: auto;
         justify-content: flex-start;
       }
 
       .sync-path-actions {
         border-left: 0;
         padding-left: 0;
-        width: 100%;
-        justify-content: flex-end;
       }
     }
   }

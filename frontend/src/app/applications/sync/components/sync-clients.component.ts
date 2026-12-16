@@ -123,10 +123,10 @@ export class SyncClientsComponent {
     this.selectedPath.set(syncPathModel || null)
   }
 
-  onDeleteClient() {
+  onDeleteClient(client: SyncClientModel) {
     const modalRef: BsModalRef<SyncClientDeleteDialogComponent> = this.layout.openDialog(SyncClientDeleteDialogComponent, 'md', {
       initialState: {
-        client: this.selected()
+        client
       } as SyncClientDeleteDialogComponent
     })
     modalRef.content.wasDeleted.pipe(take(1)).subscribe(() => this.loadClients())
