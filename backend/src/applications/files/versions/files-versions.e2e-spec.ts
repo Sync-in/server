@@ -970,9 +970,13 @@ describe('File versioning (e2e)', () => {
 
 describe('File versioning over WebDAV (e2e)', () => {
   it('attributes the first archived PUT overwrite to the capturing user after a WebDAV timestamp change', async () => {
-    const { usersPath, versions } = configuration.applications.files
+    const { versions } = configuration.applications.files
     const { enabled, minFreeSpace } = versions
-    const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'sync-in-webdav-versions-')))
+    const login = 'sync-in'
+    const fileName = `versioned-${crypto.randomUUID()}.txt`
+    const filePath = path.join(UserModel.getFilesPath(login), fileName)
+    const storeRoot = path.join(UserModel.getHomePath(login), FILES_VERSIONS_NATIVE_DIRECTORY)
+    const history = path.join(storeRoot, 'active', fileName)
     let app: NestFastifyApplication | undefined
     try {
       const { appBootstrap } = await import('../../../app.bootstrap.js')
@@ -980,13 +984,7 @@ describe('File versioning over WebDAV (e2e)', () => {
       app = await appBootstrap()
       await app.init()
       await app.getHttpAdapter().getInstance().ready()
-      configuration.applications.files.usersPath = root
       versions.minFreeSpace = 0
-      const login = 'sync-in'
-      const fileName = `versioned-${crypto.randomUUID()}.txt`
-      const filePath = path.join(UserModel.getFilesPath(login), fileName)
-      const storeRoot = path.join(UserModel.getHomePath(login), FILES_VERSIONS_NATIVE_DIRECTORY)
-      const history = path.join(storeRoot, 'active', fileName)
       await fs.mkdir(path.dirname(filePath), { recursive: true })
 
       const url = `/webdav/personal/${fileName}`
@@ -1030,10 +1028,10 @@ describe('File versioning over WebDAV (e2e)', () => {
       try {
         await app?.close()
       } finally {
-        configuration.applications.files.usersPath = usersPath
         versions.enabled = enabled
         versions.minFreeSpace = minFreeSpace
-        await fs.rm(root, { force: true, recursive: true })
+        await fs.rm(history, { force: true, recursive: true })
+        await fs.rm(filePath, { force: true })
       }
     }
   })
