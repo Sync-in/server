@@ -22,6 +22,14 @@
   }
 }
 
+.file-actions-menu .dropdown-item {
+  padding: $dropdown-item-padding-y $dropdown-item-padding-x;
+
+  > span {
+    @include app-menu-icon-label;
+  }
+}
+
 .dropdown-divider {
   @include app-menu-divider-structure($dropdown-divider-margin-y 0, $dropdown-divider-width);
 }

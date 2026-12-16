@@ -6,6 +6,7 @@ export const SERVER_NAME = 'Sync-in' as const
 export const RELEASES_URL = 'https://releases.sync-in.org' as const
 export const BYTE_UNITS = ['B', 'KB', 'MB', 'GB', 'TB', 'PB', 'EB', 'ZB', 'YB'] as const
 const TEXT_BYTE_SIZE_PATTERN = /^\s*(\d+)\s*([KMGTPEZY]?B)\s*$/i
+export const FILE_NAME_MAX_BYTES = 255
 
 export const APP_URL = {
   WEBSITE: 'https://sync-in.com',
@@ -14,7 +15,7 @@ export const APP_URL = {
 } as const
 
 // eslint-disable-next-line no-control-regex
-export const regExpInvalidFileName = /^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$|[<>:"/\\|?*\x00-\x1f\x80-\x9f]/
+export const regExpInvalidFileName = /^(?:\.{1,2}|CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$|[<>:"/\\|?*\x00-\x1f\x80-\x9f]/
 export const regExpPreventPathTraversal = /^(\.\.(\/|\\|$))+/
 export const regExpNumberSuffix = /-\d+$/
 export const regExpLetterOrNumber = /[\p{L}\p{N}]/u
@@ -32,8 +33,6 @@ export function isValidFileName(fileName: string) {
     throw new Error('Forbidden characters')
   }
 }
-
-export const FILE_NAME_MAX_BYTES = 255
 
 export function getFileNameNumbering(stem: string, incrementExistingSuffix: boolean) {
   const suffix = incrementExistingSuffix ? regExpNumberSuffix.exec(stem)?.[0] : undefined

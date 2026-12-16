@@ -12,6 +12,7 @@ import { AuthRateLimitGuard } from '../../authentication/guards/auth-rate-limit.
 import { FilesManager } from '../files/core/services/files-manager.service.js'
 import { FilesLockManager } from '../files/locks/services/files-lock-manager.service.js'
 import { FilesUploadSessionManager } from '../files/operations/services/files-upload-session-manager.service.js'
+import { FilesVersions } from '../files/versions/services/files-versions.service.js'
 import { SpaceGuard } from '../spaces/guards/space.guard.js'
 import type { SpaceEnv } from '../spaces/models/space-env.model.js'
 import { UserPermissionsGuard } from '../users/guards/permissions.guard.js'
@@ -68,6 +69,7 @@ describe('Sync (e2e)', () => {
         { provide: SyncClientsManager, useValue: {} },
         { provide: SyncPathsManager, useValue: {} },
         FilesUploadSessionManager,
+        { provide: FilesVersions, useValue: { prepareWrite: vi.fn(), recordWrite: vi.fn() } },
         { provide: FilesLockManager, useValue: filesLockManager },
         { provide: FilesManager, useValue: filesManager }
       ]

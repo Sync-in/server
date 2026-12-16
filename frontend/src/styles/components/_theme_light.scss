@@ -73,7 +73,7 @@
 }
 
 @mixin skin-light-right-sidebar() {
-  .control-sidebar-theme-light {
+  :is(.control-sidebar-theme-light, .files-viewer-history) {
     background: $light-sidebar-surface;
     border-left: .5px solid $sidebar-light-apps-menu-border-color;
 
@@ -516,21 +516,20 @@
     border-color: $light-menu-surface-border !important;
     box-shadow: $light-menu-surface-shadow !important;
 
-    > button.ngx-context-menu-item {
-      color: var(--app-menu-item-color) !important;
-      background-color: transparent !important;
-
-      &:hover,
-      &:focus-visible,
-      &.active {
-        background-color: var(--app-action-state-bg) !important;
-        color: var(--app-action-state-color) !important;
-      }
-    }
-
     > [role='separator'] {
       border-top-color: $light-menu-surface-border !important;
     }
+  }
+  .ngx-contextmenu > button.ngx-context-menu-item,
+  .viewer-history-action {
+    color: var(--app-menu-item-color) !important;
+    background-color: transparent !important;
+  }
+  .ngx-contextmenu > button.ngx-context-menu-item:is(:hover, :focus-visible, .active),
+  .viewer-history-action:is(:hover, :focus-visible, .active, :active):not(:disabled),
+  .viewer-version-card:is(.selected, :hover, :has(:focus-visible)) {
+    background-color: var(--app-action-state-bg) !important;
+    color: var(--app-action-state-color) !important;
   }
   .modal-body {
     background-color: lighten($body-bg, 2%);

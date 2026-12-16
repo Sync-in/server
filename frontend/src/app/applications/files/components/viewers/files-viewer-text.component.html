@@ -76,9 +76,11 @@
   @if (warnOnUnsavedChanges()) {
     <app-files-viewer-unsaved-changes
       [saving]="isSaving()"
-      (saveAndExit)="save(true)"
+      [beforeVersionSwitch]="versionPreviewConfirmationOpen()"
+      [canSave]="canSave()"
+      (confirmSave)="confirmUnsavedChanges()"
       (closeWithoutSaving)="onClose()"
-      (keepEditing)="warnOnUnsavedChanges.set(false)" />
+      (keepEditing)="dismissUnsavedChanges()" />
   }
   <code-editor
     #editor

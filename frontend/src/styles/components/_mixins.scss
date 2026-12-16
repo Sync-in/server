@@ -40,6 +40,17 @@
   }
 }
 
+@mixin app-menu-icon-label {
+  display: flex;
+  align-items: center;
+
+  > .lucide {
+    flex-shrink: 0;
+    margin-inline-end: $dropdown-item-padding-x;
+    font-size: $font-size-md;
+  }
+}
+
 @mixin app-menu-divider-structure($margin: .2rem 0, $width: .5px, $important: false) {
   @if $important {
     border-top-width: $width !important;

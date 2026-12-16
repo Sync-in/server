@@ -22,13 +22,13 @@ import { FileError } from '../../core/models/file-error.js'
 import { LockConflict } from '../../locks/models/file-lock-error.js'
 import { FilesLockManager } from '../../locks/services/files-lock-manager.service.js'
 import {
-  copyFileContent,
   fileName,
   fileSize,
   genEtag,
+  genHash,
   genUniqHashFromFileDBProps,
+  getExtensionWithoutDot,
   isPathExists,
-  isPathIsDir,
   removeFiles,
   uniqueFilePathFromDir,
   writeUploadFromStream
@@ -46,9 +46,9 @@ import {
 import { CollaboraOnlineReqDto, CollaboraSaveDocumentDto } from './collabora-online.dtos.js'
 import type { CollaboraOnlineCheckFileInfo, FastifyCollaboraOnlineSpaceRequest, JwtPayloadCollaboraOnline } from './collabora-online.interface.js'
 import { API_COLLABORA_ONLINE_FILES } from './collabora-online.routes.js'
-import { FileEvent } from '../../core/events/file-events.js'
-import { ACTION } from '../../../../common/constants.js'
 import { createUploadStreamLimiter, parseContentLength } from '../../core/utils/upload-file.js'
+import { FilesVersions } from '../../versions/services/files-versions.service.js'
+import { FilesVersionStore } from '../../versions/services/files-version-store.service.js'
 
 @Injectable()
 export class CollaboraOnlineManager {
@@ -60,17 +60,27 @@ export class CollaboraOnlineManager {
   constructor(
     private readonly contextManager: ContextManager,
     private readonly jwt: JwtService,
-    private readonly filesLockManager: FilesLockManager
+    private readonly filesLockManager: FilesLockManager,
+    private readonly filesVersions: FilesVersions,
+    private readonly versionStore: FilesVersionStore
   ) {}
 
-  async getSettings(user: UserModel, space: SpaceEnv): Promise<CollaboraOnlineReqDto> {
-    await this.checkSpace(space)
-    const fileExtension = path.extname(space.realPath).slice(1)
+  async getSettings(user: UserModel, space: SpaceEnv, revisionId?: string, readOnly = false): Promise<CollaboraOnlineReqDto> {
+    const stats = await this.checkSpace(space)
+    const fileExtension = getExtensionWithoutDot(space.realPath)
     if (!COLLABORA_ONLINE_EXTENSIONS.has(fileExtension)) {
       throw new HttpException('Document not supported', HttpStatus.BAD_REQUEST)
     }
+    const dbFileHash = genUniqHashFromFileDBProps(space.dbFile)
+    if (revisionId) await this.versionStore.revisionContent(user, space, revisionId)
+    // Collabora groups sessions by WOPI document ID. Give each preview a separate ID.
+    // The ETag changes the live preview ID after a restore.
+    const previewKey =
+      revisionId ?? (readOnly ? `preview:${genEtag({ size: stats.size, mtime: stats.mtime.getTime() }, undefined, false)}` : undefined)
+    const documentId = previewKey ? genHash(`${dbFileHash}:${previewKey}`, 'sha256') : dbFileHash
+
     let hasLock: false | FileLockProps = false
-    let mode: FILE_MODE = canModifySpaceEnv(space) ? FILE_MODE.EDIT : FILE_MODE.VIEW
+    let mode: FILE_MODE = !previewKey && canModifySpaceEnv(space) ? FILE_MODE.EDIT : FILE_MODE.VIEW
     if (mode === FILE_MODE.EDIT) {
       // Check lock conflicts
       try {
@@ -94,39 +104,48 @@ export class CollaboraOnlineManager {
       throw new UnauthorizedException()
     }
     const tokenExpiresAt = Math.min(now + this.expiration, user.exp)
-    const dbFileHash = genUniqHashFromFileDBProps(space.dbFile)
-    const authToken = await this.genAuthToken(user, space, dbFileHash, tokenExpiresAt)
-    return { documentServerUrl: this.getDocumentUrl(dbFileHash, authToken, tokenExpiresAt), mode, hasLock }
+    const authToken = await this.genAuthToken(user, space, documentId, tokenExpiresAt, revisionId, readOnly)
+    return { documentServerUrl: this.getDocumentUrl(documentId, authToken, tokenExpiresAt), mode, hasLock }
   }
 
   async checkFileInfo(req: FastifyCollaboraOnlineSpaceRequest): Promise<CollaboraOnlineCheckFileInfo> {
-    const fStats = await fs.stat(req.space.realPath)
+    const revision = req.user.revisionId ? await this.versionStore.revisionContent(req.user, req.space, req.user.revisionId) : undefined
+    const readOnly = !!revision || req.user.readOnly === true
+    const file = revision
+      ? { size: revision.size, lastModified: revision.capturedAt, version: req.params.dbFileHash! }
+      : await fs.stat(req.space.realPath).then((stats) => ({
+          size: stats.size,
+          lastModified: stats.mtime.toISOString(),
+          version: genEtag({ size: stats.size, mtime: stats.mtime.getTime() }, undefined, false)
+        }))
     return {
       BaseFileName: fileName(req.space.realPath),
       // Collabora uses this label in the toolbar and the iframe title.
       // A non-breaking space hides the duplicate label because an empty value falls back to BaseFileName.
       BreadcrumbDocName: '\u00a0',
-      Version: genEtag(null, req.space.realPath, false),
+      Version: file.version,
       OwnerId: `${req.space.dbFile.ownerId || req.user.id}`,
-      Size: fStats.size,
-      LastModifiedTime: fStats.mtime.toISOString(),
+      Size: file.size,
+      LastModifiedTime: file.lastModified,
       UserId: `${req.user.id}`,
       UserFriendlyName: `${req.user.fullName} (${req.user.email})`,
-      ReadOnly: false,
+      ReadOnly: readOnly,
+      ...(!readOnly && req.user.postMessageOrigin && { PostMessageOrigin: req.user.postMessageOrigin }),
       UserExtraInfo: { avatar: await getAvatarBase64(req.user.login) },
       UserCanNotWriteRelative: true,
-      UserCanWrite: canModifySpaceEnv(req.space),
+      UserCanWrite: !readOnly && canModifySpaceEnv(req.space),
       UserCanRename: false,
-      SupportsUpdate: true,
+      SupportsUpdate: !readOnly,
       SupportsRename: false,
       SupportsExport: true,
-      SupportsCoauth: true,
-      SupportsLocks: true,
-      SupportsGetLock: true
+      SupportsCoauth: !readOnly,
+      SupportsLocks: !readOnly,
+      SupportsGetLock: !readOnly
     } satisfies CollaboraOnlineCheckFileInfo
   }
 
   async saveDocument(req: FastifyCollaboraOnlineSpaceRequest): Promise<CollaboraSaveDocumentDto> {
+    this.assertWritableSession(req.user)
     await this.checkSpace(req.space)
     await this.checkTimeStampFromHeaders(req)
     const tmpFilePath = await uniqueFilePathFromDir(path.join(os.tmpdir(), fileName(req.space.realPath)))
@@ -155,11 +174,8 @@ export class CollaboraOnlineManager {
       } else if (contentLength === 0) {
         this.logger.warn({ tag: this.saveDocument.name, msg: `content length is 0 : ${req.space.url}` })
       }
-      // copy contents to avoid inode changes (dbFileHash in some cases)
       try {
-        await copyFileContent(tmpFilePath, req.space.realPath)
-        // emit file event
-        FileEvent.emit('event', { user: req.user, space: req.space, action: ACTION.UPDATE, rPath: req.space.realPath, source: 'editor' })
+        await this.filesVersions.saveEditorFile(req.user, req.space, tmpFilePath, contentLength)
         const fStats = await fs.stat(req.space.realPath)
         return { LastModifiedTime: fStats.mtime.toISOString() } satisfies CollaboraSaveDocumentDto
       } catch (e) {
@@ -176,6 +192,7 @@ export class CollaboraOnlineManager {
   }
 
   async manageLock(req: FastifyCollaboraOnlineSpaceRequest, res: FastifyReply) {
+    this.assertWritableSession(req.user)
     const lockAction = req.headers[COLLABORA_HEADERS.Action] as COLLABORA_LOCK_ACTION
     switch (lockAction) {
       case COLLABORA_LOCK_ACTION.LOCK: {
@@ -253,7 +270,16 @@ export class CollaboraOnlineManager {
     return editorUrl.toString()
   }
 
-  private genAuthToken(user: UserModel, space: SpaceEnv, dbFileHash: string, exp: number): Promise<string> {
+  private genAuthToken(
+    user: UserModel,
+    space: SpaceEnv,
+    dbFileHash: string,
+    exp: number,
+    revisionId: string | undefined,
+    readOnly: boolean
+  ): Promise<string> {
+    // CheckFileInfo comes from the Collabora server. Carry the Sync-in embedding origin in the token for PostMessageOrigin.
+    const publicOrigin = this.contextManager.publicOriginUrl()
     return this.jwt.signAsync(
       {
         tokenType: TOKEN_TYPE.COLLABORA_ONLINE,
@@ -267,13 +293,22 @@ export class CollaboraOnlineManager {
           role: user.role,
           applications: user.applications,
           spaceUrl: space.url,
-          dbFileHash: dbFileHash
+          dbFileHash,
+          ...(!revisionId && !readOnly && publicOrigin && { postMessageOrigin: new URL(publicOrigin).origin }),
+          ...(revisionId && { revisionId }),
+          ...(readOnly && { readOnly: true as const })
         }
       } satisfies JwtPayloadCollaboraOnline,
       {
         secret: configuration.auth.token.access.secret
       }
     )
+  }
+
+  private assertWritableSession(user: FastifyCollaboraOnlineSpaceRequest['user']): void {
+    // Enforce the session mode on WOPI writes and locks regardless of the user's file permissions.
+    if (user.revisionId) throw new HttpException('File revisions are read-only', HttpStatus.FORBIDDEN)
+    if (user.readOnly) throw new HttpException('File preview is read-only', HttpStatus.FORBIDDEN)
   }
 
   private lockTokenFromHeaders(req: FastifyCollaboraOnlineSpaceRequest): string {
@@ -301,11 +336,14 @@ export class CollaboraOnlineManager {
   }
 
   private async checkSpace(space: SpaceEnv) {
-    if (!(await isPathExists(space.realPath))) {
-      throw new HttpException('Document not found', HttpStatus.NOT_FOUND)
-    }
-    if (await isPathIsDir(space.realPath)) {
+    const stats = await fs.stat(space.realPath).catch(async (error: unknown) => {
+      // The access check preserves Collabora's missing-document response when stat fails.
+      if (!(await isPathExists(space.realPath))) throw new HttpException('Document not found', HttpStatus.NOT_FOUND)
+      throw error
+    })
+    if (stats.isDirectory()) {
       throw new HttpException('Document must be a file', HttpStatus.BAD_REQUEST)
     }
+    return stats
   }
 }

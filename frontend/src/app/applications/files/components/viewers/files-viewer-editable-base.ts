@@ -1,20 +1,5 @@
 import { HttpClient, HttpErrorResponse } from '@angular/common/http'
-import {
-  AfterViewInit,
-  computed,
-  DestroyRef,
-  Directive,
-  effect,
-  HostListener,
-  inject,
-  input,
-  model,
-  OnDestroy,
-  output,
-  signal,
-  untracked,
-  viewChildren
-} from '@angular/core'
+import { computed, DestroyRef, Directive, HostListener, inject, input, model, OnDestroy, output, signal, viewChildren } from '@angular/core'
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop'
 import { CACHE_LOCK_FILE_TTL } from '@sync-in-server/backend/src/applications/files/core/constants/cache'
 import type { FileLockProps } from '@sync-in-server/backend/src/applications/files/core/interfaces/file-props.interface'
@@ -34,19 +19,26 @@ const LOCK_REFRESH_INTERVAL_MS = (CACHE_LOCK_FILE_TTL * 1_000) / 6
 const HTTP_STATUS_LOCKED = 423
 
 @Directive()
-export abstract class FilesViewerEditableBase implements AfterViewInit, OnDestroy {
+export abstract class FilesViewerEditableBase implements OnDestroy {
   readonly currentHeight = input.required<number>()
   readonly file = input.required<FileModel>()
   readonly fileChange = output<FileModel>()
+  readonly contentSaved = output<void>()
+  readonly versionPreviewCanceled = output<void>()
   readonly fileChangeHandler = input<FileChangeHandler | undefined>()
   readonly isWriteable = input.required<boolean>()
   readonly isReadonly = model.required<boolean>()
-  readonly modalClosing = input.required<boolean>()
-  readonly viewerReady = output<void>()
+  readonly dialogId = input<string>()
   protected readonly isSupported = signal(false)
   protected readonly isModified = signal(false)
   protected readonly isSaving = signal(false)
-  protected readonly warnOnUnsavedChanges = signal(false)
+  readonly hasPendingChanges = computed(() => this.isModified() || this.isSaving())
+  private readonly changingLock = signal(false)
+  readonly versionNavigationBusy = computed(() => this.isSaving() || this.changingLock() || this.isPreparingVersionPreview())
+  readonly blocksVersionSwitch = computed(() => this.isModified() || this.versionNavigationBusy())
+  private readonly unsavedChangesAction = signal<'close' | (() => void) | undefined>(undefined)
+  protected readonly warnOnUnsavedChanges = computed(() => this.unsavedChangesAction() !== undefined)
+  readonly versionPreviewConfirmationOpen = computed(() => typeof this.unsavedChangesAction() === 'function')
   protected readonly layout = inject(LayoutService)
   protected readonly currentTheme = computed(() => this.layout.getCurrentTheme())
   protected readonly locale = inject<L10nLocale>(L10N_LOCALE)
@@ -60,17 +52,6 @@ export abstract class FilesViewerEditableBase implements AfterViewInit, OnDestro
   private lockRefreshWarningSent = false
   private isDestroyed = false
   private unlockPromise: Promise<boolean> | null = null
-
-  protected constructor() {
-    effect(() => {
-      if (!this.modalClosing()) return
-      untracked(() => this.requestClose())
-    })
-  }
-
-  ngAfterViewInit() {
-    this.viewerReady.emit()
-  }
 
   ngOnDestroy() {
     this.stopLockRefresh()
@@ -105,18 +86,62 @@ export abstract class FilesViewerEditableBase implements AfterViewInit, OnDestro
   }
 
   protected async toggleReadonly() {
-    if (this.isReadonly()) {
-      if (await this.lockFile()) {
-        this.isReadonly.set(false)
-      }
-    } else {
-      if (await this.unlockFile()) {
-        this.isReadonly.set(true)
-      }
+    if (this.changingLock()) return
+    if (!this.isReadonly()) {
+      await this.leaveEditMode()
+    } else if (await this.lockFile()) {
+      this.isReadonly.set(false)
     }
   }
 
-  protected save(exit = false) {
+  async leaveEditModeForPreview(): Promise<boolean> {
+    if (this.blocksVersionSwitch()) return false
+    // Release the edit lock before showing a revision or restoring the file.
+    return this.isReadonly() || (await this.leaveEditMode())
+  }
+
+  protected isPreparingVersionPreview(): boolean {
+    return false
+  }
+
+  promptSaveBeforeVersionPreview(preview: () => void): boolean {
+    if (!this.isModified()) return false
+    this.unsavedChangesAction.set(preview)
+    return true
+  }
+
+  protected confirmUnsavedChanges() {
+    const action = this.unsavedChangesAction()
+    if (action === 'close') this.save(true)
+    else if (action) this.save(false, action)
+  }
+
+  protected saveFromShortcut() {
+    if (this.versionPreviewConfirmationOpen()) {
+      this.confirmUnsavedChanges()
+    } else {
+      this.save()
+    }
+  }
+
+  protected dismissUnsavedChanges() {
+    const canceledVersionPreview = this.versionPreviewConfirmationOpen()
+    this.unsavedChangesAction.set(undefined)
+    if (canceledVersionPreview) this.versionPreviewCanceled.emit()
+  }
+
+  private async leaveEditMode(): Promise<boolean> {
+    this.changingLock.set(true)
+    try {
+      if (!(await this.unlockFile())) return false
+      this.isReadonly.set(true)
+      return true
+    } finally {
+      this.changingLock.set(false)
+    }
+  }
+
+  protected save(exit = false, preview?: () => void) {
     if (!this.canSave()) return
     const content = this.currentFileContent()
     const contentSize = new Blob([content]).size
@@ -134,7 +159,9 @@ export abstract class FilesViewerEditableBase implements AfterViewInit, OnDestro
         // Only mark it clean when the current content still matches that snapshot.
         this.isModified.set(this.currentFileContent() !== content)
         this.isSaving.set(false)
-        this.warnOnUnsavedChanges.set(false)
+        // Canceling the prompt during the upload clears the pending version action.
+        const openPreview = this.unsavedChangesAction() === preview ? preview : undefined
+        this.unsavedChangesAction.set(undefined)
         if (exit && !this.isModified()) {
           this.onClose().catch(console.error)
         } else {
@@ -143,6 +170,8 @@ export abstract class FilesViewerEditableBase implements AfterViewInit, OnDestro
         this.file().updateSize(contentSize)
         this.file().updateHTimeAgo()
         this.publishFile()
+        this.contentSaved.emit()
+        if (!this.hasPendingChanges()) openPreview?.()
       },
       error: (e: HttpErrorResponse) => {
         if (this.isDestroyed) return
@@ -158,7 +187,7 @@ export abstract class FilesViewerEditableBase implements AfterViewInit, OnDestro
   }
 
   protected canEditContent(): boolean {
-    return !this.isReadonly() && this.isWriteable() && !this.isSaving()
+    return !this.isReadonly() && this.isWriteable() && !this.isSaving() && !this.changingLock()
   }
 
   protected canRestoreEditorFocus(): boolean {
@@ -169,13 +198,15 @@ export abstract class FilesViewerEditableBase implements AfterViewInit, OnDestro
     return true
   }
 
-  protected requestClose(): void {
+  requestClose(): void {
     if (this.isModified()) {
-      this.warnOnUnsavedChanges.set(true)
-      if (this.layout.windows().some((window) => window.id === this.file().path)) {
-        this.layout.restoreDialog(this.file().path)
+      this.unsavedChangesAction.set('close')
+      const dialogId = this.dialogId() ?? this.file().viewerDialogId()
+      if (this.layout.windows().some((window) => window.id === dialogId)) {
+        this.layout.restoreDialog(dialogId)
       }
     } else {
+      this.unsavedChangesAction.set(undefined)
       this.onClose().catch(console.error)
     }
   }
@@ -185,13 +216,13 @@ export abstract class FilesViewerEditableBase implements AfterViewInit, OnDestro
   }
 
   protected isActiveDialog(): boolean {
-    return this.layout.isDialogActive(this.file().path)
+    return this.layout.isDialogActive(this.dialogId() ?? this.file().viewerDialogId())
   }
 
   protected async onClose() {
     if (this.isSaving()) return
     if (this.usesFileLock() && !this.isReadonly() && !(await this.unlockFile())) return
-    this.layout.closeDialog(null, this.file().path)
+    this.layout.closeDialog(null, this.dialogId() ?? this.file().viewerDialogId())
   }
 
   protected async loadContent() {
@@ -209,7 +240,8 @@ export abstract class FilesViewerEditableBase implements AfterViewInit, OnDestro
   }
 
   protected async lockFile(): Promise<boolean> {
-    if (!this.isSupported() || !this.isWriteable()) return false
+    if (!this.isSupported() || !this.isWriteable() || this.changingLock()) return false
+    this.changingLock.set(true)
     try {
       const lock: FileLockProps = await firstValueFrom(this.filesService.lock(this.file()))
       if (this.isDestroyed) {
@@ -226,6 +258,8 @@ export abstract class FilesViewerEditableBase implements AfterViewInit, OnDestro
     } catch (e) {
       if (!this.isDestroyed) this.lockError(e as HttpErrorResponse)
       return false
+    } finally {
+      this.changingLock.set(false)
     }
   }
 

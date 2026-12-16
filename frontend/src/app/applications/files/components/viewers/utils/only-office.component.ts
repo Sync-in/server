@@ -1,4 +1,5 @@
-import { Component, DestroyRef, inject, input, OnChanges, OnDestroy, OnInit, output, SimpleChanges } from '@angular/core'
+import { Component, DestroyRef, inject, input, OnDestroy, OnInit, output } from '@angular/core'
+import { FILE_MODE } from '@sync-in-server/backend/src/applications/files/core/constants/operations'
 import type { OnlyOfficeConfig } from '@sync-in-server/backend/src/applications/files/editors/only-office/only-office.interfaces'
 import loadScript from './only-office.utils'
 
@@ -6,54 +7,32 @@ import loadScript from './only-office.utils'
   selector: 'app-files-onlyoffice-document',
   template: '<div [id]="id()"></div>'
 })
-export class OnlyOfficeComponent implements OnInit, OnChanges, OnDestroy {
+export class OnlyOfficeComponent implements OnInit, OnDestroy {
   readonly id = input.required<string>()
   readonly editorName = input.required<string>()
   readonly documentServerUrl = input.required<string>()
   readonly config = input.required<OnlyOfficeConfig>()
+  readonly changesSent = output<void>()
   readonly loadError = output<{ title: string; titleArgs: { editor: string }; message: string }>()
   private readonly destroyRef = inject(DestroyRef)
-  private isFirstOnChanges = true
+  private editor?: { destroyEditor(): void }
 
   ngOnInit(): void {
     let url = this.documentServerUrl()
     if (!url.endsWith('/')) url += '/'
     const docApiUrl = `${url}web-apps/apps/api/documents/api.js`
-    loadScript(docApiUrl, 'onlyoffice-api-script')
+    loadScript(docApiUrl)
       .then(() => this.onLoad())
       .catch(() => {
         this.onError(-2)
       })
   }
 
-  ngOnChanges(changes: SimpleChanges) {
-    if (this.isFirstOnChanges) {
-      this.isFirstOnChanges = false
-      return
-    }
-
-    if ('config' in changes) {
-      const id = this.id()
-      if (window?.DocEditor?.instances[id]) {
-        window.DocEditor.instances[id].destroyEditor()
-        window.DocEditor.instances[id] = undefined
-        console.warn('Important props have been changed, reloading ...')
-        this.onLoad()
-        return
-      }
-    }
-  }
-
   ngOnDestroy() {
-    const id = this.id()
-    if (window?.DocEditor?.instances[id]) {
-      window.DocEditor.instances[id].destroyEditor()
-      window.DocEditor.instances[id] = undefined
-      delete window.DocEditor.instances[id]
-    }
+    this.editor?.destroyEditor()
   }
 
-  private onLoad = () => {
+  private onLoad() {
     if (this.destroyRef.destroyed) return
     try {
       if (!window.DocsAPI) {
@@ -61,18 +40,19 @@ export class OnlyOfficeComponent implements OnInit, OnChanges, OnDestroy {
         return
       }
 
-      const id = this.id()
-      if (window?.DocEditor?.instances[id]) {
-        console.log('Skip loading, instance already exists', id)
-        return
-      }
-
-      if (!window?.DocEditor?.instances) {
-        window.DocEditor = { instances: {} }
-      }
-
       const config: OnlyOfficeConfig = JSON.parse(JSON.stringify(this.config()))
-      window.DocEditor.instances[id] = window.DocsAPI.DocEditor(id, config)
+      if (config.editorConfig?.mode === FILE_MODE.EDIT) {
+        let modified = false
+        config.events = {
+          ...config.events,
+          onDocumentStateChange: (event) => {
+            // A clean state after an edit signals transfer to the editor server, before Sync-in receives the file.
+            if (modified && event.data === false) this.changesSent.emit()
+            modified = event.data
+          }
+        }
+      }
+      this.editor = window.DocsAPI.DocEditor(this.id(), config)
     } catch (err) {
       console.error(err)
       this.onError(-1)

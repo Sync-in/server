@@ -6,6 +6,7 @@ import path from 'node:path'
 import { escapePath } from '../../../../common/functions.js'
 import { DB_CHARSET, DB_PATH_COLLATION, DB_TOKEN_PROVIDER } from '../../../../infrastructure/database/constants.js'
 import { FILE_REPOSITORY } from '../../core/constants/operations.js'
+import { FilesVersions } from '../../versions/services/files-versions.service.js'
 import { FileTrash } from '../schemas/file-trash.interface.js'
 import { createTableFilesTrash } from '../schemas/files-trash.schema.js'
 import { FilesTrashRetention } from './files-trash-retention.service.js'
@@ -15,6 +16,7 @@ describe(FilesTrashRetention.name, () => {
   let module: TestingModule
   let service: FilesTrashRetention
   let db: { execute: Mock }
+  let filesVersions: { removeWithHistory: Mock<FilesVersions['removeWithHistory']> }
   const dialect = new MySqlDialect()
 
   const asyncGen = <T>(items: T[]) =>
@@ -60,9 +62,10 @@ describe(FilesTrashRetention.name, () => {
 
   beforeEach(async () => {
     db = { execute: vi.fn() }
+    filesVersions = { removeWithHistory: vi.fn<FilesVersions['removeWithHistory']>(async (_target, remove) => remove()) }
 
     module = await Test.createTestingModule({
-      providers: [FilesTrashRetention, { provide: DB_TOKEN_PROVIDER, useValue: db }]
+      providers: [FilesTrashRetention, { provide: DB_TOKEN_PROVIDER, useValue: db }, { provide: FilesVersions, useValue: filesVersions }]
     }).compile()
 
     module.useLogger(['fatal'])
@@ -117,7 +120,12 @@ describe(FilesTrashRetention.name, () => {
     expect(indexTrashBatchSpy.mock.calls[0][2]).toHaveLength(1000)
     expect(indexTrashBatchSpy.mock.calls[1][2]).toHaveLength(1)
     expect(deleteUnseenRecordsSpy).toHaveBeenCalledWith('files_trash_user_9', expect.any(String))
-    expect(cleanupExpiredRecordsSpy).toHaveBeenCalledWith('files_trash_user_9', '/trash', 30)
+    expect(cleanupExpiredRecordsSpy).toHaveBeenCalledWith('files_trash_user_9', {
+      id: 9,
+      type: FILE_REPOSITORY.USER,
+      realPath: '/trash',
+      retentionDays: 30
+    })
   })
 
   it('should use the trash retention attached to each repository path', async () => {
@@ -128,7 +136,12 @@ describe(FilesTrashRetention.name, () => {
 
     await service.indexAndCleanTrash()
 
-    expect(cleanupExpiredRecordsSpy).toHaveBeenCalledWith('files_trash_space_9', '/trash', 14)
+    expect(cleanupExpiredRecordsSpy).toHaveBeenCalledWith('files_trash_space_9', {
+      id: 9,
+      type: FILE_REPOSITORY.SPACE,
+      realPath: '/trash',
+      retentionDays: 14
+    })
   })
 
   it('should skip expired cleanup when unseen records cannot be deleted', async () => {
@@ -210,16 +223,40 @@ describe(FilesTrashRetention.name, () => {
       .mockResolvedValueOnce(false)
     const deleteRecordsByIdsSpy = vi.spyOn(service as any, 'deleteRecordsByIds').mockResolvedValueOnce(1)
 
-    await expect((service as any).cleanupExpiredRecords('files_trash_user_1', '/trash', 30)).resolves.toEqual({
-      deletedRecords: 1,
-      errorRecords: 1
-    })
+    await expect(
+      (service as any).cleanupExpiredRecords('files_trash_user_1', { id: 1, type: FILE_REPOSITORY.USER, realPath: '/trash', retentionDays: 30 })
+    ).resolves.toEqual({ deletedRecords: 1, errorRecords: 1 })
 
     expect(getExpiredRecordsSpy).toHaveBeenCalledTimes(3)
     expect(getExpiredRecordsSpy).toHaveBeenNthCalledWith(1, 'files_trash_user_1', false, 30, [])
     expect(getExpiredRecordsSpy).toHaveBeenNthCalledWith(2, 'files_trash_user_1', false, 30, [2])
     expect(getExpiredRecordsSpy).toHaveBeenNthCalledWith(3, 'files_trash_user_1', true, 30, [])
     expect(deleteRecordsByIdsSpy).toHaveBeenCalledWith('files_trash_user_1', [1])
+  })
+
+  it.each([
+    { type: FILE_REPOSITORY.USER, scope: { ownerId: 9 } },
+    { type: FILE_REPOSITORY.SPACE, scope: { spaceId: 9 } }
+  ])('should remove an expired $type trash file with its history', async ({ type, scope }) => {
+    const trashPath = await fs.mkdtemp(path.join(os.tmpdir(), 'trash-retention-'))
+    const record = fileTrash(1)
+    const filePath = path.join(trashPath, record.path)
+    try {
+      await fs.writeFile(filePath, 'content')
+      filesVersions.removeWithHistory.mockImplementation(async (_target, remove) => {
+        await expect(fs.stat(filePath)).resolves.toBeDefined()
+        await remove()
+      })
+
+      await expect((service as any).deleteTrashRecordFile({ id: 9, type, realPath: trashPath, retentionDays: 30 }, record)).resolves.toBe(true)
+      await expect(fs.stat(filePath)).rejects.toHaveProperty('code', 'ENOENT')
+      expect(filesVersions.removeWithHistory).toHaveBeenCalledWith(
+        { dbFile: { ...scope, path: record.path, inTrash: true }, realPath: filePath },
+        expect.any(Function)
+      )
+    } finally {
+      await fs.rm(trashPath, { recursive: true, force: true })
+    }
   })
 
   it('should only query expired directories without indexed descendants', async () => {

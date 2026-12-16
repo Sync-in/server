@@ -103,7 +103,8 @@ describe(FilesTasksTransfer.name, () => {
     const signal = new AbortController().signal
     const temporaryPath = filesUtils.temporaryFilePath(stagingDir, userId, dstPath, FILE_OPERATION.COPY, taskId)
     let transferredBytes = 0
-    await writeFile(srcPath, 'content')
+    await writeFile(srcPath, 'content', { mode: 0o400 })
+    vi.spyOn(filesUtils, 'tryReflink').mockResolvedValueOnce(false)
 
     await copyAbortable({
       beforeCommit: async () => {
@@ -122,6 +123,7 @@ describe(FilesTasksTransfer.name, () => {
     expect(path.dirname(temporaryPath)).toBe(stagingDir)
     expect(path.basename(temporaryPath)).toBe(`${filesUtils.temporaryFilePrefix(userId, FILE_OPERATION.COPY, taskId)}destination.txt`)
     await expect(readFile(dstPath, 'utf8')).resolves.toBe('content')
+    expect((await fs.stat(dstPath)).mode & 0o777).toBe(0o666 & ~process.umask())
     await expect(access(temporaryPath)).rejects.toMatchObject({ code: 'ENOENT' })
   })
 
@@ -135,17 +137,25 @@ describe(FilesTasksTransfer.name, () => {
     await writeFile(srcPath, 'new content')
     await writeFile(dstPath, 'existing content')
     const destinationInode = (await fs.stat(dstPath)).ino
+    const temporaryPath = filesUtils.temporaryFilePath(stagingDir, userId, dstPath, FILE_OPERATION.COPY, taskId)
+    const overwriteFile = vi.fn(async (write: () => Promise<void>) => {
+      await expect(readFile(temporaryPath, 'utf8')).resolves.toBe('new content')
+      await expect(readFile(dstPath, 'utf8')).resolves.toBe('existing content')
+      await write()
+    })
 
     await service.copy({ id: userId } as any, srcSpace, dstSpace, {
       deleteDestination,
       destinationMode: 'update',
       isDirectory: false,
       overwrite: true,
+      overwriteFile,
       recursive: false,
       signal: new AbortController().signal
     })
 
     expect(deleteDestination).not.toHaveBeenCalled()
+    expect(overwriteFile).toHaveBeenCalledExactlyOnceWith(expect.any(Function), temporaryPath)
     await expect(readFile(dstPath, 'utf8')).resolves.toBe('new content')
     await expect(fs.stat(dstPath)).resolves.toMatchObject({ ino: destinationInode })
   })
@@ -295,6 +305,7 @@ describe(FilesTasksTransfer.name, () => {
     const signal = new AbortController().signal
     const beforeCommit = vi.fn()
     const beforeTransfer = vi.fn()
+    const observeCopy = vi.fn()
     const content = 'content'
     const temporaryPath = filesUtils.temporaryFilePath(stagingDir, userId, dstPath, FILE_OPERATION.MOVE, taskId)
     let transferredBytes = 0
@@ -307,6 +318,7 @@ describe(FilesTasksTransfer.name, () => {
     await moveAbortable({
       beforeCommit,
       beforeTransfer,
+      observeCopy,
       onProgress: (bytes: number) => {
         transferredBytes += bytes
       },
@@ -319,6 +331,7 @@ describe(FilesTasksTransfer.name, () => {
     expect(transferredBytes).toBe(Buffer.byteLength(content))
     expect(renameSpy).toHaveBeenNthCalledWith(1, srcPath, dstPath)
     expect(renameSpy).toHaveBeenNthCalledWith(2, temporaryPath, dstPath)
+    expect(observeCopy.mock.calls).toEqual([[temporaryPath], [dstPath]])
     await expect(readFile(dstPath, 'utf8')).resolves.toBe(content)
     await expect(access(srcPath)).rejects.toMatchObject({ code: 'ENOENT' })
     await expect(readdir(stagingDir)).resolves.toEqual([])

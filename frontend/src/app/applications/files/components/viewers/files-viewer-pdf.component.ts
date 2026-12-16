@@ -13,9 +13,11 @@ export class FilesViewerPdfComponent {
   readonly currentHeight = input<number>()
   private readonly sanitizer = inject(DomSanitizer)
   private readonly pdfjsUrl = `${assetsUrl}/pdfjs/web/viewer.html?file=`
-  readonly url = computed<SafeResourceUrl | null>(() =>
-    this.file() ? this.sanitizer.bypassSecurityTrustResourceUrl(`${this.pdfjsUrl}${this.file().dataUrl}`) : null
-  )
+  readonly url = computed<SafeResourceUrl | null>(() => {
+    if (!this.file()) return null
+    const dataUrl = this.file().revisionPreview ? encodeURIComponent(this.file().dataUrl) : this.file().dataUrl
+    return this.sanitizer.bypassSecurityTrustResourceUrl(`${this.pdfjsUrl}${dataUrl}`)
+  })
 
   onViewerLoaded(): void {
     setTimeout(() => this.hideEditorButtons(), 100)

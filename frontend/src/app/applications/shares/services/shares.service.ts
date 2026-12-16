@@ -71,6 +71,7 @@ export class SharesService {
       createdAt: new Date(),
       modifiedAt: new Date(),
       storageIndexing: true,
+      versionsEnabled: true,
       enabled: true,
       ...(isSharesRepo ? { parent: { id: 0, ownerId: 0, alias: file.space.alias, name: file.space.name } } : {})
     }

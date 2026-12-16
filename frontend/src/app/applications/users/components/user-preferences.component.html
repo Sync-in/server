@@ -170,16 +170,25 @@
               @if (user.isUser) {
                 <div class="row g-0">
                   <div class="col-12">
-                    <div class="card dialog-check-card dialog-check-card--interactive"
-                         [class.dialog-check-card--active]="user.storageIndexing"
+                    <div class="card dialog-check-card"
+                         [class.dialog-check-card--interactive]="store.server().files.contentIndexingEnabled"
+                         [class.dialog-check-card--active]="store.server().files.contentIndexingEnabled && user.storageIndexing"
+                         [class.opacity-50]="!store.server().files.contentIndexingEnabled"
+                         [class.pe-none]="!store.server().files.contentIndexingEnabled"
+                         [attr.aria-disabled]="!store.server().files.contentIndexingEnabled"
                          (click)="updateStorageIndexing(!user.storageIndexing)">
                       <div class="card-body p-2">
                         <div class="d-flex align-items-center cursor-pointer">
-                          <label for="prefSwitchFullText" class="form-label me-auto text-nowrap" l10nTranslate>Full-text search</label>
+                          <label
+                            for="prefSwitchFullText"
+                            class="form-label me-auto text-nowrap"
+                            (click)="$event.stopPropagation()"
+                            l10nTranslate>Full-text search</label>
                           <div class="d-flex align-items-center form-check form-switch ps-0 mb-0">
                             <label class="form-check-label" for="prefSwitchFullText" (click)="$event.stopPropagation()"></label>
                             <input
-                              [ngModel]="user.storageIndexing"
+                              [ngModel]="store.server().files.contentIndexingEnabled && user.storageIndexing"
+                              [disabled]="!store.server().files.contentIndexingEnabled"
                               (ngModelChange)="updateStorageIndexing($event)"
                               (click)="$event.stopPropagation()"
                               class="form-check-input ms-2"
@@ -190,6 +199,41 @@
                         </div>
                         <div class="text-muted fs-sm mt-2 px-1" l10nTranslate>
                           Enable content indexation for personal files.
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+                <div class="row g-0 mt-2">
+                  <div class="col-12">
+                    <div class="card dialog-check-card"
+                         [class.dialog-check-card--interactive]="store.server().files.versionsEnabled"
+                         [class.dialog-check-card--active]="store.server().files.versionsEnabled && user.versionsEnabled"
+                         [class.opacity-50]="!store.server().files.versionsEnabled"
+                         [class.pe-none]="!store.server().files.versionsEnabled"
+                         [attr.aria-disabled]="!store.server().files.versionsEnabled"
+                         (click)="updateFileVersioning(!user.versionsEnabled)">
+                      <div class="card-body p-2">
+                        <div class="d-flex align-items-center cursor-pointer">
+                          <label
+                            for="prefSwitchFileVersioning"
+                            class="form-label me-auto text-nowrap"
+                            (click)="$event.stopPropagation()"
+                            l10nTranslate>File versioning</label>
+                          <div class="d-flex align-items-center form-check form-switch ps-0 mb-0">
+                            <label class="form-check-label" for="prefSwitchFileVersioning" (click)="$event.stopPropagation()"></label>
+                            <input
+                              [checked]="store.server().files.versionsEnabled && user.versionsEnabled"
+                              [disabled]="!store.server().files.versionsEnabled || updatingFileVersioning()"
+                              (click)="$event.preventDefault(); $event.stopPropagation(); updateFileVersioning(!user.versionsEnabled)"
+                              class="form-check-input ms-2"
+                              id="prefSwitchFileVersioning"
+                              type="checkbox"
+                              role="switch">
+                          </div>
+                        </div>
+                        <div class="text-muted fs-sm mt-2 px-1" l10nTranslate>
+                          Save previous versions of files in your personal space.
                         </div>
                       </div>
                     </div>

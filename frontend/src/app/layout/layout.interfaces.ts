@@ -18,6 +18,7 @@ export enum TAB_MENU {
   SELECTION = 'selection',
   TREE = 'tree',
   CLIPBOARD = 'clipboard',
+  VERSIONS = 'versions',
   COMMENTS = 'comments',
   NOTIFICATIONS = 'notifications'
 }
@@ -75,6 +76,8 @@ export interface TabMenu {
   components: any[]
   icon: LucideIcon | null
   title: string | null
+  menuTitle?: string
+  visible?: Signal<boolean>
   active: boolean
   showOnCount?: boolean
   count?: { value: Signal<any>; level: Signal<string> }

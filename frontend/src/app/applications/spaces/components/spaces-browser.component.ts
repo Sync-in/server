@@ -1,6 +1,6 @@
 import { KeyValuePipe, NgTemplateOutlet } from '@angular/common'
 import { HttpErrorResponse } from '@angular/common/http'
-import { AfterViewInit, Component, ElementRef, inject, OnDestroy, OnInit, Renderer2, signal, viewChild } from '@angular/core'
+import { AfterViewInit, Component, computed, ElementRef, inject, OnDestroy, OnInit, Renderer2, signal, viewChild } from '@angular/core'
 import { ActivatedRoute, Data, Router, UrlSegment } from '@angular/router'
 import {
   LucideAnchor,
@@ -28,6 +28,7 @@ import {
   LucideMove,
   LucidePencil,
   LucidePlus,
+  LucideRotateCcwClock,
   LucideRotateCw,
   LucideSpellCheck,
   LucideTrash
@@ -85,6 +86,7 @@ import { ShareModel } from '../../shares/models/share.model'
 import { SYNC_ICON, SYNC_PATH } from '../../sync/sync.constants'
 import { UserAvatarComponent } from '../../users/components/utils/user-avatar.component'
 import { UserService } from '../../users/user.service'
+import { canShowFileVersions } from '../../versions/utils/file-versions.utils'
 import { SpaceModel } from '../models/space.model'
 import { SpacesBrowserService } from '../services/spaces-browser.service'
 import { SPACES_ICON, SPACES_PATH } from '../spaces.constants'
@@ -157,6 +159,7 @@ export class SpacesBrowserComponent implements OnInit, AfterViewInit, OnDestroy 
     LucideEye,
     LucideFolderOpen,
     LucideRotateCw,
+    LucideRotateCcwClock,
     LucideMessageSquareMore,
     LucideFileArchive,
     LucideSpellCheck,
@@ -247,6 +250,7 @@ export class SpacesBrowserComponent implements OnInit, AfterViewInit, OnDestroy 
   private readonly activatedRoute = inject(ActivatedRoute)
   private readonly renderer = inject(Renderer2)
   private readonly store = inject(StoreService)
+  protected readonly showVersions = computed(() => canShowFileVersions(this.store))
   private readonly userService = inject(UserService)
   protected readonly isElectronApp = this.store.isElectronApp.asReadonly()
   private readonly spacesBrowser = inject(SpacesBrowserService)
@@ -311,8 +315,10 @@ export class SpacesBrowserComponent implements OnInit, AfterViewInit, OnDestroy 
       })
     )
     this.subscriptions.push(
-      this.filesService.fileModelChanged.subscribe(({ file }) => {
-        if (this.files().includes(file)) this.notifyFilesChanged()
+      this.filesService.fileModelChanged.subscribe(({ file, kind }) => {
+        if (!this.files().includes(file)) return
+        if (kind === 'content') this.updateFilesStats(this.files())
+        this.notifyFilesChanged()
       })
     )
   }
@@ -808,9 +814,11 @@ export class SpacesBrowserComponent implements OnInit, AfterViewInit, OnDestroy 
       return
     }
     const open = this.openOnSelect === selectName
-    let f = this.files().find((file) => file.name.toLowerCase() === selectName.toLowerCase())
+    const files = this.files()
+    const foldedName = selectName.toLowerCase()
+    let f = files.find((file) => file.name === selectName) ?? files.find((file) => file.name.toLowerCase() === foldedName)
     if (!f && this.hasRoots()) {
-      f = this.files().find((file) => file.root?.alias.toLowerCase() === selectName.toLowerCase())
+      f = files.find((file) => file.root?.alias.toLowerCase() === foldedName)
     }
     if (f) {
       setTimeout(() => this.scrollView()?.scrollInto(f), 100)

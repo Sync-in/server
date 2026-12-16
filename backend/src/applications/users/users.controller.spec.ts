@@ -5,6 +5,8 @@ import { AuthProvider2FA } from '../../authentication/providers/two-fa/auth-prov
 import { Cache } from '../../infrastructure/cache/cache.service.js'
 import { DB_TOKEN_PROVIDER } from '../../infrastructure/database/constants.js'
 import { NotificationsManager } from '../notifications/services/notifications-manager.service.js'
+import { SharesQueries } from '../shares/services/shares-queries.service.js'
+import { SpacesQueries } from '../spaces/services/spaces-queries.service.js'
 import { UserModel } from './models/user.model.js'
 import { AdminUsersManager } from './services/admin-users-manager.service.js'
 import { AdminUsersQueries } from './services/admin-users-queries.service.js'
@@ -25,6 +27,8 @@ describe(UsersController.name, () => {
     module = await Test.createTestingModule({
       controllers: [UsersController],
       providers: [
+        { provide: SharesQueries, useValue: {} },
+        { provide: SpacesQueries, useValue: {} },
         { provide: DB_TOKEN_PROVIDER, useValue: {} },
         {
           provide: Cache,

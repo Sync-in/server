@@ -30,6 +30,8 @@ import { FilesLockManager } from '../../locks/services/files-lock-manager.servic
 import { FilesManager } from './files-manager.service.js'
 import { FilesQueries } from './files-queries.service.js'
 import { FilesTasksTransfer } from '../../tasks/services/files-tasks-transfer.service.js'
+import { FilesVersions } from '../../versions/services/files-versions.service.js'
+import type { FileVersionWrite } from '../../versions/interfaces/file-version.interface.js'
 import { Mock } from 'vitest'
 import { FILE_ERROR } from '../constants/errors.js'
 import { TEMPORARY_PATH } from '../constants/files.js'
@@ -41,6 +43,7 @@ vi.mock('node:dns/promises', () => ({
 
 describe(FilesManager.name, () => {
   let service: FilesManager
+  let filesVersions: FilesVersions
   let filesTasksTransfer: { copy: Mock; move: Mock; delete: Mock; createByteProgressHandler: Mock; createExtractionProgressHandler: Mock }
   let http: { axiosRef: Mock }
   const lookupMock = lookup as Mock
@@ -170,12 +173,32 @@ describe(FilesManager.name, () => {
         { provide: HttpService, useValue: http },
         { provide: FilesLockManager, useValue: filesLockManager },
         { provide: FilesTasksTransfer, useValue: filesTasksTransfer },
+        {
+          provide: FilesVersions,
+          useValue: {
+            prepareWrite: vi.fn(),
+            recordWrite: vi.fn(),
+            recordFailedWrite: vi.fn(),
+            moveWithHistory: vi.fn(async (_user, _source, _destination, move: () => Promise<unknown>) => move()),
+            removeWithHistory: vi.fn(async (_target, remove: () => Promise<void>) => remove()),
+            createWithHistory: vi.fn(async (_user, _space, create: () => Promise<void>) => {
+              await create()
+            }),
+            createDirectoryWithHistory: vi.fn<FilesVersions['createDirectoryWithHistory']>(async (_user, space, directoryPath = space.realPath) => {
+              await filesUtils.makeDir(directoryPath, true)
+            }),
+            writeInPlace: vi.fn(async (_user, _space, write: () => Promise<void>) => {
+              await write()
+            })
+          }
+        },
         FilesManager
       ]
     }).compile()
 
     module.useLogger(['fatal'])
     service = module.get<FilesManager>(FilesManager)
+    filesVersions = module.get(FilesVersions)
 
     vi.spyOn(filesUtils, 'isPathExists').mockResolvedValue(true)
     vi.spyOn(filesUtils, 'isPathIsDir').mockResolvedValue(false)
@@ -190,6 +213,10 @@ describe(FilesManager.name, () => {
     vi.spyOn(filesUtils, 'writeUploadFromStream').mockResolvedValue(undefined)
     vi.spyOn(filesUtils, 'writeUploadFromStreamAndChecksum').mockResolvedValue('sha256-abc')
     vi.spyOn(filesUtils, 'moveFiles').mockResolvedValue(undefined)
+    vi.spyOn(filesUtils, 'publishStagedUpload').mockResolvedValue(undefined)
+    vi.spyOn(filesUtils, 'moveFilesWithCleanup').mockImplementation((source, destination, overwrite) =>
+      filesUtils.moveFiles(source, destination, overwrite).then(() => undefined)
+    )
     vi.spyOn(filesUtils, 'copyFiles').mockResolvedValue(undefined)
     vi.spyOn(filesUtils, 'removeFiles').mockResolvedValue(undefined)
     vi.spyOn(filesUtils, 'touchFile').mockResolvedValue(undefined)
@@ -266,17 +293,18 @@ describe(FilesManager.name, () => {
       )
     })
 
-    it('should write tmp stream, apply mtime, move, emit event and release lock', async () => {
+    it.each([true, false])('should publish a staged stream and release its lock (parent exists: %s)', async (parentExists) => {
       const space = makeSpace()
       const tmpPath = '/data/users/john/tmp/sync-in-file.txt'
-      setPathExists({ [space.realPath]: false, [path.dirname(space.realPath)]: true }, false)
+      const parentPath = path.dirname(space.realPath)
+      setPathExists({ [space.realPath]: false, [parentPath]: parentExists }, false)
       const emitSpy = vi.spyOn(FileEvent, 'emit')
 
       const result = await service.saveStream(user, space, { method: 'PUT', headers: {}, raw: Readable.from(['hello']) } as any, {
         tmpPath,
         validateTmpFile: async () => {
           await filesUtils.touchFile(tmpPath, 1710000000)
-          expect(filesUtils.moveFiles).not.toHaveBeenCalled()
+          expect(filesUtils.publishStagedUpload).not.toHaveBeenCalled()
           expect(emitSpy).not.toHaveBeenCalled()
           expect(filesLockManager.removeLock).not.toHaveBeenCalled()
         }
@@ -290,9 +318,60 @@ describe(FilesManager.name, () => {
         expect.objectContaining({ limiter: expect.objectContaining({ initialFileSize: 0, consume: expect.any(Function) }) })
       )
       expect(filesUtils.touchFile).toHaveBeenCalledExactlyOnceWith(tmpPath, 1710000000)
-      expect(filesUtils.moveFiles).toHaveBeenCalledWith(tmpPath, space.realPath, true)
+      if (parentExists) expect(filesVersions.createDirectoryWithHistory).not.toHaveBeenCalled()
+      else expect(filesVersions.createDirectoryWithHistory).toHaveBeenCalledExactlyOnceWith(user, space, parentPath)
+      expect(filesUtils.publishStagedUpload).toHaveBeenCalledWith(tmpPath, space.realPath, true)
       expect(filesLockManager.removeLock).toHaveBeenCalledWith(space.dbFile, expect.objectContaining({ key: 'lock-1' }))
       expect(emitSpy).toHaveBeenCalledWith('event', { user, space, action: ACTION.ADD, rPath: space.realPath })
+    })
+
+    it.each([true, false])('should finalize versioning according to the staged move result (%s)', async (moveSucceeds) => {
+      const space = makeSpace()
+      const tmpPath = '/data/users/john/tmp/sync-in-file.txt'
+      const versionWrite = {} as FileVersionWrite
+      const versionTarget = { type: 'user' as const, id: user.id, login: user.login, relativePath: 'file.txt' }
+      const emitSpy = vi.spyOn(FileEvent, 'emit')
+      const validateTmpFile = vi.fn()
+      vi.mocked(filesVersions.prepareWrite).mockImplementationOnce(async () => {
+        expect(validateTmpFile).toHaveBeenCalledOnce()
+        expect(filesUtils.publishStagedUpload).not.toHaveBeenCalled()
+        return versionWrite
+      })
+      vi.mocked(filesVersions.recordWrite).mockResolvedValueOnce(versionTarget)
+      if (!moveSucceeds) vi.mocked(filesUtils.publishStagedUpload).mockRejectedValueOnce(new Error('Move failed'))
+
+      const result = service.saveStream(user, space, { method: 'PUT', headers: {}, raw: Readable.from(['hello']) } as any, {
+        tmpPath,
+        validateTmpFile
+      })
+
+      if (moveSucceeds) {
+        await expect(result).resolves.toBe(true)
+        expect(filesVersions.recordWrite).toHaveBeenCalledWith(versionWrite, user)
+        expect(emitSpy).toHaveBeenCalledWith('event', { user, space, action: ACTION.UPDATE, rPath: space.realPath, versionTarget })
+      } else {
+        await expect(result).rejects.toEqual(new FileError(HttpStatus.INTERNAL_SERVER_ERROR, 'Unable to move tmp file to dst file'))
+        expect(filesVersions.recordWrite).not.toHaveBeenCalled()
+        expect(filesVersions.recordFailedWrite).toHaveBeenCalledWith(versionWrite)
+        expect(emitSpy).not.toHaveBeenCalled()
+      }
+      expect(filesVersions.prepareWrite).toHaveBeenCalledWith(user, space, space.realPath, tmpPath)
+    })
+
+    it('releases the destination lock when a file event listener throws after saving a stream', async () => {
+      const space = makeSpace()
+      const versionWrite = {} as FileVersionWrite
+      const error = new Error('File event failed')
+      vi.mocked(filesVersions.prepareWrite).mockResolvedValueOnce(versionWrite)
+      vi.spyOn(FileEvent, 'emit').mockImplementationOnce(() => {
+        throw error
+      })
+
+      await expect(service.saveStream(user, space, { method: 'PUT', headers: {}, raw: Readable.from(['hello']) } as any)).rejects.toBe(error)
+
+      expect(filesVersions.recordWrite).toHaveBeenCalledWith(versionWrite, user)
+      expect(filesVersions.recordFailedWrite).not.toHaveBeenCalled()
+      expect(filesLockManager.removeLock).toHaveBeenCalledWith(space.dbFile, expect.objectContaining({ key: 'lock-1' }))
     })
 
     it('should short-circuit a known body above a stricter max size supplied by the caller', async () => {
@@ -335,18 +414,23 @@ describe(FilesManager.name, () => {
       expect(filesLockManager.create).not.toHaveBeenCalled()
     })
 
-    it('should use DAV conflict checks and checksum mode when requested', async () => {
+    it('should use DAV conflict checks and checksum mode for an intermediate range', async () => {
       const space = makeSpace()
       setPathExists({ [space.realPath]: true, [path.dirname(space.realPath)]: true }, true)
+      vi.mocked(filesUtils.writeUploadFromStreamAndChecksum).mockImplementationOnce(async (_path, _stream, _alg, { limiter }) => {
+        limiter.consume(5)
+        return 'sha256-abc'
+      })
 
       const checksum = await service.saveStream(
         user,
         space,
-        { method: 'PUT', headers: { 'content-range': 'bytes 100-199/200' }, raw: Readable.from(['chunk']) } as any,
+        { method: 'PUT', headers: { 'content-range': 'bytes 100-104/200' }, raw: Readable.from(['chunk']) } as any,
         { dav: { depth: DEPTH.RESOURCE, lockTokens: ['token'] }, checksumAlg: 'sha256' }
       )
 
       expect(checksum).toBe('sha256-abc')
+      expect(filesVersions.prepareWrite).not.toHaveBeenCalled()
       expect(filesLockManager.checkConflicts).toHaveBeenCalledWith(space.dbFile, DEPTH.RESOURCE, { userId: 7, lockTokens: ['token'] })
       expect(filesLockManager.create).not.toHaveBeenCalled()
       expect(filesUtils.writeUploadFromStreamAndChecksum).toHaveBeenCalledWith(
@@ -357,9 +441,11 @@ describe(FilesManager.name, () => {
       )
     })
 
-    it('should accept a content range starting at zero for a new file', async () => {
+    it.each([false, true])('should accept a content range at zero without versioning when the file is absent or empty (%s)', async (exists) => {
       const space = makeSpace()
-      setPathExists({ [space.realPath]: false, [path.dirname(space.realPath)]: true }, false)
+      setPathExists({ [space.realPath]: exists, [path.dirname(space.realPath)]: true }, false)
+      vi.mocked(filesUtils.fileSize).mockResolvedValueOnce(0)
+      vi.mocked(filesUtils.writeUploadFromStream).mockImplementationOnce(async (_path, _stream, { limiter }) => limiter.consume(5))
 
       const result = await service.saveStream(
         user,
@@ -368,7 +454,8 @@ describe(FilesManager.name, () => {
         { dav: { depth: DEPTH.RESOURCE, lockTokens: [] } }
       )
 
-      expect(result).toBe(false)
+      expect(result).toBe(exists)
+      expect(filesVersions.prepareWrite).not.toHaveBeenCalled()
       expect(filesUtils.writeUploadFromStream).toHaveBeenCalledWith(
         space.realPath,
         expect.anything(),
@@ -381,6 +468,7 @@ describe(FilesManager.name, () => {
       const tmpPath = '/data/users/john/tmp/sync-in-file.txt'
       setPathExists({ [space.realPath]: false, [path.dirname(space.realPath)]: true, [tmpPath]: true }, false)
       vi.mocked(filesUtils.fileSize).mockResolvedValueOnce(8)
+      vi.mocked(filesUtils.writeUploadFromStream).mockImplementationOnce(async (_path, _stream, { limiter }) => limiter.consume(2))
 
       await expect(
         service.saveStream(
@@ -400,6 +488,39 @@ describe(FilesManager.name, () => {
         expect.anything(),
         expect.objectContaining({ limiter: expect.objectContaining({ initialFileSize: 8, consume: expect.any(Function) }) })
       )
+    })
+
+    it('should reject a content-range total above the upload limit even if the current range fits', async () => {
+      const space = makeSpace()
+      setPathExists({ [space.realPath]: false }, false)
+
+      await expect(
+        service.saveStream(
+          user,
+          space,
+          { method: 'PUT', headers: { 'content-range': 'bytes 0-3/10', 'content-length': '4' }, raw: Readable.from(['part']) } as any,
+          { maxSize: 8 }
+        )
+      ).rejects.toEqual(new FileError(HttpStatus.PAYLOAD_TOO_LARGE, FILE_ERROR.MAX_FILE_SIZE_EXCEEDED))
+
+      expect(filesUtils.writeUploadFromStream).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      ['abc', 'body size does not match the range'],
+      ['abcde', 'body size exceeds the range']
+    ])('should reject a body of the wrong size for the final range (%s)', async (body, error) => {
+      const space = makeSpace()
+      setPathExists({ [space.realPath]: true, [path.dirname(space.realPath)]: true }, false)
+      vi.mocked(filesUtils.fileSize).mockResolvedValueOnce(4)
+      vi.mocked(filesUtils.writeUploadFromStream).mockImplementationOnce(async (_path, _stream, { limiter }) => limiter.consume(body.length))
+      const emitSpy = vi.spyOn(FileEvent, 'emit')
+
+      await expect(
+        service.saveStream(user, space, { method: 'PUT', headers: { 'content-range': 'bytes 4-7/8' }, raw: Readable.from([body]) } as any)
+      ).rejects.toEqual(new FileError(HttpStatus.BAD_REQUEST, `Content-range : ${error}`))
+
+      expect(emitSpy).not.toHaveBeenCalled()
     })
 
     it('should reject a non-zero content range when the file does not exist', async () => {
@@ -438,7 +559,7 @@ describe(FilesManager.name, () => {
         'sha256',
         expect.objectContaining({ limiter: expect.objectContaining({ initialFileSize: 0, consume: expect.any(Function) }) })
       )
-      expect(filesUtils.moveFiles).not.toHaveBeenCalled()
+      expect(filesUtils.publishStagedUpload).not.toHaveBeenCalled()
       expect(filesUtils.removeFiles).not.toHaveBeenCalledWith(tmpPath)
       expect(emitSpy).not.toHaveBeenCalled()
     })
@@ -492,10 +613,10 @@ describe(FilesManager.name, () => {
         file,
         expect.objectContaining({ limiter: expect.objectContaining({ consume: expect.any(Function) }) })
       )
-      expect(filesUtils.moveFiles).toHaveBeenCalledWith(tmpWritePath, destination, false)
+      expect(filesUtils.publishStagedUpload).toHaveBeenCalledWith(tmpWritePath, destination, false)
       expect(filesUtils.removeFiles).not.toHaveBeenCalledWith(tmpWritePath)
       expect(vi.mocked(filesUtils.writeUploadFromStream).mock.invocationCallOrder[0]).toBeLessThan(
-        vi.mocked(filesUtils.moveFiles).mock.invocationCallOrder[0]
+        vi.mocked(filesUtils.publishStagedUpload).mock.invocationCallOrder[0]
       )
     })
 
@@ -558,7 +679,7 @@ describe(FilesManager.name, () => {
         expect.anything(),
         expect.objectContaining({ limiter: expect.objectContaining({ consume: expect.any(Function) }) })
       )
-      expect(filesUtils.moveFiles).toHaveBeenCalledWith(tmpWritePath, '/data/users/john/files/report.txt', true)
+      expect(filesUtils.publishStagedUpload).toHaveBeenCalledWith(tmpWritePath, '/data/users/john/files/report.txt', true)
       expect(emitSpy).toHaveBeenCalledWith(
         'event',
         expect.objectContaining({ action: ACTION.UPDATE, rPath: '/data/users/john/files/report.txt', source: 'editor' })
@@ -585,7 +706,7 @@ describe(FilesManager.name, () => {
       await expect(service.saveMultipart(user, space, req as any)).rejects.toEqual(new FileError(HttpStatus.NOT_FOUND, 'Location not found'))
 
       expect(filesUtils.writeUploadFromStream).not.toHaveBeenCalled()
-      expect(filesUtils.moveFiles).not.toHaveBeenCalled()
+      expect(filesUtils.publishStagedUpload).not.toHaveBeenCalled()
       expect(filesUtils.removeFiles).not.toHaveBeenCalled()
       expect(filesLockManager.createOrRefresh).not.toHaveBeenCalled()
       expect(emitSpy).not.toHaveBeenCalled()
@@ -595,6 +716,8 @@ describe(FilesManager.name, () => {
       const space = makeSpace()
       const file = Readable.from(['content'])
       const emitSpy = vi.spyOn(FileEvent, 'emit')
+      const versionWrite = {} as FileVersionWrite
+      vi.mocked(filesVersions.prepareWrite).mockResolvedValueOnce(versionWrite)
       setPathExists({ [space.realPath]: true, [path.dirname(space.realPath)]: true, [user.tmpPath]: true }, false)
       vi.mocked(filesUtils.isPathIsDir).mockImplementation(async (p: string) => p === path.dirname(space.realPath))
 
@@ -614,7 +737,12 @@ describe(FilesManager.name, () => {
         file,
         expect.objectContaining({ limiter: expect.objectContaining({ consume: expect.any(Function) }) })
       )
-      expect(filesUtils.moveFiles).toHaveBeenCalledWith(tmpWritePath, space.realPath, true)
+      expect(filesUtils.publishStagedUpload).toHaveBeenCalledWith(tmpWritePath, space.realPath, true)
+      expect(filesVersions.prepareWrite).toHaveBeenCalledWith(user, space, space.realPath, tmpWritePath)
+      expect(filesVersions.recordWrite).toHaveBeenCalledWith(versionWrite, user)
+      const publicationOrder = vi.mocked(filesUtils.publishStagedUpload).mock.invocationCallOrder[0]
+      expect(vi.mocked(filesVersions.prepareWrite).mock.invocationCallOrder[0]).toBeLessThan(publicationOrder)
+      expect(vi.mocked(filesVersions.recordWrite).mock.invocationCallOrder[0]).toBeGreaterThan(publicationOrder)
       expect(filesUtils.removeFiles).not.toHaveBeenCalled()
       expect(emitSpy).toHaveBeenCalledWith('event', expect.objectContaining({ action: ACTION.UPDATE, rPath: space.realPath }))
       expect(emitSpy).not.toHaveBeenCalledWith('event', expect.objectContaining({ source: 'editor' }))
@@ -653,6 +781,7 @@ describe(FilesManager.name, () => {
       await service.saveMultipart(user, space, req as any)
 
       const tmpWritePath = vi.mocked(filesUtils.writeUploadFromStream).mock.calls[0][0] as string
+      expect(filesVersions.createDirectoryWithHistory).toHaveBeenCalledExactlyOnceWith(user, space, dstDir)
       expect(filesUtils.makeDir).toHaveBeenCalledWith(dstDir, true)
       expect(filesUtils.writeUploadFromStream).toHaveBeenCalledWith(
         tmpWritePath,
@@ -660,7 +789,7 @@ describe(FilesManager.name, () => {
         expect.objectContaining({ limiter: expect.objectContaining({ consume: expect.any(Function) }) })
       )
       expect(tmpWritePath.startsWith(`${targetTmpRoot}${path.sep}`)).toBe(true)
-      expect(filesUtils.moveFiles).toHaveBeenCalledWith(tmpWritePath, dstFile, false)
+      expect(filesUtils.publishStagedUpload).toHaveBeenCalledWith(tmpWritePath, dstFile, false)
       expect(filesLockManager.removeLock).toHaveBeenCalledWith(
         expect.objectContaining({ path: 'folder/file.txt' }),
         expect.objectContaining({ key: 'lock-created' })
@@ -700,8 +829,8 @@ describe(FilesManager.name, () => {
       const firstTmpWritePath = vi.mocked(filesUtils.writeUploadFromStream).mock.calls[0][0] as string
       const secondTmpWritePath = vi.mocked(filesUtils.writeUploadFromStream).mock.calls[1][0] as string
       expect(filesUtils.writeUploadFromStream).toHaveBeenCalledTimes(2)
-      expect(filesUtils.moveFiles).toHaveBeenCalledTimes(1)
-      expect(filesUtils.moveFiles).toHaveBeenCalledWith(firstTmpWritePath, firstPath, false)
+      expect(filesUtils.publishStagedUpload).toHaveBeenCalledTimes(1)
+      expect(filesUtils.publishStagedUpload).toHaveBeenCalledWith(firstTmpWritePath, firstPath, false)
       expect(filesUtils.removeFiles).toHaveBeenCalledWith(secondTmpWritePath)
     })
 
@@ -727,7 +856,7 @@ describe(FilesManager.name, () => {
       )
 
       expect(filesUtils.writeUploadFromStream).not.toHaveBeenCalled()
-      expect(filesUtils.moveFiles).not.toHaveBeenCalled()
+      expect(filesUtils.publishStagedUpload).not.toHaveBeenCalled()
       expect(filesUtils.removeFiles).not.toHaveBeenCalled()
       expect(filesLockManager.createOrRefresh).not.toHaveBeenCalled()
       expect(emitSpy).not.toHaveBeenCalled()
@@ -759,7 +888,7 @@ describe(FilesManager.name, () => {
       const concurrentCreationError = new Error('dest already exists.')
       setPathExists({ [space.realPath]: false, [parentPath]: true }, false)
       vi.mocked(filesUtils.isPathIsDir).mockImplementation(async (p: string) => p === parentPath)
-      vi.mocked(filesUtils.moveFiles).mockRejectedValueOnce(concurrentCreationError)
+      vi.mocked(filesUtils.publishStagedUpload).mockRejectedValueOnce(concurrentCreationError)
       vi.mocked(filesUtils.removeFiles).mockRejectedValueOnce(new Error('Unable to remove staging file'))
 
       const req = {
@@ -779,7 +908,7 @@ describe(FilesManager.name, () => {
         expect.anything(),
         expect.objectContaining({ limiter: expect.objectContaining({ consume: expect.any(Function) }) })
       )
-      expect(filesUtils.moveFiles).toHaveBeenCalledWith(tmpWritePath, space.realPath, false)
+      expect(filesUtils.publishStagedUpload).toHaveBeenCalledWith(tmpWritePath, space.realPath, false)
       expect(filesUtils.removeFiles).toHaveBeenCalledWith(tmpWritePath)
       expect(filesUtils.removeFiles).not.toHaveBeenCalledWith(space.realPath)
     })
@@ -804,7 +933,7 @@ describe(FilesManager.name, () => {
       expect(filesUtils.isPathExists).not.toHaveBeenCalledWith(forbiddenFile)
       expect(filesUtils.isPathIsDir).not.toHaveBeenCalledWith(forbiddenFile)
       expect(filesUtils.writeUploadFromStream).not.toHaveBeenCalled()
-      expect(filesUtils.moveFiles).not.toHaveBeenCalled()
+      expect(filesUtils.publishStagedUpload).not.toHaveBeenCalled()
       expect(filesLockManager.createOrRefresh).not.toHaveBeenCalled()
       expect(emitSpy).not.toHaveBeenCalled()
     })
@@ -911,7 +1040,7 @@ describe(FilesManager.name, () => {
       )
       expect(filesUtils.removeFiles).toHaveBeenCalledWith(tmpWritePath)
       expect(filesUtils.removeFiles).not.toHaveBeenCalledWith(space.realPath)
-      expect(filesUtils.moveFiles).not.toHaveBeenCalled()
+      expect(filesUtils.publishStagedUpload).not.toHaveBeenCalled()
       expect(emitSpy).not.toHaveBeenCalled()
     })
 
@@ -947,7 +1076,7 @@ describe(FilesManager.name, () => {
         expect.objectContaining({ limiter: expect.objectContaining({ consume: expect.any(Function) }) })
       )
       expect(tmpWritePath.startsWith(`${targetTmpRoot}${path.sep}`)).toBe(true)
-      expect(filesUtils.moveFiles).not.toHaveBeenCalled()
+      expect(filesUtils.publishStagedUpload).not.toHaveBeenCalled()
       expect(filesUtils.removeFiles).toHaveBeenCalledWith(tmpWritePath)
       expect(filesUtils.removeFiles).not.toHaveBeenCalledWith(dstFile)
       expect(emitSpy).not.toHaveBeenCalled()
@@ -1028,7 +1157,7 @@ describe(FilesManager.name, () => {
       const emitSpy = vi.spyOn(FileEvent, 'emit')
       setPathExists(pathExists(space), false)
       vi.mocked(filesUtils.isPathIsDir).mockImplementation(async (p: string) => isDir(space, p))
-      vi.mocked(filesUtils.moveFiles).mockRejectedValueOnce(error)
+      vi.mocked(filesUtils.publishStagedUpload).mockRejectedValueOnce(error)
 
       const req = {
         method: 'PUT',
@@ -1046,11 +1175,11 @@ describe(FilesManager.name, () => {
         expect.objectContaining({ limiter: expect.objectContaining({ consume: expect.any(Function) }) })
       )
       expect(deleteSpy).toHaveBeenCalledTimes(1)
-      expect(filesUtils.moveFiles).toHaveBeenCalledWith(tmpWritePath, expect.stringContaining(path.basename(partFileName)), true)
+      expect(filesUtils.publishStagedUpload).toHaveBeenCalledWith(tmpWritePath, expect.stringContaining(path.basename(partFileName)), true)
       expect(filesUtils.removeFiles).toHaveBeenCalledWith(tmpWritePath)
       expect(emitSpy).not.toHaveBeenCalled()
       expect(vi.mocked(filesUtils.writeUploadFromStream).mock.invocationCallOrder[0]).toBeLessThan(deleteSpy.mock.invocationCallOrder[0])
-      expect(deleteSpy.mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(filesUtils.moveFiles).mock.invocationCallOrder[0])
+      expect(deleteSpy.mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(filesUtils.publishStagedUpload).mock.invocationCallOrder[0])
     })
 
     it('should recreate destination directory after deleting a parent file before moving PUT tmp file', async () => {
@@ -1088,10 +1217,12 @@ describe(FilesManager.name, () => {
       const dstDirMakeCallIndex = makeDirMock.mock.calls.findIndex(([rPath]) => rPath === dstDir)
       expect(deleteSpy).toHaveBeenCalledTimes(1)
       expect(filesUtils.makeDir).toHaveBeenCalledWith(dstDir, true)
-      expect(filesUtils.moveFiles).toHaveBeenCalledWith(tmpWritePath, dstFile, true)
+      expect(filesUtils.publishStagedUpload).toHaveBeenCalledWith(tmpWritePath, dstFile, true)
       expect(dstDirMakeCallIndex).toBeGreaterThanOrEqual(0)
       expect(deleteSpy.mock.invocationCallOrder[0]).toBeLessThan(makeDirMock.mock.invocationCallOrder[dstDirMakeCallIndex])
-      expect(makeDirMock.mock.invocationCallOrder[dstDirMakeCallIndex]).toBeLessThan(vi.mocked(filesUtils.moveFiles).mock.invocationCallOrder[0])
+      expect(makeDirMock.mock.invocationCallOrder[dstDirMakeCallIndex]).toBeLessThan(
+        vi.mocked(filesUtils.publishStagedUpload).mock.invocationCallOrder[0]
+      )
     })
   })
 
@@ -1115,18 +1246,30 @@ describe(FilesManager.name, () => {
   })
 
   describe('creation', () => {
-    it('mkFile should require modify when overwriting an existing file', async () => {
+    it.each([false, true])('mkFile should track completed overwrites (mtime failure: %s)', async (mtimeFails) => {
       const space = makeSpace()
       vi.mocked(filesUtils.isPathExists).mockResolvedValueOnce(true)
       vi.mocked(filesUtils.isPathIsDir).mockResolvedValueOnce(false)
       vi.mocked(spacesPermsUtils.haveSpaceEnvPermissions).mockImplementation((_space, permission) => permission === SPACE_OPERATION.MODIFY)
       const emitSpy = vi.spyOn(FileEvent, 'emit')
+      const mtimeError = new Error('Unable to set mtime')
+      const versionTarget = { type: 'user' as const, id: user.id, login: user.login, relativePath: 'file.txt' }
+      if (mtimeFails) vi.mocked(filesUtils.touchFile).mockRejectedValueOnce(mtimeError)
 
-      await service.mkFile(user, space, true)
+      vi.mocked(filesVersions.writeInPlace).mockImplementationOnce(async (_user, _space, write) => {
+        expect(filesUtils.touchFile).not.toHaveBeenCalled()
+        await write()
+        expect(filesUtils.touchFile).toHaveBeenCalledWith(space.realPath, 1710000400)
+        return versionTarget
+      })
+
+      const result = service.mkFile(user, space, true, true, false, 1710000400)
+      if (mtimeFails) await expect(result).rejects.toBe(mtimeError)
+      else await expect(result).resolves.toBeUndefined()
 
       expect(filesUtils.truncateExistingFile).toHaveBeenCalledWith(space.realPath)
       expect(spacesPermsUtils.haveSpaceEnvPermissions).toHaveBeenCalledWith(space, SPACE_OPERATION.MODIFY)
-      expect(emitSpy).toHaveBeenCalledWith('event', { user, space, action: ACTION.UPDATE, rPath: space.realPath })
+      expect(emitSpy).toHaveBeenCalledWith('event', { user, space, action: ACTION.UPDATE, rPath: space.realPath, versionTarget })
     })
 
     it('mkFile should reject add-only users when overwriting an existing file', async () => {
@@ -1152,6 +1295,7 @@ describe(FilesManager.name, () => {
 
       await service.mkFile(user, space, false, true, true)
 
+      expect(filesVersions.createWithHistory).toHaveBeenCalledWith(user, space, expect.any(Function))
       expect(fs.copyFile).toHaveBeenCalledWith(
         expect.stringContaining(`assets/samples/${sampleName}`),
         `/data/users/john/files/${fileName}`,
@@ -1192,7 +1336,17 @@ describe(FilesManager.name, () => {
       await service.mkDir(user, space, false, { depth: DEPTH.INFINITY, lockTokens: ['lt1'] })
 
       expect(filesLockManager.checkConflicts).toHaveBeenCalledWith(space.dbFile, DEPTH.INFINITY, { userId: 7, lockTokens: ['lt1'] })
+      expect(filesVersions.createWithHistory).toHaveBeenCalledWith(user, space, expect.any(Function))
       expect(filesUtils.makeDir).toHaveBeenCalledWith('/data/users/john/files/folder', false)
+    })
+
+    it('mkDir should reconcile history when creating a directory recursively', async () => {
+      const space = makeSpace({ realPath: '/data/users/john/files/folder/nested' })
+
+      await service.mkDir(user, space, true)
+
+      expect(filesVersions.createDirectoryWithHistory).toHaveBeenCalledWith(user, space)
+      expect(filesUtils.makeDir).toHaveBeenCalledWith(space.realPath, true)
     })
   })
 
@@ -1264,7 +1418,7 @@ describe(FilesManager.name, () => {
   })
 
   describe('copyMove', () => {
-    const prepareExternalRootOverwriteRestore = (task?: Record<string, any>) => {
+    const prepareExternalRootOverwriteRestore = (task?: Record<string, any>, destinationName = 'report.txt') => {
       const trashDbScope = { ownerId: null, spaceId: 11, spaceExternalRootId: null, shareExternalId: null, inTrash: true }
       const src = makeSpace({
         id: 11,
@@ -1279,16 +1433,16 @@ describe(FilesManager.name, () => {
       })
       const dst = makeSpace({
         id: 11,
-        url: 'files/project/archive/documents/report.txt',
+        url: `files/project/archive/documents/${destinationName}`,
         inPersonalSpace: false,
-        realPath: '/mnt/archive/documents/report.txt',
+        realPath: `/mnt/archive/documents/${destinationName}`,
         realBasePath: '/mnt/archive',
         dbFile: {
           ownerId: null,
           spaceId: 11,
           spaceExternalRootId: 22,
           shareExternalId: null,
-          path: 'documents/report.txt',
+          path: `documents/${destinationName}`,
           inTrash: false
         }
       })
@@ -1349,6 +1503,7 @@ describe(FilesManager.name, () => {
       await service.copyMove(user, src, dst, false)
 
       expect(filesLockManager.checkConflicts).toHaveBeenCalledWith(dst.dbFile, DEPTH.RESOURCE, { userId: 7, lockTokens: undefined })
+      expect(filesVersions.createWithHistory).toHaveBeenCalledWith(user, dst, expect.any(Function))
       expect(filesUtils.copyFiles).toHaveBeenCalledWith(src.realPath, dst.realPath, false, false)
       expect(filesTasksTransfer.copy).not.toHaveBeenCalled()
       expect(emitSpy).toHaveBeenCalledWith('event', { user, space: dst, action: ACTION.ADD, rPath: dst.realPath })
@@ -1391,18 +1546,21 @@ describe(FilesManager.name, () => {
         new FileError(HttpStatus.FORBIDDEN, 'You are not allowed to copy/move on the destination')
       )
 
+      expect(filesVersions.createDirectoryWithHistory).not.toHaveBeenCalled()
       expect(filesUtils.makeDir).not.toHaveBeenCalled()
     })
 
-    it('should create missing Sync parent directories after permissions and locks are checked', async () => {
+    it('should reconcile history for missing Sync parent directories after permissions and locks are checked', async () => {
       const src = makeSpace({ url: 'files/personal/src.txt', realPath: '/data/users/john/files/src.txt' })
-      const dst = makeSpace({ url: 'files/personal/missing/dst.txt', realPath: '/data/users/john/files/missing/dst.txt' })
+      const dst = makeSpace({ url: 'files/personal/missing/dst.txt', realPath: '/data/users/john/files/missing/dst.txt', envPermissions: 'a' })
       setPathExists({ [src.realPath]: true, [path.dirname(dst.realPath)]: false, [dst.realPath]: false }, false)
       vi.mocked(filesUtils.isPathIsDir).mockResolvedValueOnce(false)
       vi.mocked(spacesPermsUtils.haveSpaceEnvPermissions).mockImplementation((_space, permission) => permission === SPACE_OPERATION.ADD)
 
       await service.copyMove(user, src, dst, false, true, true)
 
+      expect(filesVersions.createDirectoryWithHistory).toHaveBeenCalledExactlyOnceWith(user, dst, '/data/users/john/files/missing')
+      expect(dst.realPath).toBe('/data/users/john/files/missing/dst.txt')
       expect(filesUtils.makeDir).toHaveBeenCalledWith(path.dirname(dst.realPath), true)
       expect(filesLockManager.checkConflicts.mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(filesUtils.makeDir).mock.invocationCallOrder[0])
       expect(filesUtils.copyFiles).toHaveBeenCalledWith(src.realPath, dst.realPath, false, false)
@@ -1681,12 +1839,27 @@ describe(FilesManager.name, () => {
       expect(filesQueries.moveFiles).toHaveBeenCalledWith(src.dbFile, dst.dbFile, false)
     })
 
-    it('should preserve the trash source while restoring over its occupied external-root destination', async () => {
-      const { datedTrashDb, datedTrashFile, dst, src } = prepareExternalRootOverwriteRestore()
+    it.each(['report.txt', 'REPORT.txt'])('should preserve the trash source when restoring over %s', async (destinationName) => {
+      const { datedTrashDb, datedTrashFile, dst, src } = prepareExternalRootOverwriteRestore(undefined, destinationName)
+      const trashCandidate = path.join(path.dirname(src.realPath), destinationName)
+      if (trashCandidate !== src.realPath) vi.spyOn(fs, 'realpath').mockResolvedValue(src.realPath)
+      const contents = new Map([
+        [src.realPath.toLowerCase(), 'trashed content'],
+        [dst.realPath.toLowerCase(), 'active content']
+      ])
+      const moveContent = async (source: string, destination: string): Promise<void> => {
+        const content = contents.get(source.toLowerCase())
+        if (content === undefined) throw new Error(`Missing file ${source}`)
+        contents.delete(source.toLowerCase())
+        contents.set(destination.toLowerCase(), content)
+      }
+      vi.mocked(filesUtils.moveFiles).mockImplementationOnce(moveContent).mockImplementationOnce(moveContent)
 
       await service.copyMove(user, src, dst, true, true)
 
-      expect(filesUtils.uniqueDatedFilePath).toHaveBeenCalledWith(src.realPath, false)
+      expect(contents.get(dst.realPath.toLowerCase())).toBe('trashed content')
+      expect(contents.get(datedTrashFile.toLowerCase())).toBe('active content')
+      expect(filesUtils.uniqueDatedFilePath).toHaveBeenCalledWith(trashCandidate, false)
       expect(filesUtils.moveFiles).toHaveBeenCalledTimes(2)
       expect(filesUtils.moveFiles).toHaveBeenNthCalledWith(1, dst.realPath, datedTrashFile, true)
       expect(filesUtils.moveFiles).toHaveBeenNthCalledWith(2, src.realPath, dst.realPath, true)
@@ -1717,7 +1890,7 @@ describe(FilesManager.name, () => {
 
       await service.copyMove(user, src, dst, true, true, false, undefined, signal)
 
-      expect(filesTasksTransfer.move).toHaveBeenCalledWith(user, src, dst, true, false, signal, expect.any(Function))
+      expect(filesTasksTransfer.move).toHaveBeenCalledWith(user, src, dst, true, false, signal, expect.any(Function), undefined)
       expect(filesUtils.moveFiles).toHaveBeenCalledOnce()
       expect(filesUtils.moveFiles).toHaveBeenCalledWith(dst.realPath, datedTrashFile, true)
       expect(filesQueries.moveFiles).toHaveBeenCalledTimes(2)
@@ -1725,32 +1898,41 @@ describe(FilesManager.name, () => {
       expect(filesQueries.moveFiles).toHaveBeenNthCalledWith(2, src.dbFile, dst.dbFile, false)
     })
 
-    it('should update the database before reporting an abortable move source cleanup failure', async () => {
+    it.each([false, true])('should update the database before reporting a move source cleanup failure (task: %s)', async (taskMove) => {
       const src = makeSpace({
         url: 'files/source/src.txt',
         realPath: '/src-base/src.txt',
         dbFile: { ownerId: 7, path: 'src.txt', inTrash: false },
-        task: { id: 'task-move', type: FILE_OPERATION.MOVE, cacheKey: 'task-move', props: {} }
+        ...(taskMove && { task: { id: 'task-move', type: FILE_OPERATION.MOVE, cacheKey: 'task-move', props: {} } })
       })
       const dst = makeSpace({
         url: 'files/destination/dst.txt',
         realPath: '/dst-base/dst.txt',
         dbFile: { ownerId: 7, path: 'dst.txt', inTrash: false }
       })
-      const signal = new AbortController().signal
-      const cleanupError = new SourceCleanupError(src.realPath, dst.realPath, { cause: new Error('cleanup failed') })
+      const signal = taskMove ? new AbortController().signal : undefined
+      const cause = new Error('cleanup failed')
+      const cleanupError = new SourceCleanupError(src.realPath, dst.realPath, { cause })
       const sourceLockCleanup = makeLockCleanup()
       prepareFileTransfer(src.realPath, dst.realPath)
       filesLockManager.prepareCleanup.mockResolvedValueOnce(sourceLockCleanup)
-      filesTasksTransfer.move.mockResolvedValueOnce(cleanupError)
+      if (taskMove) filesTasksTransfer.move.mockResolvedValueOnce(cleanupError)
+      else vi.mocked(filesUtils.moveFilesWithCleanup).mockResolvedValueOnce(cleanupError)
 
-      await expect(service.copyMove(user, src, dst, true, false, false, undefined, signal)).rejects.toBe(cleanupError)
+      await expect(service.copyMove(user, src, dst, true, false, false, undefined, signal)).rejects.toBe(taskMove ? cleanupError : cause)
 
       expect(filesLockManager.prepareCleanup).toHaveBeenCalledWith(user, src.dbFile, {
         includeExact: true,
         includeDescendants: false
       })
-      expect(filesTasksTransfer.move).toHaveBeenCalledWith(user, src, dst, false, false, signal, expect.any(Function))
+      if (taskMove) expect(filesTasksTransfer.move).toHaveBeenCalledWith(user, src, dst, false, false, signal, expect.any(Function), undefined)
+      else expect(filesUtils.moveFilesWithCleanup).toHaveBeenCalledWith(src.realPath, dst.realPath, false, undefined)
+      expect(filesVersions.moveWithHistory).toHaveBeenCalledWith(
+        user,
+        { scope: src, path: src.realPath },
+        { scope: dst, path: dst.realPath },
+        expect.any(Function)
+      )
       expect(filesUtils.moveFiles).not.toHaveBeenCalled()
       expect(sourceLockCleanup.remove).not.toHaveBeenCalled()
       expect(filesQueries.moveFiles).toHaveBeenCalledWith(src.dbFile, dst.dbFile, false)
@@ -1774,7 +1956,7 @@ describe(FilesManager.name, () => {
       expect(filesTasksTransfer.move).not.toHaveBeenCalled()
     })
 
-    it('should update an existing file without deleting it outside a task context', async () => {
+    it.each([false, true])('should track a direct copy overwrite without deleting the destination (mtime failure: %s)', async (mtimeFails) => {
       const src = makeSpace({
         realPath: '/data/users/john/files/src.txt',
         dbFile: { ownerId: 7, path: 'src.txt', inTrash: false }
@@ -1785,13 +1967,28 @@ describe(FilesManager.name, () => {
       })
       prepareFileTransfer(src.realPath, dst.realPath, true)
       const deleteSpy = vi.spyOn(service, 'delete').mockResolvedValueOnce(undefined)
+      const emitSpy = vi.spyOn(FileEvent, 'emit')
       const dav = { depth: DEPTH.RESOURCE as const, lockTokens: ['destination-token'] }
+      const versionTarget = { type: 'user' as const, id: user.id, login: user.login, relativePath: 'dst.txt' }
+      const mtimeError = new Error('Unable to set mtime')
+      if (mtimeFails) vi.mocked(filesUtils.touchFile).mockRejectedValueOnce(mtimeError)
+      vi.mocked(filesVersions.writeInPlace).mockImplementationOnce(async (_user, _space, write) => {
+        expect(filesUtils.copyFileContentToExisting).not.toHaveBeenCalled()
+        expect(filesUtils.touchFile).not.toHaveBeenCalled()
+        await write()
+        expect(filesUtils.touchFile).toHaveBeenCalledWith(dst.realPath, 1710000500)
+        return versionTarget
+      })
 
-      await service.copyMove(user, src, dst, false, true, false, dav)
+      const result = service.copyMove(user, src, dst, false, true, false, dav, undefined, 1710000500)
+      if (mtimeFails) await expect(result).rejects.toBe(mtimeError)
+      else await expect(result).resolves.toBeUndefined()
 
       expect(deleteSpy).not.toHaveBeenCalled()
+      expect(filesVersions.writeInPlace).toHaveBeenCalledWith(user, dst, expect.any(Function), { path: src.realPath })
       expect(filesUtils.copyFileContentToExisting).toHaveBeenCalledWith(src.realPath, dst.realPath)
       expect(filesTasksTransfer.copy).not.toHaveBeenCalled()
+      expect(emitSpy).toHaveBeenCalledWith('event', { user, space: dst, action: ACTION.UPDATE, rPath: dst.realPath, versionTarget })
     })
 
     it('should preserve the existing destination during a file overwrite task', async () => {
@@ -1816,6 +2013,7 @@ describe(FilesManager.name, () => {
         destinationMode: 'update',
         isDirectory: false,
         overwrite: true,
+        overwriteFile: expect.any(Function),
         recursive: false,
         signal
       })
@@ -2011,6 +2209,7 @@ describe(FilesManager.name, () => {
       await service.delete(user, space)
 
       expect(filesUtils.removeFiles).toHaveBeenCalledWith('/data/users/john/trash/old.txt')
+      expect(filesVersions.removeWithHistory).toHaveBeenCalledWith({ user, space }, expect.any(Function))
       expect(filesLockManager.checkConflicts).toHaveBeenCalledWith(space.dbFile, DEPTH.RESOURCE, {
         userId: user.id,
         lockTokens: undefined
@@ -2103,7 +2302,7 @@ describe(FilesManager.name, () => {
 
       await expect(service.delete(user, space, undefined, signal)).rejects.toBe(cleanupError)
 
-      expect(filesTasksTransfer.delete).toHaveBeenCalledWith(user.id, space, trashFile, targetTmpRoot, false, signal, expect.any(Function))
+      expect(filesTasksTransfer.delete).toHaveBeenCalledWith(user.id, space, trashFile, targetTmpRoot, false, signal, expect.any(Function), undefined)
       expect(filesUtils.moveFiles).not.toHaveBeenCalled()
       expect(filesQueries.moveFiles).toHaveBeenCalledWith(space.dbFile, { ...targetTrashDbScope, path: 'documents/document.txt' }, false)
       expect(filesQueries.deleteFiles).not.toHaveBeenCalled()
@@ -2162,6 +2361,20 @@ describe(FilesManager.name, () => {
 
       expect(filesUtils.moveFiles).toHaveBeenNthCalledWith(1, trashFile, renamedTrashFile)
       expect(filesUtils.moveFiles).toHaveBeenNthCalledWith(2, space.realPath, trashFile, true)
+      expect(filesVersions.moveWithHistory).toHaveBeenNthCalledWith(
+        1,
+        user,
+        { scope: space, path: space.realPath },
+        { scope: trashDb, path: trashFile },
+        expect.any(Function)
+      )
+      expect(filesVersions.moveWithHistory).toHaveBeenNthCalledWith(
+        2,
+        user,
+        { scope: trashDb, path: trashFile },
+        { scope: { ...trashDbScope, path: 'archive/documents/report-2026.txt' }, path: renamedTrashFile },
+        expect.any(Function)
+      )
       expect(filesQueries.moveFiles).toHaveBeenNthCalledWith(1, trashDb, { ...trashDbScope, path: 'archive/documents/report-2026.txt' }, false)
       expect(filesQueries.moveFiles).toHaveBeenNthCalledWith(2, sourceDb, trashDb, false)
       expect(filesQueries.deleteFiles).not.toHaveBeenCalled()
@@ -2204,8 +2417,9 @@ describe(FilesManager.name, () => {
         })
       const taskEmitSpy = vi.spyOn(FileTaskEvent, 'emit')
       const fileEmitSpy = vi.spyOn(FileEvent, 'emit')
+      const signal = new AbortController().signal
 
-      await service.downloadFromUrl(user, space, { url: 'https://example.org/file.txt' })
+      await service.downloadFromUrl(user, space, { url: 'https://example.org/file.txt' }, signal)
 
       expect(space.task.props).toMatchObject({ progress: 1, size: 0, totalSize: 55 })
       expect(taskEmitSpy).toHaveBeenCalledWith('startWatch', space, '/tmp/download.txt')
@@ -2216,6 +2430,10 @@ describe(FilesManager.name, () => {
         expect.objectContaining({ limiter: expect.objectContaining({ consume: expect.any(Function) }), onProgress: expect.any(Function) })
       )
       expect(filesTasksTransfer.createByteProgressHandler).toHaveBeenCalledWith(space)
+      expect(filesVersions.createWithHistory).toHaveBeenCalledExactlyOnceWith(user, space, expect.any(Function), {
+        destinationPath: '/tmp/download.txt',
+        signal
+      })
       expect(filesUtils.moveFiles).toHaveBeenCalledWith(temporaryPath(FILE_OPERATION.DOWNLOAD, 'task-1', 'download.txt'), '/tmp/download.txt')
       expect(filesLockManager.create).toHaveBeenCalledWith(
         user,
@@ -2459,6 +2677,10 @@ describe(FilesManager.name, () => {
       await service.compress(user, space, dto)
 
       expect(tarUtils.createTar).toHaveBeenCalledWith(archivePath, dto.files, false, undefined, undefined, 60)
+      expect(filesVersions.createWithHistory).toHaveBeenCalledExactlyOnceWith(user, space, expect.any(Function), {
+        destinationPath: '/data/users/john/files/archive.tar',
+        signal: undefined
+      })
     })
 
     it('should create a compressed ZIP archive with a zero quota treated as unlimited', async () => {
@@ -2505,6 +2727,10 @@ describe(FilesManager.name, () => {
       expect(filesLockManager.create).toHaveBeenCalledWith(user, space.dbFile, SERVER_NAME, DEPTH.RESOURCE)
       expect(filesTasksTransfer.createExtractionProgressHandler).toHaveBeenCalledWith(space)
       expect(unzipSpy).toHaveBeenCalledWith('/data/users/john/files/archive.zip', extractionPath, undefined, undefined, expect.any(Function))
+      expect(filesVersions.createWithHistory).toHaveBeenCalledExactlyOnceWith(user, space, expect.any(Function), {
+        destinationPath: '/data/users/john/files/archive',
+        signal: undefined
+      })
       expect(filesUtils.moveFiles).toHaveBeenCalledWith(extractionPath, '/data/users/john/files/archive')
       expect(taskEmitSpy).toHaveBeenCalledWith('startWatch', space, '/data/users/john/files/archive')
       expect(filesLockManager.removeLock).toHaveBeenCalledWith(space.dbFile, expect.objectContaining({ key: 'lock-1' }))

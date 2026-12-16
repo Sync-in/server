@@ -1,7 +1,7 @@
 import { Dirent } from 'node:fs'
 import fs from 'node:fs/promises'
 import { FILE_OPERATION } from '../../core/constants/operations.js'
-import { isInternalTemporaryEntry, walkDir } from '../../core/utils/files.js'
+import { isInternalStorageEntry, walkDir } from '../../core/utils/files.js'
 import { FileTaskProps, FileTaskStatus } from '../models/file-task.js'
 
 export function isCrossDeviceError(error: unknown): error is NodeJS.ErrnoException {
@@ -49,7 +49,7 @@ export async function countDirEntriesAndSize(rPath: string): Promise<Pick<FileTa
       }
     },
     ignoredErrors,
-    (entry) => !isInternalTemporaryEntry(entry.name)
+    (entry) => !isInternalStorageEntry(entry.name)
   )
 
   return entriesCount

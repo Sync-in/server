@@ -1,7 +1,6 @@
 import { HttpClient, HttpErrorResponse } from '@angular/common/http'
 import {
   Component,
-  computed,
   DestroyRef,
   effect,
   ElementRef,
@@ -23,6 +22,7 @@ import { COLLABORA_APP_LOCK } from '@sync-in-server/backend/src/applications/fil
 import type { CollaboraOnlineReqDto } from '@sync-in-server/backend/src/applications/files/editors/collabora-online/collabora-online.dtos'
 import { API_COLLABORA_ONLINE_SETTINGS } from '@sync-in-server/backend/src/applications/files/editors/collabora-online/collabora-online.routes'
 import { USER_THEME } from '@sync-in-server/backend/src/applications/users/constants/user-preferences'
+import { L10nTranslateDirective } from 'angular-l10n'
 import { LayoutService } from '../../../../layout/layout.service'
 import { StoreService } from '../../../../store/store.service'
 import type { FileChangeHandler } from '../../interfaces/file-viewer.interface'
@@ -33,6 +33,7 @@ import type { CollaboraEditorEvent } from './interfaces/files-viewer-collabora-o
 
 @Component({
   selector: 'app-files-viewer-collabora-online',
+  imports: [L10nTranslateDirective],
   template: `
     @if (documentServerUrl(); as serverUrl) {
       <div class="app-collabora-online-border" [style.height.px]="currentHeight()">
@@ -41,6 +42,11 @@ import type { CollaboraEditorEvent } from './interfaces/files-viewer-collabora-o
           <input type="hidden" name="ui_defaults" [value]="collaboraUiDefaults()" />
           <input type="hidden" name="theme" value="nextcloud" />
         </form>
+      </div>
+    } @else {
+      <div [style.height.px]="currentHeight()" class="d-flex align-items-center justify-content-center" role="status">
+        <span class="spinner-border text-primary" aria-hidden="true"></span>
+        <span class="visually-hidden" l10nTranslate>Loading...</span>
       </div>
     }
   `,
@@ -66,13 +72,18 @@ import type { CollaboraEditorEvent } from './interfaces/files-viewer-collabora-o
   ]
 })
 export class FilesViewerCollaboraOnlineComponent implements OnInit, OnDestroy {
+  // The WOPI form must target a distinct iframe even when the file is open in another dialog.
+  private static nextViewerId = 0
+  private readonly frameName = `collabora-frame-${++FilesViewerCollaboraOnlineComponent.nextViewerId}`
   readonly file = input.required<FileModel>()
+  readonly previewOnly = input(false)
   readonly fileChange = output<FileModel>()
+  readonly loadFailed = output<void>()
+  readonly saveRequested = output<void>()
   readonly fileChangeHandler = input<FileChangeHandler | undefined>()
   readonly isReadonly = model.required<boolean>()
   readonly currentHeight = input<number>()
   protected readonly documentServerUrl = signal<string | null>(null)
-  protected readonly frameName = computed(() => `collabora-frame-${this.file().id}`)
   protected readonly collaboraUiDefaults = signal('')
   protected readonly nextcloudThemeActive = signal(false)
   private readonly http = inject(HttpClient)
@@ -82,23 +93,20 @@ export class FilesViewerCollaboraOnlineComponent implements OnInit, OnDestroy {
   private readonly renderer = inject(Renderer2)
   private readonly store = inject(StoreService)
   private documentFrame: HTMLIFrameElement = null
-  private documentFormElement: HTMLFormElement = null
   private documentServerOrigin: string | null = null
-  private documentSubmitted = false
   private shouldReconcileMetadata = false
   private readonly frameContainer = viewChild<ElementRef<HTMLDivElement>>('frameContainer')
   private readonly documentForm = viewChild<ElementRef<HTMLFormElement>>('documentForm')
 
   constructor() {
     effect((onCleanup) => {
-      const container = this.frameContainer()
-      if (!container) {
-        this.documentFrame = null
-        return
-      }
+      const container = this.frameContainer()?.nativeElement
+      const form = this.documentForm()?.nativeElement
+      if (!container || !form) return
+
       const frame = this.renderer.createElement('iframe') as HTMLIFrameElement
       // Chromium requires the frame name to be set before insertion for form target resolution.
-      this.renderer.setProperty(frame, 'name', untracked(this.frameName))
+      this.renderer.setProperty(frame, 'name', this.frameName)
       this.renderer.setAttribute(
         frame,
         'title',
@@ -107,43 +115,39 @@ export class FilesViewerCollaboraOnlineComponent implements OnInit, OnDestroy {
       this.renderer.addClass(frame, 'app-viewer-iframe')
       this.renderer.setAttribute(frame, 'allow', 'clipboard-read *; clipboard-write *; fullscreen')
       this.renderer.setStyle(frame, 'height', '100%')
-      this.renderer.appendChild(container.nativeElement, frame)
+      this.renderer.appendChild(container, frame)
       this.documentFrame = frame
-      this.submitDocument()
       onCleanup(() => {
         this.documentFrame = null
+        this.renderer.removeChild(container, frame)
       })
-    })
-    effect((onCleanup) => {
-      const form = this.documentForm()
-      this.documentFormElement = form?.nativeElement ?? null
-      this.submitDocument()
-      onCleanup(() => {
-        this.documentFormElement = null
-      })
+      this.renderer.setProperty(form, 'target', this.frameName)
+      form.submit()
     })
   }
 
   ngOnInit() {
+    const revisionId = this.file().revisionPreview?.revisionId
     this.http
-      .get<CollaboraOnlineReqDto>(`${API_COLLABORA_ONLINE_SETTINGS}/${this.file().path}`)
+      .get<CollaboraOnlineReqDto>(`${API_COLLABORA_ONLINE_SETTINGS}/${this.file().encodedPath}`, {
+        params: { ...(revisionId && { revisionId }), ...(this.previewOnly() && { readOnly: '1' }) }
+      })
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (data) => {
           if (!data) {
-            this.layout.closeDialog()
-            this.layout.sendNotification('error', 'Unable to open document', 'Settings are missing')
+            this.handleLoadError('Settings are missing')
             return
           }
           let lockChanged = false
-          if (data.hasLock) {
+          if (!revisionId && data.hasLock) {
             if (!hasSameFileLock(this.file().lock, data.hasLock)) {
               this.file().createLock(data.hasLock)
               lockChanged = true
             }
             this.layout.sendNotification('info', 'The file is locked', fileLockPropsToString(data.hasLock))
           }
-          this.isReadonly.set(data.mode === FILE_MODE.VIEW)
+          this.isReadonly.set(!!revisionId || data.mode === FILE_MODE.VIEW)
           this.shouldReconcileMetadata = !this.isReadonly()
           if (!this.isReadonly() && !this.file().lock) {
             // Set lock on file
@@ -171,15 +175,17 @@ export class FilesViewerCollaboraOnlineComponent implements OnInit, OnDestroy {
           this.collaboraUiDefaults.set(`UITheme=${theme};SavedUIState=false;`)
           this.documentServerUrl.set(documentServerUrl.toString())
         },
-        error: (e: HttpErrorResponse) => {
-          this.layout.closeDialog()
-          this.layout.sendNotification('error', 'Unable to open document', e.error.message)
-        }
+        error: (e: HttpErrorResponse) => this.handleLoadError(e.error?.message ?? e.message)
       })
   }
 
+  private handleLoadError(message: string) {
+    this.layout.sendNotification('error', 'Unable to open document', message)
+    this.loadFailed.emit()
+  }
+
   @HostListener('window:message', ['$event'])
-  onMessage(event: MessageEvent) {
+  onEditorMessage(event: MessageEvent) {
     if (!this.documentFrame?.contentWindow || event.source !== this.documentFrame.contentWindow || event.origin !== this.documentServerOrigin) return
 
     let data: CollaboraEditorEvent
@@ -187,6 +193,10 @@ export class FilesViewerCollaboraOnlineComponent implements OnInit, OnDestroy {
       data = typeof event.data === 'string' ? JSON.parse(event.data) : event.data
     } catch {
       return
+    }
+    if (data?.MessageId === 'UI_Save' && typeof event.data === 'string' && !this.isReadonly()) {
+      // UI_Save reports the user's action before the WOPI write finishes.
+      this.saveRequested.emit()
     }
     if (data?.MessageId !== 'Doc_Title') return
 
@@ -200,18 +210,11 @@ export class FilesViewerCollaboraOnlineComponent implements OnInit, OnDestroy {
       this.filesService.reconcileMetadataAfterEditorClose(this.file(), this.fileChangeHandler())
     }
     if (!this.isReadonly() && this.file().lock && this.file().lock.owner.login === this.store.user().login) {
-      // Remove lock
+      // Clear the local lock badge. Collabora releases the server lock through WOPI.
       this.file().removeLock()
       this.file().updateNbBadges()
       this.fileChangeHandler()?.(this.file())
     }
-  }
-
-  private submitDocument() {
-    if (this.documentSubmitted || !this.documentFrame || !this.documentFormElement) return
-    this.renderer.setProperty(this.documentFormElement, 'target', this.documentFrame.name)
-    this.documentSubmitted = true
-    this.documentFormElement.submit()
   }
 
   private publishFile() {

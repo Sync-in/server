@@ -5,7 +5,7 @@ import { pipeline } from 'node:stream/promises'
 import { create } from 'tar'
 import { DEFAULT_HIGH_WATER_MARK } from '../constants/files.js'
 import { storageQuotaExceededError } from './errors.js'
-import { createProgressTransform, fileName, isInternalTemporaryEntry, isPathInside } from './files.js'
+import { createProgressTransform, fileName, isInternalStorageEntry, isPathInside } from './files.js'
 
 export interface TarFileEntry {
   name: string
@@ -58,7 +58,7 @@ export async function createTar(
     throw new Error('Cannot create a TAR archive without entries')
   }
 
-  const archiveEntries = entries.filter(({ path: entryPath }) => !isInternalTemporaryEntry(path.basename(path.resolve(entryPath))))
+  const archiveEntries = entries.filter(({ path: entryPath }) => !isInternalStorageEntry(path.basename(path.resolve(entryPath))))
   if (archiveEntries.length === 0) {
     throw new Error('Cannot create a TAR archive without entries')
   }
@@ -87,7 +87,7 @@ export async function createTar(
       cwd,
       filter: (entryPath, entry) => {
         const realPath = path.resolve(cwd, entryPath)
-        if (isInternalTemporaryEntry(path.basename(realPath))) return false
+        if (isInternalStorageEntry(path.basename(realPath))) return false
         const entryType = 'type' in entry ? entry.type : undefined
         const isSymbolicLink = 'type' in entry ? entry.type === 'SymbolicLink' : entry.isSymbolicLink()
         const hasMultipleFileLinks = !('type' in entry) && entry.isFile() && entry.nlink > 1

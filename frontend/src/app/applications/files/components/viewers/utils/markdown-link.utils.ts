@@ -17,7 +17,12 @@ export const MarkdownLink = Link.extend({
 export function resolveMarkdownLink(file: FileModel, href: string): MarkdownLinkTarget | null {
   if (href.startsWith('/') || href.startsWith('?') || href.includes('\\')) return null
 
-  const targetUrl = resolveMarkdownRelativeUrl(file.dataUrl, `${API_FILES_OPERATION}/${encodeUrl(file.basePath)}/`, href)
+  // Relative links in an archived document still resolve from the current file's directory.
+  const targetUrl = resolveMarkdownRelativeUrl(
+    `${API_FILES_OPERATION}/${file.encodedPath}`,
+    `${API_FILES_OPERATION}/${encodeUrl(file.basePath)}/`,
+    href
+  )
   if (!targetUrl || targetUrl.search) return null
   const path = decodeMarkdownPath(targetUrl.pathname.slice(API_FILES_OPERATION.length + 1))
   if (!path) return null

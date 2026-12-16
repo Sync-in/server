@@ -5,7 +5,7 @@ import {
 } from '@sync-in-server/backend/src/applications/files/core/constants/routes'
 import type { FileLockProps, FileProps } from '@sync-in-server/backend/src/applications/files/core/interfaces/file-props.interface'
 import { COLLABORA_ONLINE_EXTENSIONS } from '@sync-in-server/backend/src/applications/files/editors/collabora-online/collabora-online.constants'
-import { DRAWIO_SUPPORTED_EXTENSIONS } from '@sync-in-server/backend/src/applications/files/editors/drawio/drawio.constants'
+import { DRAWIO_EXTENSIONS, DRAWIO_SUPPORTED_EXTENSIONS } from '@sync-in-server/backend/src/applications/files/editors/drawio/drawio.constants'
 import type { FileEditorProviders } from '@sync-in-server/backend/src/applications/files/editors/file-editor-providers.interface'
 import { ONLY_OFFICE_EXTENSIONS } from '@sync-in-server/backend/src/applications/files/editors/only-office/only-office.constants'
 import type { File } from '@sync-in-server/backend/src/applications/files/core/schemas/file.interface'
@@ -30,6 +30,7 @@ import {
   SHORT_MIME,
   UNSUPPORTED_VIEW_EXTENSIONS
 } from '../files.constants'
+import type { FileRevisionPreview } from '../interfaces/file-viewer.interface'
 
 export class FileModel implements File {
   id: number
@@ -89,6 +90,7 @@ export class FileModel implements File {
   isDisabled = false
   isRoot = false
   markdownFragment?: string
+  revisionPreview?: FileRevisionPreview
   rootAlias?: string
   canBeReShared = false
   haveThumbnail = false
@@ -113,7 +115,20 @@ export class FileModel implements File {
   }
 
   get dataUrl(): string {
-    return `${API_FILES_OPERATION}/${this.encodedPath}`
+    return this.revisionPreview?.url ?? `${API_FILES_OPERATION}/${this.encodedPath}`
+  }
+
+  supportsLocalVersionBrowsing(shortMime: string = this.shortMime): boolean {
+    return (
+      shortMime === SHORT_MIME.TEXT ||
+      shortMime === SHORT_MIME.MARKDOWN ||
+      (shortMime === SHORT_MIME.DIAGRAM && DRAWIO_EXTENSIONS.has(this.getExtension()))
+    )
+  }
+
+  viewerDialogId(shortMime: string = this.shortMime): string {
+    if (this.revisionPreview && !this.supportsLocalVersionBrowsing(shortMime)) return this.revisionPreview.url
+    return this.path
   }
 
   get taskUrl(): string {

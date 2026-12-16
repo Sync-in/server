@@ -3,7 +3,7 @@ import { Component, computed, effect, inject, signal, untracked } from '@angular
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop'
 import { LucideBell, LucideDynamicIcon, LucideFlag, LucidePanelsTopLeft, LucideUserRound, LucideWifi } from '@lucide/angular'
 import { USER_ONLINE_STATUS } from '@sync-in-server/backend/src/applications/users/constants/user'
-import { L10nTranslateDirective } from 'angular-l10n'
+import { L10N_LOCALE, L10nLocale, L10nTranslateDirective, L10nTranslatePipe } from 'angular-l10n'
 import { FilesTasksComponent } from '../../applications/files/components/sidebar/files-tasks.component'
 import { NotificationsComponent } from '../../applications/notifications/components/sidebar/notifications.component'
 import { UserOnlinesComponent } from '../../applications/users/components/sidebar/user-onlines.component'
@@ -15,10 +15,11 @@ import { WindowsComponent } from './components/windows.component'
 
 @Component({
   selector: 'app-sidebar-right',
-  imports: [LucideDynamicIcon, L10nTranslateDirective, NgComponentOutlet],
+  imports: [LucideDynamicIcon, L10nTranslateDirective, L10nTranslatePipe, NgComponentOutlet],
   templateUrl: 'sidebar.right.component.html'
 })
 export class SideBarRightComponent {
+  protected readonly locale = inject<L10nLocale>(L10N_LOCALE)
   protected readonly visible = signal(false)
   protected readonly showComponents = signal(false)
   protected readonly tabs = signal<TabMenu[]>([])
@@ -27,7 +28,7 @@ export class SideBarRightComponent {
   private readonly store = inject(StoreService)
   protected readonly menuTabs = computed(() =>
     this.tabs().filter((tab) => {
-      if (!tab.icon) return false
+      if (!tab.icon || (tab.visible && !tab.visible())) return false
       switch (tab.label) {
         case TAB_MENU.NOTIFICATIONS:
           return this.store.notifications().length > 0

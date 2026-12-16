@@ -16,6 +16,7 @@ import { FilesOperationsController } from './files-operations.controller.js'
 import { FilesMethods } from './services/files-methods.service.js'
 import { FilesUploadSessionManager } from './services/files-upload-session-manager.service.js'
 import { FilesTasksManager } from '../tasks/services/files-tasks-manager.service.js'
+import { FilesVersions } from '../versions/services/files-versions.service.js'
 
 const DESTINATION = 'files/personal/upload-session-e2e.bin'
 const USER = { id: 1, login: 'upload-session-e2e' }
@@ -51,6 +52,7 @@ describe('File upload sessions (e2e)', () => {
       providers: [
         { provide: FilesMethods, useValue: {} },
         FilesUploadSessionManager,
+        { provide: FilesVersions, useValue: { prepareWrite: vi.fn(), recordWrite: vi.fn() } },
         { provide: FilesLockManager, useValue: filesLockManager },
         { provide: FilesManager, useValue: filesManager },
         { provide: FilesTasksManager, useValue: {} }

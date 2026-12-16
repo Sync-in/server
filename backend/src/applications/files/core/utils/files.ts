@@ -18,11 +18,14 @@ import {
   regExpPreventPathTraversal,
   unicodeCaselessIdentity
 } from '../../../../common/shared.js'
+import { FILES_VERSIONS_DIRECTORY } from '../../versions/constants/versions.js'
+import { REFLINK_UNAVAILABLE_ERROR_CODES } from '../constants/errors.js'
 import { DEFAULT_CHECKSUM_ALGORITHM, DEFAULT_HIGH_WATER_MARK, EXTRA_MIMES_TYPE, TEMPORARY_FILE_PREFIX, TEMPORARY_PATH } from '../constants/files.js'
+import type { FileMoveCopyObserver } from '../interfaces/copy-move-file.interface.js'
 import type { FileDBProps } from '../interfaces/file-db-props.interface.js'
 import type { FileProps } from '../interfaces/file-props.interface.js'
 import type { WriteFromStreamOptions, WriteUploadStreamOptions } from '../interfaces/write-stream.interface.js'
-import { DestinationChangedError, FileError } from '../models/file-error.js'
+import { DestinationChangedError, FileError, SourceCleanupError } from '../models/file-error.js'
 import { maxFileSizeExceededError } from './errors.js'
 
 export function sanitizePath(fPath: string): string {
@@ -48,10 +51,15 @@ export function isInternalTemporaryEntry(name: string): boolean {
   return filePathIdentity(name) === filePathIdentity(TEMPORARY_PATH.STORAGE)
 }
 
-export function isInternalTemporaryPath(basePath: string, candidatePath: string): boolean {
+export function isInternalStorageEntry(name: string): boolean {
+  const identity = filePathIdentity(name)
+  return identity === filePathIdentity(TEMPORARY_PATH.STORAGE) || identity === filePathIdentity(FILES_VERSIONS_DIRECTORY)
+}
+
+export function isInternalStoragePath(basePath: string, candidatePath: string): boolean {
   const relativePath = path.relative(path.resolve(basePath), path.resolve(candidatePath))
   if (!relativePath || path.isAbsolute(relativePath) || relativePath.startsWith(`..${path.sep}`) || relativePath === '..') return false
-  return relativePath.split(path.sep).some(isInternalTemporaryEntry)
+  return relativePath.split(path.sep).some(isInternalStorageEntry)
 }
 
 export function serverTemporaryEntryPrefix(userId: number): string {
@@ -104,7 +112,7 @@ export function isPathExists(rPath: string): Promise<boolean> {
   )
 }
 
-async function existingParentPath(rPath: string): Promise<string> {
+export async function existingParentPath(rPath: string): Promise<string> {
   let parentPath = path.dirname(rPath)
   while (!(await isPathExists(parentPath))) {
     const nextParentPath = path.dirname(parentPath)
@@ -183,7 +191,6 @@ export async function copyFileContentToExisting(srcPath: string, dstPath: string
     signal?.throwIfAborted()
     await dstHandle.truncate(0)
     await dstHandle.writeFile(createReadStream(srcPath, { highWaterMark: DEFAULT_HIGH_WATER_MARK }), signal ? { signal } : undefined)
-    await dstHandle.chmod(srcStats.mode)
     if (preserveTimestamps) {
       await dstHandle.utimes(srcStats.atime, srcStats.mtime)
     }
@@ -319,11 +326,10 @@ export async function getProps(rPath: string, fPath?: string, isDir?: boolean): 
 export function touchFile(rPath: string, mtime?: number): Promise<void> {
   // 0 is a valid timestamp (the Unix epoch): default only when none is given
   if (mtime === undefined || mtime === null) mtime = currentTimeStamp()
-  return fs.utimes(rPath, mtime, mtime)
+  // Node treats negative numbers as "now" but accepts signed seconds as a numeric string.
+  const timestamp = mtime < 0 ? String(mtime) : mtime
+  return fs.utimes(rPath, timestamp, timestamp)
 }
-
-// EPERM: some filesystems refuse FICLONE in restricted environments (e.g. ZFS inside an unprivileged LXC container) instead of reporting EOPNOTSUPP.
-const REFLINK_UNAVAILABLE_ERROR_CODES = new Set(['EAGAIN', 'EINVAL', 'ENOSYS', 'ENOTSUP', 'ENOTTY', 'EOPNOTSUPP', 'EPERM', 'EXDEV'])
 
 export async function tryReflink(srcPath: string, dstPath: string): Promise<boolean> {
   // A reflink is a copy-on-write clone that shares data blocks and allocates new ones only for modified regions.
@@ -373,7 +379,7 @@ export async function copyFiles(srcPath: string, dstPath: string, overwrite = fa
     }
   } else {
     const resolvedSrcPath = path.resolve(srcPath)
-    const filter = (entryPath: string): boolean => path.resolve(entryPath) === resolvedSrcPath || !isInternalTemporaryEntry(path.basename(entryPath))
+    const filter = (entryPath: string): boolean => path.resolve(entryPath) === resolvedSrcPath || !isInternalStorageEntry(path.basename(entryPath))
 
     await checkCopyParentPaths(srcPath, dstPath)
     try {
@@ -402,6 +408,40 @@ export function moveFiles(srcPath: string, dstPath: string, overwrite = false): 
     If src is a file, dest must be a file and when src is a directory, dest must be a directory
    */
   return fse.move(srcPath, dstPath, { overwrite })
+}
+
+export async function publishStagedUpload(stagedPath: string, destination: string, overwrite: boolean): Promise<void> {
+  if (!overwrite) return moveFiles(stagedPath, destination)
+  try {
+    await fs.rename(stagedPath, destination)
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'EXDEV') {
+      throw new FileError(HttpStatus.CONFLICT, 'Replacing a file requires temporary storage on the same filesystem')
+    }
+    throw error
+  }
+}
+
+export async function moveFilesWithCleanup(
+  srcPath: string,
+  dstPath: string,
+  overwrite = false,
+  observeCopy?: FileMoveCopyObserver
+): Promise<SourceCleanupError | undefined> {
+  // Keep the normal rename and collision handling. Split the fallback when the caller has cleared a cross-volume destination.
+  if (!(await isCrossDevice(srcPath, dstPath)) || (await isPathExists(dstPath))) {
+    await moveFiles(srcPath, dstPath, overwrite)
+    return undefined
+  }
+  await fse.copy(srcPath, dstPath, { overwrite, errorOnExist: true, preserveTimestamps: true })
+  // A direct copy can only report the identity observed immediately after copying.
+  if (observeCopy) await observeCopy(dstPath)
+  try {
+    await removeFiles(srcPath)
+  } catch (cause) {
+    return new SourceCleanupError(srcPath, dstPath, { cause })
+  }
+  return undefined
 }
 
 export async function checksumFile(filePath: string, alg: string): Promise<string> {

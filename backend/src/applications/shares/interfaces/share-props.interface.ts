@@ -17,6 +17,7 @@ export interface ShareProps extends Pick<
   | 'storageUsage'
   | 'storageQuota'
   | 'storageIndexing'
+  | 'versionsEnabled'
 > {
   parent: Pick<Share, 'id' | 'ownerId' | 'alias' | 'name'>
   file: FileSpace

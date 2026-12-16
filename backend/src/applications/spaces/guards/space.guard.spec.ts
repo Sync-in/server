@@ -17,7 +17,7 @@ import { UserModel } from '../../users/models/user.model.js'
 import { UsersQueries } from '../../users/services/users-queries.service.js'
 import { generateUserTest } from '../../users/utils/test.js'
 import { WebDAVContext } from '../../webdav/decorators/webdav-context.decorator.js'
-import { SPACE_ALIAS, SPACE_ALL_OPERATIONS, SPACE_OPERATION, SPACE_PERMS_SEP, SPACE_REPOSITORY } from '../constants/spaces.js'
+import { SPACE_ALIAS, SPACE_ALL_OPERATIONS, SPACE_OPERATION, SPACE_PERMS_SEP, SPACE_PERSONAL, SPACE_REPOSITORY } from '../constants/spaces.js'
 import { ExistingFileSpacePermission } from '../decorators/space-existing-file-permission.decorator.js'
 import { OverrideSpacePermission } from '../decorators/space-override-permission.decorator.js'
 import { SkipSpaceGuard } from '../decorators/space-skip-guard.decorator.js'
@@ -78,13 +78,8 @@ describe(SpaceGuard.name, () => {
     context = createMock<ExecutionContext>()
   })
 
-  it('should be defined', () => {
-    expect(spacesGuard).toBeDefined()
-    expect(spacesManager).toBeDefined()
-    expect(userTest).toBeDefined()
-  })
-
   it('should pass for a personal space', async () => {
+    spacesQueries.permissions = vi.fn().mockResolvedValueOnce(SPACE_PERSONAL)
     context.switchToHttp().getRequest.mockReturnValue({
       user: userTest,
       params: { '*': 'files/personal/root/foo/bar' }

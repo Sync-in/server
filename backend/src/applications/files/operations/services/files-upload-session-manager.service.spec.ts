@@ -17,6 +17,7 @@ import { FileEvent } from '../../core/events/file-events.js'
 import type { FilesManager } from '../../core/services/files-manager.service.js'
 import { LockConflict } from '../../locks/models/file-lock-error.js'
 import type { FilesLockManager } from '../../locks/services/files-lock-manager.service.js'
+import type { FilesVersions } from '../../versions/services/files-versions.service.js'
 import {
   FILE_UPLOAD_SESSION,
   FILE_UPLOAD_SESSION_CHECKSUM_MODE,
@@ -44,7 +45,21 @@ describe(FilesUploadSessionManager.name, () => {
   const filesManager = {
     prepareUploadOverwriteDestination: vi.fn()
   }
-  const manager = new FilesUploadSessionManager(filesLockManager as unknown as FilesLockManager, filesManager as unknown as FilesManager)
+  const filesVersions = {
+    createDirectoryWithHistory: vi
+      .fn<FilesVersions['createDirectoryWithHistory']>()
+      .mockImplementation(async (_user, uploadSpace, directoryPath = uploadSpace.realPath) => {
+        await fs.mkdir(directoryPath, { recursive: true })
+      }),
+    prepareWrite: vi.fn(),
+    recordWrite: vi.fn(),
+    recordFailedWrite: vi.fn()
+  }
+  const manager = new FilesUploadSessionManager(
+    filesLockManager as unknown as FilesLockManager,
+    filesManager as unknown as FilesManager,
+    filesVersions as unknown as FilesVersions
+  )
 
   let storageRoot: string
   let space: SpaceEnv
@@ -155,6 +170,15 @@ describe(FilesUploadSessionManager.name, () => {
 
     await expect(createUpload(1, 'a', HTTP_METHOD.PUT)).resolves.toMatchObject({ status: { state: FILE_UPLOAD_SESSION_STATE.COMPLETE } })
     await expect(fs.readFile(space.realPath, 'utf8')).resolves.toBe('a')
+  })
+
+  it('creates missing destination parents through the history lifecycle', async () => {
+    const uploadSpace = makeSpace('parent/nested/upload.bin')
+
+    await createUpload(4, 'data', HTTP_METHOD.POST, {}, crypto.randomUUID(), uploadSpace)
+
+    expect(filesVersions.createDirectoryWithHistory).toHaveBeenCalledWith(user, uploadSpace, path.dirname(uploadSpace.realPath))
+    await expect(fs.readFile(uploadSpace.realPath, 'utf8')).resolves.toBe('data')
   })
 
   it('rechecks quota on every chunk', async () => {
@@ -335,6 +359,20 @@ describe(FilesUploadSessionManager.name, () => {
     expect(status.validatedOffset).toBe(content.length)
     expect(Math.floor(stats.mtimeMs / 1000)).toBe(mtime)
     expect(filesManager.prepareUploadOverwriteDestination).toHaveBeenCalledWith(user, space)
+  })
+
+  it('applies a signed Sync PUT timestamp before preparing the revision and preserves it on publication', async () => {
+    await fs.writeFile(space.realPath, 'old')
+    const utimes = vi.spyOn(fs, 'utimes')
+    filesVersions.prepareWrite.mockImplementationOnce(async (_user, _space, _path, stagedPath: string) => {
+      expect((await fs.stat(stagedPath)).mtimeMs).toBe(-1000)
+    })
+
+    await createSyncUpload(4, 'sync', HTTP_METHOD.PUT, { mtime: -1 })
+
+    expect(filesVersions.prepareWrite).toHaveBeenCalledOnce()
+    expect(utimes).toHaveBeenCalledOnce()
+    expect((await fs.stat(space.realPath)).mtimeMs).toBe(-1000)
   })
 
   it('streams a fast Sync chunk without checksum state and accepts signed mtime metadata', async () => {

@@ -236,6 +236,7 @@ export class SharesQueries {
         storageUsage: shares.storageUsage,
         storageQuota: shares.storageQuota,
         storageIndexing: shares.storageIndexing,
+        versionsEnabled: shares.versionsEnabled,
         createdAt: shares.createdAt,
         modifiedAt: shares.modifiedAt,
         disabledAt: shares.disabledAt,
@@ -844,10 +845,13 @@ export class SharesQueries {
     })
   }
 
-  @CacheDecorator()
+  @CacheDecorator(300)
   async permissions(userId: number, shareAlias: string, isAdmin: number = 0): Promise<Partial<SpaceEnv> | undefined> {
     if (!this.sharePermissionsQuery) {
+      const externalRootShare = alias(shares, 'permissionExternalRootShare')
       const shareSpaceRoot: any = alias(spacesRoots, 'shareSpaceRoot')
+      // The source space controls capture even when its root points to personal storage.
+      const sourceSpace = alias(spaces, 'permissionSourceSpace')
       // Make every file operation through a nested external share address the
       // same file records and locks as an operation through its external root.
       // This storage ancestry is independent from permission inheritance:
@@ -867,6 +871,10 @@ export class SharesQueries {
         alias: shares.alias,
         name: shares.name,
         enabled: shares.enabled,
+        versionsEnabled: sql<boolean>`CASE WHEN ${shares.externalPath} IS NOT NULL
+          THEN ${shares.versionsEnabled}
+          ELSE COALESCE(${sourceSpace.versionsEnabled}, ${spaces.versionsEnabled}, ${users.versionsEnabled}, TRUE)
+          END`.as('contextVersionsEnabled'),
         permissions: sharesMembers.permissions,
         rootId: sql`${files.id}`.as('rootId'),
         rootOwnerId: sql`${users.id}`.as('rootOwnerId'),
@@ -904,6 +912,7 @@ export class SharesQueries {
               )
             )
           )
+          .leftJoin(sourceSpace, and(isNull(shares.externalPath), eq(sourceSpace.id, shares.spaceId)))
           .leftJoin(spacesRoots, and(isNull(shares.externalPath), eq(spacesRoots.id, files.spaceExternalRootId)))
           .leftJoin(users, eq(users.id, files.ownerId))
       }
@@ -913,6 +922,7 @@ export class SharesQueries {
         alias: unionAlias.alias,
         name: unionAlias.name,
         enabled: unionAlias.enabled,
+        versionsEnabled: sql`COALESCE(${externalRootShare.versionsEnabled}, ${unionAlias.versionsEnabled})`.mapWith(Boolean),
         permissions: spaceGroupConcatPermissions(unionAlias.permissions),
         root: {
           id: unionAlias.rootId,
@@ -931,6 +941,7 @@ export class SharesQueries {
         .select(select)
         .from(unionAlias)
         .innerJoin(externalRootScope.table, eq(externalRootScope.targetShareId, unionAlias.id))
+        .leftJoin(externalRootShare, eq(externalRootShare.id, externalRootScope.storageShareId))
         .groupBy(unionAlias.id)
         .limit(1)
         .prepare()
@@ -967,24 +978,99 @@ export class SharesQueries {
 
   async clearCacheIdentities(userIds?: number[]) {
     for (const userId of userIds ?? ['*']) {
-      const pattern = this.cache.genSlugKey(this.constructor.name, this.shareIdentities.name, userId, '*')
-      const keys = await this.cache.keys(pattern)
-      if (keys.length) {
-        this.logger.verbose({ tag: this.clearCacheIdentities.name, msg: `${JSON.stringify(keys)}` })
-        this.cache.mdel(keys).catch((e: Error) => this.logger.error({ tag: this.clearCacheIdentities.name, msg: toErrorMessage(e) }))
+      try {
+        const pattern = this.cache.genSlugKey(this.constructor.name, this.shareIdentities.name, userId, '*')
+        const keys = await this.cache.keys(pattern)
+        if (keys.length) {
+          this.logger.verbose({ tag: this.clearCacheIdentities.name, msg: `${JSON.stringify(keys)}` })
+          await this.cache.mdel(keys)
+        }
+      } catch (e) {
+        this.logger.error({ tag: this.clearCacheIdentities.name, msg: toErrorMessage(e) })
       }
     }
   }
 
+  async clearPersonalSpaceSharePermissions(userId: number): Promise<void> {
+    try {
+      const personalShares = await this.db
+        .select({ alias: shares.alias })
+        .from(shares)
+        .innerJoin(files, eq(files.id, shares.fileId))
+        .where(and(isNull(shares.externalPath), isNull(shares.spaceId), isNull(files.spaceId), eq(files.ownerId, userId)))
+      await this.clearCachePermissionEntries(personalShares.map(({ alias }) => alias))
+    } catch (e) {
+      this.logger.warn({
+        tag: this.clearPersonalSpaceSharePermissions.name,
+        msg: `Unable to invalidate personal space share permissions for user (${userId}) : ${toErrorMessage(e)}`
+      })
+    }
+  }
+
+  async clearSpaceSharePermissions(spaceId: number): Promise<void> {
+    // Match the source space used to resolve the effective versioning setting.
+    try {
+      const spaceShares = await this.db
+        .select({ alias: shares.alias })
+        .from(shares)
+        .leftJoin(spacesRoots, and(isNull(shares.fileId), eq(spacesRoots.id, shares.spaceRootId)))
+        .leftJoin(files, eq(files.id, sql`COALESCE(${shares.fileId}, ${spacesRoots.fileId})`))
+        .where(and(isNull(shares.externalPath), eq(sql`COALESCE(${shares.spaceId}, ${files.spaceId}, ${spacesRoots.spaceId})`, spaceId)))
+      await this.clearCachePermissionEntries(spaceShares.map(({ alias }) => alias))
+    } catch (e) {
+      this.logger.warn({
+        tag: this.clearSpaceSharePermissions.name,
+        msg: `Unable to invalidate share permissions for space (${spaceId}) : ${toErrorMessage(e)}`
+      })
+    }
+  }
+
+  async childShareAliasesForInvalidation(shareId: number): Promise<string[]> {
+    const childShare = alias(shares, 'childShare')
+    try {
+      const [children]: { alias: string }[][] = (await this.db.execute(sql`
+        WITH RECURSIVE children (id, alias) AS (SELECT ${shares.id}, ${shares.alias}
+                                                FROM ${shares}
+                                                WHERE ${shares.parentId} = ${shareId}
+                                                UNION
+                                                SELECT ${childShare.id}, ${childShare.alias}
+                                                FROM ${shares} AS childShare
+                                                       INNER JOIN children ON children.id = ${childShare.parentId})
+        SELECT alias
+        FROM children
+      `)) as MySqlQueryResult
+      return children.map(({ alias }) => alias)
+    } catch (e) {
+      this.logger.warn({
+        tag: this.childShareAliasesForInvalidation.name,
+        msg: `Unable to find child shares for permission invalidation for share (${shareId}) : ${toErrorMessage(e)}`
+      })
+      return []
+    }
+  }
+
   async clearCachePermissions(shareAlias: string, userIds?: number[]) {
-    // `permissions` argument must match with `this.permissions.name` function
     await this.clearCacheIdentities(userIds)
+    await this.clearCachePermissionEntries(shareAlias, userIds)
+  }
+
+  async clearCachePermissionEntries(shareAliases: string | Iterable<string>, userIds?: number[]): Promise<void> {
+    // Versioning changes affect permissions entries without changing share identities.
+    const aliases = [...new Set(typeof shareAliases === 'string' ? [shareAliases] : shareAliases)]
+    if (!aliases.length) return
+    // Permission keys encode the alias between the user id and the admin flag.
+    const aliasKeys = aliases.length > 1 ? new Set(aliases.map((alias) => this.cache.genSlugKey(alias))) : undefined
     for (const userId of userIds ?? ['*']) {
-      const pattern = this.cache.genSlugKey(this.constructor.name, this.permissions.name, userId, shareAlias, '*')
-      const keys = await this.cache.keys(pattern)
-      if (keys.length) {
-        this.logger.verbose({ tag: this.clearCachePermissions.name, msg: `${JSON.stringify(keys)}` })
-        this.cache.mdel(keys).catch((e: Error) => this.logger.error({ tag: this.clearCachePermissions.name, msg: toErrorMessage(e) }))
+      try {
+        const pattern = this.cache.genSlugKey(this.constructor.name, this.permissions.name, userId, aliasKeys ? '*' : aliases[0], '*')
+        const keys = await this.cache.keys(pattern)
+        const matchingKeys = aliasKeys ? keys.filter((key) => aliasKeys.has(key.split(':', 4)[3])) : keys
+        if (matchingKeys.length) {
+          this.logger.verbose({ tag: this.clearCachePermissionEntries.name, msg: `Invalidating ${matchingKeys.length} permission entries` })
+          await this.cache.mdel(matchingKeys)
+        }
+      } catch (e) {
+        this.logger.error({ tag: this.clearCachePermissionEntries.name, msg: toErrorMessage(e) })
       }
     }
   }

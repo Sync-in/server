@@ -96,6 +96,7 @@ const createOrUpdateShareBaseSchema = z.object({
     .transform((value) => (value === 0 ? null : value))
     .default(null),
   storageIndexing: z.boolean().nullish(),
+  versionsEnabled: z.boolean().optional(),
   parent: shareParentSchema.nullish(),
   // Validation is conditional to preserve the former ValidateIf semantics.
   file: z.unknown().transform(transformShareFile).nullish(),

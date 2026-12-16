@@ -50,7 +50,7 @@ import {
   dirName,
   isPathInside,
   makeDir,
-  moveFiles,
+  publishStagedUpload,
   removeFiles,
   touchFile,
   writeFromStream
@@ -60,6 +60,7 @@ import type { FileLock } from '../../locks/interfaces/file-lock.interface.js'
 import { LockConflict } from '../../locks/models/file-lock-error.js'
 import { FilesLockManager } from '../../locks/services/files-lock-manager.service.js'
 import { FilesManager } from '../../core/services/files-manager.service.js'
+import { FilesVersions } from '../../versions/services/files-versions.service.js'
 
 @Injectable()
 export class FilesUploadSessionManager {
@@ -67,7 +68,8 @@ export class FilesUploadSessionManager {
 
   constructor(
     private readonly filesLockManager: FilesLockManager,
-    private readonly filesManager: FilesManager
+    private readonly filesManager: FilesManager,
+    private readonly filesVersions: FilesVersions
   ) {}
 
   async writeUploadSessionChunk(
@@ -487,37 +489,49 @@ export class FilesUploadSessionManager {
 
   private publish(user: UserModel, space: SpaceEnv, context: FileUploadSessionContext): Promise<number> {
     return this.withPublicationLock(user, space, this.publish.name, async () => {
-      await this.assertDestinationFilesystem(space, context.manifest.method === HTTP_METHOD.PUT)
+      const overwrite = context.manifest.method === HTTP_METHOD.PUT
+      await this.assertDestinationFilesystem(space, overwrite)
       const destinationStats = await this.lstatIfExists(space.realPath)
       this.assertCompletionPermission(space, context.manifest.method)
-      if (context.manifest.method === HTTP_METHOD.POST && destinationStats) {
+      if (!overwrite && destinationStats) {
         throw new HttpException('Resource already exists', HttpStatus.METHOD_NOT_ALLOWED)
       }
 
-      if (context.manifest.method === HTTP_METHOD.PUT) await this.filesManager.prepareUploadOverwriteDestination(user, space)
-      await makeDir(dirName(space.realPath), true)
+      if (overwrite) await this.filesManager.prepareUploadOverwriteDestination(user, space)
+      const parentPath = dirName(space.realPath)
+      if (!(await this.lstatIfExists(parentPath))) {
+        await this.filesVersions.createDirectoryWithHistory(user, space, parentPath)
+      }
       await this.assertDestinationFilesystem(space)
-      if (context.manifest.mtime !== undefined) await fs.utimes(context.payload, context.manifest.mtime, context.manifest.mtime)
+      if (context.manifest.mtime !== undefined) await touchFile(context.payload, context.manifest.mtime)
       const action = destinationStats && !destinationStats.isDirectory() ? ACTION.UPDATE : ACTION.ADD
 
+      let versionWrite = await this.filesVersions.prepareWrite(user, space, space.realPath, context.payload)
       try {
-        await moveFiles(context.payload, space.realPath, context.manifest.method === HTTP_METHOD.PUT)
+        await publishStagedUpload(context.payload, space.realPath, overwrite)
       } catch (error) {
+        if (versionWrite) await this.filesVersions.recordFailedWrite(versionWrite)
         if (this.isMoveDestinationExistsError(error, space.realPath)) {
           throw new HttpException('Resource already exists', HttpStatus.METHOD_NOT_ALLOWED)
         }
+        if (error instanceof FileError) throw new HttpException(error.message, error.httpCode, { cause: error })
         throw error
       }
 
       try {
-        if (context.manifest.mtime !== undefined) await fs.utimes(space.realPath, context.manifest.mtime, context.manifest.mtime)
+        // PUT preserves the staged timestamp by renaming. POST may copy across filesystems.
+        if (!overwrite && context.manifest.mtime !== undefined) await touchFile(space.realPath, context.manifest.mtime)
         const stats = await fs.lstat(space.realPath)
         if (!stats.isFile() || stats.size !== context.manifest.expectedSize) {
           throw new HttpException('Published upload is invalid', HttpStatus.INTERNAL_SERVER_ERROR)
         }
-        FileEvent.emit('event', { user, space, action, rPath: space.realPath })
+        const versionTarget = await this.filesVersions.recordWrite(versionWrite, user)
+        // A notification failure after publication leaves any archived revision intact.
+        versionWrite = undefined
+        FileEvent.emit('event', { user, space, action, rPath: space.realPath, ...(versionTarget && { versionTarget }) })
         return stats.ino
       } finally {
+        if (versionWrite) await this.filesVersions.recordFailedWrite(versionWrite)
         await removeFiles(context.directory).catch((error: unknown) =>
           this.logger.warn({ tag: this.publish.name, msg: `Unable to remove completed upload session: ${String(error)}` })
         )

@@ -5,6 +5,9 @@ import type { FastifySpaceRequest } from '../../../spaces/interfaces/space-reque
 export interface JwtIdentityCollaboraOnlinePayload extends JwtIdentityPayload {
   spaceUrl: string
   dbFileHash: string
+  postMessageOrigin?: string
+  revisionId?: string
+  readOnly?: true
 }
 
 export interface JwtPayloadCollaboraOnline extends JwtPayloadBase {
@@ -13,7 +16,8 @@ export interface JwtPayloadCollaboraOnline extends JwtPayloadBase {
 }
 
 export interface FastifyCollaboraOnlineSpaceRequest extends FastifySpaceRequest {
-  user: FastifySpaceRequest['user'] & { spaceUrl?: string; dbFileHash?: string }
+  user: FastifySpaceRequest['user'] &
+    Partial<Pick<JwtIdentityCollaboraOnlinePayload, 'spaceUrl' | 'dbFileHash' | 'revisionId' | 'readOnly' | 'postMessageOrigin'>>
   params: FastifySpaceRequest['params'] & { dbFileHash?: string }
 }
 
@@ -26,15 +30,16 @@ export interface CollaboraOnlineCheckFileInfo {
   Version: string
   Size: number
   LastModifiedTime: string
-  ReadOnly: false
+  ReadOnly: boolean
+  PostMessageOrigin?: string
   UserExtraInfo: { avatar: string }
   UserCanNotWriteRelative: true
   UserCanWrite: boolean
   UserCanRename: false
   SupportsRename: false
-  SupportsUpdate: true
+  SupportsUpdate: boolean
   SupportsExport: boolean
-  SupportsCoauth: true
-  SupportsLocks: true
-  SupportsGetLock: true
+  SupportsCoauth: boolean
+  SupportsLocks: boolean
+  SupportsGetLock: boolean
 }

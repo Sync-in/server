@@ -330,8 +330,8 @@ describe(SyncManager.name, () => {
       fsPromises.stat.mockResolvedValue({ ino: 777 })
 
       const r = await service.make(req as any, { type: 'file', mtime: 1710000400 } as any)
-      expect(filesManager.mkFile).toHaveBeenCalledWith(req.user, req.space, true)
-      expect(touchFile).toHaveBeenCalledWith('/tmp/newfile', 1710000400)
+      expect(filesManager.mkFile).toHaveBeenCalledWith(req.user, req.space, true, true, false, 1710000400)
+      expect(touchFile).not.toHaveBeenCalled()
       expect(r).toEqual({ ino: 777 })
     })
 
@@ -352,12 +352,12 @@ describe(SyncManager.name, () => {
 
       const r = await service.copyMove(req as any, { destination: '/dst/moved' } as any, true)
       expect(spacesManager.spaceEnv).toHaveBeenCalled()
-      expect(filesManager.copyMove).toHaveBeenCalledWith(req.user, req.space, dstSpace, true, true, true)
+      expect(filesManager.copyMove).toHaveBeenCalledWith(req.user, req.space, dstSpace, true, true, true, undefined, undefined, undefined)
       expect(touchFile).not.toHaveBeenCalled()
       expect(r).toBeUndefined()
     })
 
-    it('should copy, touch mtime when provided, and return ino/mtime', async () => {
+    it('should pass the requested mtime to the copy and return ino/mtime', async () => {
       const req = makeReq()
       const dstSpace = { realPath: '/dst/copied', url: '/space/dst/copied' }
       spacesManager.spaceEnv.mockResolvedValue(dstSpace)
@@ -365,8 +365,8 @@ describe(SyncManager.name, () => {
       fsPromises.stat.mockResolvedValue({ ino: 999, mtime: new Date(1710000500 * 1000) })
 
       const r = await service.copyMove(req as any, { destination: '/dst/copied', mtime: 1710000500 } as any, false)
-      expect(filesManager.copyMove).toHaveBeenCalledWith(req.user, req.space, dstSpace, false, true, true)
-      expect(touchFile).toHaveBeenCalledWith('/dst/copied', 1710000500)
+      expect(filesManager.copyMove).toHaveBeenCalledWith(req.user, req.space, dstSpace, false, true, true, undefined, undefined, 1710000500)
+      expect(touchFile).not.toHaveBeenCalled()
       expect(r).toEqual({ ino: 999, mtime: 1710000500 })
     })
 

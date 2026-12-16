@@ -21,6 +21,7 @@ import fs from 'fs/promises'
 import path from 'node:path'
 import { Stats } from 'node:fs'
 import type { FilesTrashRetentionConfig } from '../../files.config.js'
+import { FilesVersions } from '../../versions/services/files-versions.service.js'
 
 @Injectable()
 export class FilesTrashRetention {
@@ -28,7 +29,10 @@ export class FilesTrashRetention {
   private readonly trashRetention: FilesTrashRetentionConfig = configuration.applications.files.trashRetention
   private readonly fileBatchSize = 1000
 
-  constructor(@Inject(DB_TOKEN_PROVIDER) private readonly db: DBSchema) {}
+  constructor(
+    @Inject(DB_TOKEN_PROVIDER) private readonly db: DBSchema,
+    private readonly filesVersions: FilesVersions
+  ) {}
 
   async indexAndCleanTrash(userIds?: number[], spaceIds?: number[]): Promise<void> {
     for (const p of await this.allPaths(userIds, spaceIds)) {
@@ -70,7 +74,7 @@ export class FilesTrashRetention {
         this.logger.error({ tag: this.indexAndCleanTrash.name, msg: `${tableName} - cleanup skipped because unseen records could not be deleted` })
         continue
       }
-      const expiredRecords = await this.cleanupExpiredRecords(tableName, p.realPath, p.retentionDays)
+      const expiredRecords = await this.cleanupExpiredRecords(tableName, p)
       const totalErrorRecords = errorRecords + expiredRecords.errorRecords
 
       if (scannedRecords === 0 && indexedRecords === 0 && deletedRecords === 0 && expiredRecords.deletedRecords === 0) {
@@ -284,9 +288,9 @@ export class FilesTrashRetention {
     return null
   }
 
-  private async cleanupExpiredRecords(tableName: string, realBasePath: string, retentionDays: number): Promise<FileTrashCleanupResult> {
-    const fileResult = await this.cleanupExpiredRecordsByType(tableName, realBasePath, false, retentionDays)
-    const dirResult = await this.cleanupExpiredRecordsByType(tableName, realBasePath, true, retentionDays)
+  private async cleanupExpiredRecords(tableName: string, repository: FileParseTrashRetentionPath): Promise<FileTrashCleanupResult> {
+    const fileResult = await this.cleanupExpiredRecordsByType(tableName, repository, false)
+    const dirResult = await this.cleanupExpiredRecordsByType(tableName, repository, true)
 
     return {
       deletedRecords: fileResult.deletedRecords + dirResult.deletedRecords,
@@ -296,9 +300,8 @@ export class FilesTrashRetention {
 
   private async cleanupExpiredRecordsByType(
     tableName: string,
-    realBasePath: string,
-    isDir: boolean,
-    retentionDays: number
+    repository: FileParseTrashRetentionPath,
+    isDir: boolean
   ): Promise<FileTrashCleanupResult> {
     // Process fixed-size pages. Filesystem failures are kept in DB and retried on a later run.
     // They are ignored only for the current run so later eligible records are not blocked.
@@ -306,14 +309,14 @@ export class FilesTrashRetention {
     const ignoredIds: number[] = []
 
     while (true) {
-      const expiredRecords = await this.getExpiredRecords(tableName, isDir, retentionDays, [...ignoredIds])
+      const expiredRecords = await this.getExpiredRecords(tableName, isDir, repository.retentionDays, [...ignoredIds])
       if (!expiredRecords.length) {
         break
       }
 
       const deletedIds: number[] = []
       for (const record of expiredRecords) {
-        if (await this.deleteTrashRecordFile(realBasePath, record)) {
+        if (await this.deleteTrashRecordFile(repository, record)) {
           deletedIds.push(record.id)
         } else {
           result.errorRecords++
@@ -385,14 +388,24 @@ export class FilesTrashRetention {
     return null
   }
 
-  private async deleteTrashRecordFile(realBasePath: string, ft: FileTrash): Promise<boolean> {
+  private async deleteTrashRecordFile(repository: FileParseTrashRetentionPath, ft: FileTrash): Promise<boolean> {
     // `removeFiles` is recursive and tolerant of missing paths; success means the DB row can go.
     try {
-      const realPath = this.resolveTrashRecordPath(realBasePath, ft)
-      await removeFiles(realPath)
+      const realPath = this.resolveTrashRecordPath(repository.realPath, ft)
+      await this.filesVersions.removeWithHistory(
+        {
+          dbFile: {
+            ...(repository.type === FILE_REPOSITORY.USER ? { ownerId: repository.id } : { spaceId: repository.id }),
+            inTrash: true,
+            path: ft.path
+          },
+          realPath
+        },
+        () => removeFiles(realPath)
+      )
       return true
     } catch (e) {
-      this.logger.error({ tag: this.deleteTrashRecordFile.name, msg: `${realBasePath}/${ft.path} : ${toErrorMessage(e)}` })
+      this.logger.error({ tag: this.deleteTrashRecordFile.name, msg: `${repository.realPath}/${ft.path} : ${toErrorMessage(e)}` })
     }
     return false
   }

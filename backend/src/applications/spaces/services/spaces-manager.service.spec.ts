@@ -3,10 +3,9 @@ import { Test, TestingModule } from '@nestjs/testing'
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
-import { configuration } from '../../../configuration/config.environment.js'
+import { createCacheKeySlug } from '../../../common/shared.js'
 import { Cache } from '../../../infrastructure/cache/cache.service.js'
 import { DB_TOKEN_PROVIDER } from '../../../infrastructure/database/constants.js'
-import { FilesConfig } from '../../files/files.config.js'
 import { FileError } from '../../files/core/models/file-error.js'
 import { FilesQueries } from '../../files/core/services/files-queries.service.js'
 import { removeFiles } from '../../files/core/utils/files.js'
@@ -18,7 +17,7 @@ import { MEMBER_TYPE } from '../../users/constants/member.js'
 import { UserModel } from '../../users/models/user.model.js'
 import { UsersQueries } from '../../users/services/users-queries.service.js'
 import { generateUserTest } from '../../users/utils/test.js'
-import { SPACE_ALIAS, SPACE_ALL_OPERATIONS, SPACE_OPERATION, SPACE_PERMS_SEP, SPACE_REPOSITORY } from '../constants/spaces.js'
+import { SPACE_ALIAS, SPACE_ALL_OPERATIONS, SPACE_OPERATION, SPACE_PERMS_SEP, SPACE_PERSONAL, SPACE_REPOSITORY } from '../constants/spaces.js'
 import { createOrUpdateSpaceSchema, spaceMemberSchema } from '../dto/create-or-update-space.dto.js'
 import { spaceRootFileSchema } from '../dto/space-roots.dto.js'
 import { SpaceEnv } from '../models/space-env.model.js'
@@ -29,21 +28,29 @@ import { SpacesQueries } from './spaces-queries.service.js'
 import { FilesQuotaManager } from '../../files/quota/services/files-quota-manager.service.js'
 
 describe(SpacesManager.name, () => {
-  let filesConfig: FilesConfig
   let spacesManager: SpacesManager
   let spacesQueries: SpacesQueries
   let userTest: UserModel
   const spaceAlias = 'project'
   const tmpDir = os.tmpdir()
+  const setCache = vi.fn().mockResolvedValue(undefined)
   const setQuotaExceeded = vi.fn().mockResolvedValue(undefined)
 
   beforeAll(async () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
-        { provide: DB_TOKEN_PROVIDER, useValue: {} },
+        {
+          provide: DB_TOKEN_PROVIDER,
+          useValue: {
+            select: vi.fn().mockReturnThis(),
+            from: vi.fn().mockReturnThis(),
+            where: vi.fn().mockReturnThis(),
+            limit: vi.fn().mockResolvedValue([{ versionsEnabled: false }])
+          }
+        },
         {
           provide: Cache,
-          useValue: { get: () => null }
+          useValue: { genSlugKey: (...args: unknown[]) => createCacheKeySlug(args), get: () => undefined, set: setCache }
         },
         {
           provide: NotificationsManager,
@@ -64,7 +71,6 @@ describe(SpacesManager.name, () => {
     }).compile()
 
     module.useLogger(['fatal'])
-    filesConfig = configuration.applications.files
     spacesManager = module.get<SpacesManager>(SpacesManager)
     spacesQueries = module.get<SpacesQueries>(SpacesQueries)
     userTest = new UserModel(generateUserTest())
@@ -73,12 +79,6 @@ describe(SpacesManager.name, () => {
   afterAll(async () => {
     await removeFiles(userTest.homePath)
     await removeFiles(SpaceModel.getHomePath(spaceAlias))
-  })
-
-  it('should be defined', () => {
-    expect(filesConfig).toBeDefined()
-    expect(spacesManager).toBeDefined()
-    expect(userTest).toBeDefined()
   })
 
   it('should reject an invalid space path with a bad request', async () => {
@@ -144,8 +144,11 @@ describe(SpacesManager.name, () => {
   })
 
   it("should validate (or not) the user's personal space (files & trash repositories)", async () => {
+    setCache.mockClear()
     for (const repository of [SPACE_REPOSITORY.FILES, SPACE_REPOSITORY.TRASH]) {
       const spaceEnv = (await spacesManager.spaceEnv(userTest, [repository, SPACE_ALIAS.PERSONAL, 'foo', 'bar']))!
+      expect(spaceEnv.versionsEnabled).toBe(false)
+      expect(spaceEnv.root).toBeUndefined()
       expect(spaceEnv.envPermissions).toBe(SPACE_ALL_OPERATIONS)
       await expect(IsRealPathIsDirAndExists(spaceEnv.realPath)).rejects.toThrow()
       const repoPath = UserModel.getRepositoryPath(userTest.login, spaceEnv.inTrashRepository)
@@ -158,6 +161,10 @@ describe(SpacesManager.name, () => {
         expect(e).toBeInstanceOf(FileError)
       }
     }
+    expect(setCache.mock.calls).toEqual([
+      [`spacesqueries:permissions:${userTest.id}:personal:~null`, { ...SPACE_PERSONAL, versionsEnabled: false }, expect.any(Number)],
+      [`spacesqueries:permissions:${userTest.id}:personal:~null`, { ...SPACE_PERSONAL, versionsEnabled: false }, expect.any(Number)]
+    ])
   })
 
   it(`should validate (or not) the space : ${spaceAlias} (files & trash repositories)`, async () => {

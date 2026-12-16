@@ -9,3 +9,15 @@ export const FILE_ERROR = {
   NO_FILE_PROVIDED: 'No file provided',
   STORAGE_QUOTA_EXCEEDED: 'Storage quota exceeded'
 } as const
+
+// EPERM: some filesystems refuse FICLONE in restricted environments (e.g. ZFS inside an unprivileged LXC container) instead of reporting EOPNOTSUPP.
+export const REFLINK_UNAVAILABLE_ERROR_CODES: ReadonlySet<string> = new Set([
+  'EAGAIN',
+  'EINVAL',
+  'ENOSYS',
+  'ENOTSUP',
+  'ENOTTY',
+  'EOPNOTSUPP',
+  'EPERM',
+  'EXDEV'
+])

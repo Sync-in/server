@@ -21,6 +21,7 @@ export class ShareModel implements ShareProps {
   storageUsage: number
   storageQuota: number
   storageIndexing: boolean
+  versionsEnabled: ShareProps['versionsEnabled']
   createdAt: Date
   modifiedAt: Date
   disabledAt: Date

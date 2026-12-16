@@ -12,7 +12,7 @@ import { FileError } from '../../files/core/models/file-error.js'
 import {
   dirListFileNames,
   getProps,
-  isInternalTemporaryEntry,
+  isInternalStorageEntry,
   isPathExists,
   isPathInside,
   moveFiles,
@@ -36,7 +36,6 @@ import {
   SPACE_ALL_OPERATIONS,
   SPACE_MAX_DISABLED_DAYS,
   SPACE_OPERATION,
-  SPACE_PERSONAL,
   SPACE_PERSONAL_TITLE,
   SPACE_REPOSITORY,
   SPACE_ROLE,
@@ -115,15 +114,8 @@ export class SpacesManager {
     }
 
     let space: SpaceEnv | undefined
-    if (spaceAlias === SPACE_ALIAS.PERSONAL) {
-      /* Personal Space (static) */
-      if (rootAlias) {
-        // there is no root in a personal space
-        paths.unshift(rootAlias)
-        rootAlias = null
-      }
-      space = new SpaceEnv(SPACE_PERSONAL, rootAlias, false)
-    } else if (repository === SPACE_REPOSITORY.SHARES) {
+    const isPersonal = spaceAlias === SPACE_ALIAS.PERSONAL
+    if (repository === SPACE_REPOSITORY.SHARES && !isPersonal) {
       if (spaceAlias) {
         /* Share */
         const spacePermissions = await this.sharesManager.permissions(user, spaceAlias)
@@ -136,9 +128,8 @@ export class SpacesManager {
       }
     } else {
       /* Space */
-      if (repository === SPACE_REPOSITORY.TRASH && rootAlias) {
-        // there is no root in a trash space
-        paths.unshift(rootAlias)
+      if (isPersonal || (repository === SPACE_REPOSITORY.TRASH && rootAlias)) {
+        if (rootAlias) paths.unshift(rootAlias)
         rootAlias = null
       }
       // Physical entries share the space-level permissions cache entry.
@@ -150,7 +141,7 @@ export class SpacesManager {
       }
       const spacePermissions = await this.spacesQueries.permissions(user.id, spaceAlias, isPhysicalRoot ? null : rootAlias)
       if (spacePermissions) {
-        space = new SpaceEnv(spacePermissions, rootAlias || '')
+        space = new SpaceEnv(spacePermissions, rootAlias || '', !isPersonal)
       }
     }
     if (!space) return null
@@ -221,7 +212,7 @@ export class SpacesManager {
         for await (const entry of await fs.opendir(rPath, { bufferSize: DEFAULT_DIRECTORY_BUFFER_SIZE })) {
           if (
             (entry.isDirectory() || entry.isFile()) &&
-            !isInternalTemporaryEntry(entry.name) &&
+            !isInternalStorageEntry(entry.name) &&
             (user.preferences.showHiddenFiles || entry.name[0] !== '.')
           ) {
             space.nb++
@@ -262,6 +253,7 @@ export class SpacesManager {
       enabled: createOrUpdateSpaceDto.enabled ?? undefined,
       storageQuota: createOrUpdateSpaceDto.storageQuota,
       storageIndexing: createOrUpdateSpaceDto.storageIndexing ?? undefined,
+      versionsEnabled: createOrUpdateSpaceDto.versionsEnabled,
       disabledAt: createOrUpdateSpaceDto.enabled ? null : new Date()
     })
     try {
@@ -290,16 +282,14 @@ export class SpacesManager {
     const space: SpaceProps = await this.userCanAccessSpace(user, spaceId, true)
     await this.validateManagers(createOrUpdateSpaceDto.managers)
     // check and update space info
-    let mustInvalidateCache = false
     let renamedSpaceAlias: string | undefined
     const spaceDiffProps: Partial<SpaceProps> = { modifiedAt: new Date() }
-    const props = ['name', 'description', 'enabled', 'storageQuota', 'storageIndexing'] as const
+    const props = ['name', 'description', 'enabled', 'storageQuota', 'storageIndexing', 'versionsEnabled'] as const
     for (const prop of props) {
       if (createOrUpdateSpaceDto[prop] !== space[prop]) {
-        ;(spaceDiffProps as Record<string, unknown>)[prop] = createOrUpdateSpaceDto[prop]
         if (prop === 'name') {
           renamedSpaceAlias = space.alias
-          spaceDiffProps.alias = await this.uniqueSpaceAlias(spaceDiffProps.name!, space.id)
+          spaceDiffProps.alias = await this.uniqueSpaceAlias(createOrUpdateSpaceDto[prop]!, space.id)
           if (space.alias !== spaceDiffProps.alias) {
             // must move the space to match the new alias
             const spaceLocationWasRenamed: boolean = await this.renameSpaceLocation(space.alias, spaceDiffProps.alias)
@@ -309,9 +299,11 @@ export class SpacesManager {
             space.alias = spaceDiffProps.alias
           }
         } else if (prop === 'enabled') {
-          spaceDiffProps.disabledAt = spaceDiffProps[prop] ? null : new Date()
-          mustInvalidateCache = true
+          spaceDiffProps.disabledAt = createOrUpdateSpaceDto[prop] ? null : new Date()
+        } else if (prop === 'versionsEnabled') {
+          if (createOrUpdateSpaceDto[prop] === undefined) continue
         }
+        ;(spaceDiffProps as Record<string, unknown>)[prop] = createOrUpdateSpaceDto[prop]
       }
     }
     // update in db
@@ -320,6 +312,14 @@ export class SpacesManager {
     }
     if (renamedSpaceAlias) {
       void this.spacesQueries.clearCachePermissions(renamedSpaceAlias)
+    }
+    if ('enabled' in spaceDiffProps) {
+      await this.spacesQueries.clearCachePermissions(space.alias)
+    } else if ('versionsEnabled' in spaceDiffProps) {
+      await this.spacesQueries.clearCachePermissionEntries(space.alias)
+    }
+    if (spaceDiffProps.versionsEnabled !== undefined) {
+      await this.sharesManager.clearSpaceSharePermissions(spaceId)
     }
     // update quota in cache
     if ('storageQuota' in spaceDiffProps) {
@@ -345,9 +345,6 @@ export class SpacesManager {
     const aliases: string[] = space.roots.map((r) => r.alias)
     const names: string[] = [...(await dirListFileNames(SpaceModel.getFilesPath(space.alias))), ...space.roots.map((r) => r.name)]
     await this.updateRoots(user, space, space.roots, createOrUpdateSpaceDto.roots as SpaceRootProps[], aliases, names)
-    if (mustInvalidateCache) {
-      void this.spacesQueries.clearCachePermissions(space.alias, undefined, [user.id])
-    }
     if (rootOwnerIds.indexOf(user.id) > -1) {
       // current manager was removed
       return null
@@ -790,6 +787,8 @@ export class SpacesManager {
         .del(genQuotaCacheKey(space.id, FILE_REPOSITORY.SPACE))
         .catch((e: Error) => this.logger.error({ tag: this.deleteOrDisableSpace.name, msg: toErrorMessage(e) }))
       await this.deleteSpaceLocation(space.alias)
+    } else {
+      await this.spacesQueries.clearCachePermissions(space.alias)
     }
   }
 

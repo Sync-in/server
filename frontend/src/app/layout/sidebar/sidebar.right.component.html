@@ -6,7 +6,7 @@
           <div l10nTranslate>{{ tab.title }}</div>
         </div>
       }
-      @if (showComponents() || tab.loadComponent) {
+      @if ((!tab.visible || tab.visible()) && (showComponents() || tab.loadComponent)) {
         @for (component of tab.components; track component.name) {
           @if (tab.active || tab.loadComponent) {
             <div class="sidebar-component-content">
@@ -28,7 +28,16 @@
       }
       @for (tab of menuTabs(); track tab.label) {
         @if (tab.icon) {
-          <a [class.mt-auto]="tab === bottomStartsAt()" [class.active]="visible() && tab.active" (click)="setTabVisible(tab.label)">
+          @let menuTitle = tab.menuTitle ? (tab.menuTitle | translate:locale.language) : null;
+          <a [class.mt-auto]="tab === bottomStartsAt()"
+             [class.active]="visible() && tab.active"
+             [attr.title]="menuTitle"
+             [attr.aria-label]="menuTitle"
+             [attr.role]="menuTitle ? 'button' : null"
+             [attr.tabindex]="menuTitle ? 0 : null"
+             (click)="setTabVisible(tab.label)"
+             (keydown.enter)="setTabVisible(tab.label)"
+             (keydown.space)="$event.preventDefault(); setTabVisible(tab.label)">
             <svg [lucideIcon]="tab.icon"></svg>
             @if (tab.count && tab.count.value(); as count) {
               <span class="menu-badge badge bg-{{tab.count.level()}}">{{ typeof count === 'number' && count > 99 ? '99+' : count }}</span>

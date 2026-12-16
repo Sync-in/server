@@ -1,0 +1,77 @@
+.files-viewer-header {
+  position: relative;
+  z-index: 6;
+  gap: .75rem;
+
+  > .modal-title {
+    min-width: 0;
+  }
+}
+
+.files-viewer-header-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: .75rem;
+
+  > .btn-minimize,
+  > .btn-close {
+    margin: 0;
+  }
+}
+
+.files-viewer-layout {
+  position: relative;
+}
+
+.files-viewer-history-viewport {
+  // Overlay the editor so opening the history keeps the iframe at its original width.
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  overflow-x: clip;
+  pointer-events: none;
+}
+
+.files-viewer-history {
+  position: absolute;
+  inset: 0 0 auto auto;
+  width: min(var(--app-right-sidebar-width), 100%);
+  visibility: hidden;
+  transform: translateX(100%);
+  transition: transform var(--app-right-sidebar-transition), visibility var(--app-right-sidebar-transition);
+
+  &.files-viewer-history-open {
+    visibility: visible;
+    transform: none;
+    pointer-events: auto;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
+  }
+
+  > app-versions-selection {
+    display: block;
+    height: 100%;
+  }
+}
+
+.files-viewer-version-toggle {
+  --bs-btn-border-color: rgb(255 255 255 / 50%);
+  --bs-btn-hover-color: var(--bs-btn-color);
+  --bs-btn-hover-bg: var(--bs-btn-bg);
+  --bs-btn-hover-border-color: rgb(255 255 255 / 75%);
+  --bs-btn-active-color: var(--bs-btn-color);
+  --bs-btn-active-bg: rgb(0 0 0 / 14%);
+  --bs-btn-active-border-color: var(--bs-btn-hover-border-color);
+
+  gap: .35rem;
+  max-width: min(45vw, 260px);
+  background-clip: padding-box;
+
+  > svg {
+    flex-shrink: 0;
+    font-size: .9375rem;
+  }
+}

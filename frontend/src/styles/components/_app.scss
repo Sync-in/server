@@ -357,13 +357,7 @@
       }
 
       span {
-        display: flex;
-        align-items: center;
-
-        .lucide {
-          margin-right: $dropdown-item-padding-x;
-          font-size: $font-size-md;
-        }
+        @include app-menu-icon-label;
       }
     }
 

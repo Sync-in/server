@@ -12,7 +12,7 @@ import { UserModel } from '../../../users/models/user.model.js'
 import type { ValidatedSearchFilesDto } from '../../operations/dto/file-operations.dto.js'
 import { FilesContentStore } from '../models/files-content-store.js'
 import { FileContent } from '../schemas/file-content.interface.js'
-import { dirName, fileName, getMimeType, isInternalTemporaryEntry } from '../../core/utils/files.js'
+import { dirName, fileName, getMimeType, isInternalStorageEntry } from '../../core/utils/files.js'
 import { genRegexPositiveAndNegativeTerms, normalizeSearchLimit } from '../utils/files-search.js'
 import { FilesContentParser } from './files-content-parser.service.js'
 import { FILE_REPOSITORY } from '../../core/constants/operations.js'
@@ -75,7 +75,7 @@ export class FilesSearchManager {
     const regexpTerms = genRegexPositiveAndNegativeTerms(search)
     for (const { paths } of await this.filesParser.allPaths([userId], spaceIds, shareIds)) {
       for (const p of paths) {
-        if (isInternalTemporaryEntry(path.basename(p.realPath))) continue
+        if (isInternalStorageEntry(path.basename(p.realPath))) continue
         const regexBasePath = new RegExp(`^/?${escapePath(p.realPath)}/?`)
         if (!p.isDir) {
           const f = await this.analyzeFile(p.realPath, p.pathPrefix, regexBasePath, regexpTerms)
@@ -99,7 +99,7 @@ export class FilesSearchManager {
   private async *parseFileNames(dir: string, pathPrefix: string, regexBasePath: RegExp, regexpTerms: RegExp): AsyncGenerator<FileContent> {
     try {
       for (const entry of await fs.readdir(dir, { withFileTypes: true })) {
-        if (isInternalTemporaryEntry(entry.name)) continue
+        if (isInternalStorageEntry(entry.name)) continue
         const realPath = path.join(entry.parentPath, entry.name)
         const fileContent = await this.analyzeFile(realPath, pathPrefix, regexBasePath, regexpTerms)
         if (fileContent !== null) {

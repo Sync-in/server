@@ -3,7 +3,7 @@ import fs, { access, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/prom
 import os from 'node:os'
 import path from 'node:path'
 import { Readable } from 'node:stream'
-import { DestinationChangedError, FileError } from '../models/file-error.js'
+import { DestinationChangedError, FileError, SourceCleanupError } from '../models/file-error.js'
 import { storageQuotaExceededError } from './errors.js'
 import {
   copyFileContentToExisting,
@@ -12,10 +12,12 @@ import {
   createSizeLimiter,
   getMimeType,
   isCrossDevice,
-  isInternalTemporaryEntry,
-  isInternalTemporaryPath,
+  isInternalStorageEntry,
+  isInternalStoragePath,
   isPathInside,
   moveFiles,
+  moveFilesWithCleanup,
+  publishStagedUpload,
   sanitizeName,
   serverTemporaryEntryPrefix,
   serverTemporaryEntryUserId,
@@ -133,10 +135,10 @@ describe('exclusive file creation and existing-file updates', () => {
     await expect(readFile(dstPath, 'utf8')).resolves.toBe('existing content')
   })
 
-  it('updates content while preserving the destination inode', async () => {
-    await writeFile(srcPath, 'new content')
-    await writeFile(dstPath, 'existing content')
-    const inode = (await stat(dstPath)).ino
+  it('updates content while preserving the destination inode and mode', async () => {
+    await writeFile(srcPath, 'new content', { mode: 0o400 })
+    await writeFile(dstPath, 'existing content', { mode: 0o600 })
+    const destinationStats = await stat(dstPath)
     const openSpy = vi.spyOn(fs, 'open')
 
     await copyFileContentToExisting(srcPath, dstPath)
@@ -144,7 +146,7 @@ describe('exclusive file creation and existing-file updates', () => {
     expect(openSpy).toHaveBeenCalledWith(dstPath, 'r+')
     openSpy.mockRestore()
     await expect(readFile(dstPath, 'utf8')).resolves.toBe('new content')
-    await expect(stat(dstPath)).resolves.toMatchObject({ ino: inode })
+    await expect(stat(dstPath)).resolves.toMatchObject({ ino: destinationStats.ino, mode: destinationStats.mode })
   })
 })
 
@@ -181,23 +183,26 @@ describe(isPathInside.name, () => {
   })
 })
 
-describe(isInternalTemporaryPath.name, () => {
+describe(isInternalStoragePath.name, () => {
   it('checks path segments relative to the exposed repository root', () => {
     const basePath = path.join(path.sep, 'data', 'users', '.sync-in.user')
 
-    expect(isInternalTemporaryPath(basePath, path.join(basePath, 'documents', '.sync-in-tmp', 'server-user-42-upload-task-file'))).toBe(true)
-    expect(isInternalTemporaryPath(basePath, path.join(basePath, 'documents', '.SYNC-IN-TMP', 'server-user-42-upload-task-file'))).toBe(true)
-    expect(isInternalTemporaryPath(basePath, path.join(basePath, 'documents', '.sync-in.uploading'))).toBe(false)
-    expect(isInternalTemporaryPath(basePath, path.join(basePath, 'documents'))).toBe(false)
+    expect(isInternalStoragePath(basePath, path.join(basePath, 'documents', '.sync-in-tmp', 'server-user-42-upload-task-file'))).toBe(true)
+    expect(isInternalStoragePath(basePath, path.join(basePath, 'documents', '.SYNC-IN-TMP', 'server-user-42-upload-task-file'))).toBe(true)
+    expect(isInternalStoragePath(basePath, path.join(basePath, 'documents', '.SYNC-IN-VERSIONS', 'revision.json'))).toBe(true)
+    expect(isInternalStoragePath(basePath, path.join(basePath, 'documents', '.sync-in.uploading'))).toBe(false)
+    expect(isInternalStoragePath(basePath, path.join(basePath, 'documents'))).toBe(false)
   })
 })
 
-describe(isInternalTemporaryEntry.name, () => {
+describe(isInternalStorageEntry.name, () => {
   it('reserves every casing of the storage namespace only', () => {
-    expect(isInternalTemporaryEntry('.sync-in-tmp')).toBe(true)
-    expect(isInternalTemporaryEntry('.SYNC-IN-TMP')).toBe(true)
-    expect(isInternalTemporaryEntry('.sync-in.uploading')).toBe(false)
-    expect(isInternalTemporaryEntry('.sync-in-tmp-user')).toBe(false)
+    expect(isInternalStorageEntry('.sync-in-tmp')).toBe(true)
+    expect(isInternalStorageEntry('.SYNC-IN-TMP')).toBe(true)
+    expect(isInternalStorageEntry('.SYNC-IN-VERSIONS')).toBe(true)
+    expect(isInternalStorageEntry('versions')).toBe(false)
+    expect(isInternalStorageEntry('.sync-in.uploading')).toBe(false)
+    expect(isInternalStorageEntry('.sync-in-tmp-user')).toBe(false)
   })
 })
 
@@ -234,6 +239,29 @@ describe(isCrossDevice.name, () => {
   })
 })
 
+describe(publishStagedUpload.name, () => {
+  it('keeps the existing file when an overwrite cannot be renamed across filesystems', async () => {
+    const directory = await mkdtemp(path.join(os.tmpdir(), 'publish-upload-'))
+    const staged = path.join(directory, 'staged')
+    const destination = path.join(directory, 'destination')
+    try {
+      await writeFile(staged, 'replacement')
+      await writeFile(destination, 'original')
+      const rename = vi.spyOn(fs, 'rename').mockRejectedValueOnce(Object.assign(new Error('Cross-device rename'), { code: 'EXDEV' }))
+      try {
+        await expect(publishStagedUpload(staged, destination, true)).rejects.toMatchObject({ httpCode: HttpStatus.CONFLICT })
+        expect(rename).toHaveBeenCalledExactlyOnceWith(staged, destination)
+        await expect(readFile(destination, 'utf8')).resolves.toBe('original')
+        await expect(readFile(staged, 'utf8')).resolves.toBe('replacement')
+      } finally {
+        rename.mockRestore()
+      }
+    } finally {
+      await rm(directory, { recursive: true, force: true })
+    }
+  })
+})
+
 describe(moveFiles.name, () => {
   let tmpDir: string
 
@@ -265,6 +293,33 @@ describe(moveFiles.name, () => {
 
     await expect(readFile(source, 'utf8')).resolves.toBe('new')
     await expect(readFile(destination, 'utf8')).resolves.toBe('existing')
+  })
+
+  it('reports a cleanup failure only after publishing a cross-volume destination', async () => {
+    const source = path.join(tmpDir, 'source.txt')
+    const destination = path.join(tmpDir, 'destination.txt')
+    await writeFile(source, 'complete')
+    const parentStats = await fs.stat(tmpDir)
+    parentStats.dev += 1
+    const statParent = vi.spyOn(fs, 'stat').mockResolvedValueOnce(parentStats)
+    const cause = new Error('Unable to remove the source')
+    const remove = vi.spyOn(fs, 'rm').mockRejectedValueOnce(cause)
+    const observeCopy = vi.fn(async (copiedPath: string) => {
+      expect(remove).not.toHaveBeenCalled()
+      await expect(readFile(copiedPath, 'utf8')).resolves.toBe('complete')
+    })
+    try {
+      const result = await moveFilesWithCleanup(source, destination, false, observeCopy)
+
+      expect(result).toBeInstanceOf(SourceCleanupError)
+      expect(result).toMatchObject({ srcPath: source, dstPath: destination, cause })
+      expect(observeCopy).toHaveBeenCalledExactlyOnceWith(destination)
+      await expect(readFile(destination, 'utf8')).resolves.toBe('complete')
+      await expect(readFile(source, 'utf8')).resolves.toBe('complete')
+    } finally {
+      statParent.mockRestore()
+      remove.mockRestore()
+    }
   })
 })
 

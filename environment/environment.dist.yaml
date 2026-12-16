@@ -387,6 +387,24 @@ applications:
     trashRetention:
       users: false
       spaces: false
+    versions:
+      # Enable file versioning globally. New captures follow the local versioning setting.
+      # default: true
+      enabled: true
+      # Minimum free space in bytes to keep after a capture. Set to 0 to disable this check.
+      # default: 1073741824 bytes (1 GiB)
+      minFreeSpace: 1073741824
+      retention:
+        # `auto` spaces out revisions as they age. `limits` applies only the limits below.
+        # options: `auto` | `limits`
+        # default: auto
+        mode: auto
+        # Maximum number of revisions per file after spacing. Set to a positive integer or 0 to disable this limit.
+        # default: 0
+        maxVersionsPerFile: 0
+        # Maximum age of revisions in days. Set to a positive integer or 0 to disable this limit.
+        # default: 0
+        maxVersionAgeDays: 0
     # Optional document groups shown in the "new document" dialog.
     # options: `microsoft` | `opendocument` | `drawio`
     # use [] to only show Text and Markdown

@@ -141,7 +141,7 @@
             type="button">
       <svg [lucideIcon]="icons.LucideEllipsis"></svg>
     </button>
-    <ul *dropdownMenu class="dropdown-menu" role="menu">
+    <ul *dropdownMenu class="dropdown-menu file-actions-menu" role="menu">
       @if (selection().length === 1) {
         @if (selection()[0]) {
           <li role="menuitem">
@@ -213,6 +213,13 @@
         <li role="menuitem">
           <a (click)="addToSync()" class="dropdown-item">
             <span l10nTranslate><svg [lucideIcon]="icons.SYNC"></svg>Synchronize</span>
+          </a>
+        </li>
+      }
+      @if (showVersions()) {
+        <li role="menuitem">
+          <a (click)="layout.showRSideBarTab(TAB_MENU.VERSIONS, true)" class="dropdown-item">
+            <span l10nTranslate><svg [lucideIcon]="icons.LucideRotateCcwClock"></svg>Versions</span>
           </a>
         </li>
       }
@@ -701,6 +708,11 @@
   @if (selection().length === 1 && !isTrashRepo() && isElectronApp() && selection()[0].isDir) {
     <ng-template (execute)="addToSync()" contextMenuItem>
       <span l10nTranslate><svg [lucideIcon]="icons.SYNC"></svg>Synchronize</span>
+    </ng-template>
+  }
+  @if (showVersions()) {
+    <ng-template (execute)="layout.showRSideBarTab(TAB_MENU.VERSIONS, true)" contextMenuItem>
+      <span l10nTranslate><svg [lucideIcon]="icons.LucideRotateCcwClock"></svg>Versions</span>
     </ng-template>
   }
   @if (selection().length === 1 && !isTrashRepo()) {

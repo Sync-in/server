@@ -15,6 +15,8 @@ export const serverConfig: ServerConfig = {
   twoFaEnabled: configuration.auth.mfa.totp.enabled,
   mailServerEnabled: !!configuration.mail?.host,
   files: {
+    contentIndexingEnabled: configuration.applications.files.contentIndexing.enabled,
+    versionsEnabled: configuration.applications.files.versions.enabled,
     transfers: {
       maxUploadSize: configuration.applications.files.transfers.maxUploadSize,
       maxChunkSize: configuration.applications.files.transfers.maxChunkSize

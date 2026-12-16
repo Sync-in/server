@@ -1,4 +1,23 @@
+import type { JwtIdentityPayload } from '../../../../authentication/interfaces/jwt-payload.interface.js'
+import type { FastifySpaceRequest } from '../../../spaces/interfaces/space-request.interface.js'
+import type { UserModel } from '../../../users/models/user.model.js'
 import { FILE_MODE } from '../../core/constants/operations.js'
+
+export interface OnlyOfficeRevision {
+  spaceUrl: string
+  revisionId: string
+}
+
+export interface OnlyOfficeIdentity extends JwtIdentityPayload {
+  onlyOfficeRevision?: OnlyOfficeRevision
+  onlyOfficePreview?: string
+}
+
+export type OnlyOfficeUser = UserModel & Pick<OnlyOfficeIdentity, 'onlyOfficeRevision' | 'onlyOfficePreview'>
+
+export interface FastifyOnlyOfficeRequest extends FastifySpaceRequest {
+  user: OnlyOfficeUser
+}
 
 export interface OnlyOfficeConvertForm {
   key: string

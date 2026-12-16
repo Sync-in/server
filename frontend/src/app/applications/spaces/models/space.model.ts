@@ -28,6 +28,7 @@ export class SpaceModel implements Partial<SpaceProps> {
   storageUsage: number
   storageQuota: number
   storageIndexing: boolean
+  versionsEnabled: SpaceProps['versionsEnabled']
   modifiedAt: Date
   disabledAt: Date
   createdAt: Date

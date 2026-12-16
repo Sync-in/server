@@ -1,3 +1,5 @@
+import { SharesQueries } from '../../../applications/shares/services/shares-queries.service.js'
+import { SpacesQueries } from '../../../applications/spaces/services/spaces-queries.service.js'
 import { Test, TestingModule } from '@nestjs/testing'
 import { CONNECT_ERROR_CODE } from '../../../app.constants.js'
 import { NotificationsManager } from '../../../applications/notifications/services/notifications-manager.service.js'
@@ -23,6 +25,8 @@ describe(AuthProviderMySQL.name, () => {
       providers: [
         AuthProviderMySQL,
         UsersManager,
+        { provide: SharesQueries, useValue: {} },
+        { provide: SpacesQueries, useValue: {} },
         UsersQueries,
         AdminUsersQueries,
         { provide: AdminUsersManager, useValue: {} },

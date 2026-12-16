@@ -24,6 +24,12 @@ export const userStorageIndexingSchema = z.object({
 
 export type UserStorageIndexingDto = z.infer<typeof userStorageIndexingSchema>
 
+export const userFileVersioningSchema = z.object({
+  versionsEnabled: z.boolean()
+})
+
+export type UserFileVersioningDto = z.infer<typeof userFileVersioningSchema>
+
 export const userPreferencesSchema = z.object({
   theme: z.enum(USER_THEME).optional(),
   editor: z.enum([COLLABORA_EDITOR, ONLY_OFFICE_EDITOR, EURO_OFFICE_EDITOR]).nullish(),

@@ -6,7 +6,7 @@ import { FileDBProps } from '../../files/core/interfaces/file-db-props.interface
 import { FileProps } from '../../files/core/interfaces/file-props.interface.js'
 import { FileError } from '../../files/core/models/file-error.js'
 import { TEMPORARY_PATH } from '../../files/core/constants/files.js'
-import { isInternalTemporaryEntry, isInternalTemporaryPath, isPathInside } from '../../files/core/utils/files.js'
+import { isInternalStorageEntry, isInternalStoragePath, isInternalTemporaryEntry, isPathInside } from '../../files/core/utils/files.js'
 import { UserModel } from '../../users/models/user.model.js'
 import { SPACE_REPOSITORY } from '../constants/spaces.js'
 import type { TrashTarget, TrashTargetResolution } from '../interfaces/space-trash.interface.js'
@@ -28,6 +28,11 @@ export async function IsRealPathIsDirAndExists(rPath: string) {
     }
     throw new FileError(HttpStatus.BAD_REQUEST, toErrorMessage(e))
   }
+}
+
+export function isNativeSpaceFilesRoot(space: SpaceEnv, directory: string): boolean {
+  // Only the native files root shares its top-level names with declared roots.
+  return space.inFilesRepository && !space.inPersonalSpace && directory === SpaceModel.getFilesPath(space.alias)
 }
 
 export function realPathFromSpace(user: UserModel, space: SpaceEnv, withBasePath: true): string[]
@@ -74,9 +79,9 @@ export function realPathFromSpace(user: UserModel, space: SpaceEnv, withBasePath
     throw new FileError(HttpStatus.FORBIDDEN, 'Location is not allowed')
   }
   const externalBasePathContainsInternalEntry =
-    Boolean(space.root?.externalPath || space.root?.file?.root?.id) && path.resolve(bPath).split(path.sep).some(isInternalTemporaryEntry)
-  const rootFilePathContainsInternalEntry = space.root?.file?.path?.split(/[/\\]/).some(isInternalTemporaryEntry)
-  if (externalBasePathContainsInternalEntry || rootFilePathContainsInternalEntry || isInternalTemporaryPath(bPath, rPath)) {
+    Boolean(space.root?.externalPath || space.root?.file?.root?.id) && path.resolve(bPath).split(path.sep).some(isInternalStorageEntry)
+  const rootFilePathContainsInternalEntry = space.root?.file?.path?.split(/[/\\]/).some(isInternalStorageEntry)
+  if (externalBasePathContainsInternalEntry || rootFilePathContainsInternalEntry || isInternalStoragePath(bPath, rPath)) {
     throw new FileError(HttpStatus.FORBIDDEN, 'Internal temporary locations are not accessible')
   }
   return withBasePath ? [bPath, rPath] : rPath
@@ -173,7 +178,7 @@ export async function existingTemporaryRootFromStorage(storageRoot: string): Pro
     await assertExternalTemporaryRoot(storageRoot, temporaryRoot)
     return temporaryRoot
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined
     throw error
   }
 }

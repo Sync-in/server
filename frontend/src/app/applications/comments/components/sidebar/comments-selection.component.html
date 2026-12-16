@@ -29,9 +29,10 @@
           </div>
           <div class="ms-auto align-self-center">
             @if (comment.author.isAuthor || comment.isFileOwner) {
-              <i (click)="onEditComment(comment)" role="button" class="fs-md">
-                <svg [lucideIcon]="icons.LucideSquarePen"></svg>
-              </i>
+              <button type="button" class="btn btn-xs btn-default" (click)="onEditComment(comment)"
+                      [attr.aria-label]="'Edit' | translate:locale.language">
+                <svg [lucideIcon]="icons.LucideSquarePen" aria-hidden="true"></svg>
+              </button>
             }
           </div>
         </div>

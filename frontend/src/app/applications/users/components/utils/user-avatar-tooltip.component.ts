@@ -1,4 +1,5 @@
 import { Component, computed, inject, input, ViewEncapsulation } from '@angular/core'
+import type { LucideIcon } from '@lucide/angular'
 import { LucideDynamicIcon, LucideLightbulb, LucideUserRoundKey, LucideUsersRound } from '@lucide/angular'
 import { L10N_LOCALE, L10nLocale, L10nTranslatePipe } from 'angular-l10n'
 import { OwnerType } from '../../interfaces/owner.interface'
@@ -74,7 +75,7 @@ import { MemberModel } from '../../models/member.model'
               [style.min-height.px]="24"
               [style.font-size.px]="12"
             >
-              <svg [lucideIcon]="userIcon()"></svg>
+              <svg [lucideIcon]="fallbackIcon() ?? userIcon()"></svg>
             </span>
           }
           <div class="user-avatar-tooltip-text">
@@ -101,12 +102,19 @@ export class UserAvatarTooltipComponent {
   readonly users = input<(OwnerType | MemberModel | any)[]>([])
   readonly isMember = input(false)
   readonly unknownUserAsInfo = input(false)
+  readonly fallbackIcon = input<LucideIcon>()
+  readonly fallbackLabel = input<string>()
   protected readonly locale = inject<L10nLocale>(L10N_LOCALE)
   protected readonly icons = { LucideUsersRound, LucideUserRoundKey, LucideLightbulb }
 
-  protected readonly tooltipUsers = computed<(OwnerType | MemberModel | any)[]>(() =>
-    this.users().length ? this.users() : this.user() ? [this.user()] : []
-  )
+  protected readonly tooltipUsers = computed<(OwnerType | MemberModel | any)[]>(() => {
+    const users = this.users()
+    if (users.length) return users
+
+    const user = this.user()
+    // A missing user still needs a row when there is a fallback label.
+    return user || this.fallbackLabel() ? [user] : []
+  })
 
   protected trackUser(index: number, user: OwnerType | MemberModel | any): string | number {
     return user?.mid ?? user?.id ?? user?.login ?? user?.name ?? index
@@ -127,7 +135,7 @@ export class UserAvatarTooltipComponent {
     if (user?.login) {
       return user?.fullName
     }
-    return this.unknownUserAsInfo() ? 'Info' : 'Administrator'
+    return this.fallbackLabel() ?? (this.unknownUserAsInfo() ? 'Info' : 'Administrator')
   }
 
   protected userSubtitle(user: OwnerType | MemberModel | any): string {

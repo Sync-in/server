@@ -18,7 +18,7 @@
 </div>
 @let clipboardFiles = files();
 @if (clipboardFiles.length) {
-  <div class="px-2 pt-2 pb-2 fs-xs">
+  <div class="selection-panel fs-sm">
     <app-files-summary [files]="clipboardFiles" class="mb-2"></app-files-summary>
     <div class="d-flex">
       <select [ngModel]="selectedAction()" (ngModelChange)="selectedAction.set($event)" class="form-select form-select-sm">
@@ -30,13 +30,13 @@
     </div>
   </div>
   <hr class="mx-0 my-1">
-  <div appAutoResize class="sidebar-item" [resizeOffset]="175">
+  <div appAutoResize class="selection-panel pt-1" [resizeOffset]="175">
     @for (f of clipboardFiles; track f.id) {
-      <div class="sidebar-item-container">
-        <div class="sidebar-item-content" [tooltip]="fileLocation(f)">
-          <img [src]="f.mimeUrl" alt="" height="28" width="28" (error)="f.fallBackMimeUrl()">
+      <div class="app-small-card rounded" [class.mb-1]="!$last">
+        <div class="d-flex align-items-center gap-2 py-1 px-1" [tooltip]="fileLocation(f)">
+          <img class="flex-shrink-0" [src]="f.mimeUrl" alt="" height="28" width="28" (error)="f.fallBackMimeUrl()">
           <div class="text-truncate fs-sm">{{ f.name }}</div>
-          <button (click)="remove(f)" class="btn btn-xs btn-default ms-auto">
+          <button (click)="remove(f)" class="btn btn-xs btn-default ms-auto flex-shrink-0">
             <svg class="fs-md" [lucideIcon]="icons.LucideX"></svg>
           </button>
         </div>

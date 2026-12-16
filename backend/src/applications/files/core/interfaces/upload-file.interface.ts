@@ -5,6 +5,7 @@ export interface UploadFileStreamLimiter {
   // Checks the expected final file size, including the current range offset.
   assertFinalSize: (bytes: number) => void
   consume: (bytes: number) => void
+  assertComplete: () => void
 }
 
 export interface UploadQuotaSnapshot {
