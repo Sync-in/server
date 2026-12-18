@@ -179,12 +179,13 @@ describe(FilesTrashRetention.name, () => {
 
   it('should insert changed records and mark unchanged records seen inside a batch', async () => {
     const runId = 'run-1'
-    vi.spyOn(service as any, 'getRecordMetadataByIds').mockResolvedValueOnce(
-      new Map([
-        [1, { path: 'file-1.txt', isDir: false }],
-        [2, { path: 'old.txt', isDir: false }]
-      ])
-    )
+    const unchangedId = 2 ** 53
+    db.execute.mockResolvedValueOnce([
+      [
+        { id: String(unchangedId), path: `file-${unchangedId}.txt`, isDir: false },
+        { id: 2, path: 'old.txt', isDir: false }
+      ]
+    ])
     const insertRecordSpy = vi
       .spyOn(service as any, 'insertRecord')
       .mockResolvedValueOnce(false)
@@ -192,13 +193,13 @@ describe(FilesTrashRetention.name, () => {
     const markRecordsSeenSpy = vi.spyOn(service as any, 'markRecordsSeen').mockResolvedValueOnce(true)
 
     await expect(
-      (service as any).indexTrashBatch('files_trash_user_1', runId, [fileTrash(1), fileTrash(2, { path: 'file-2.txt' }), fileTrash(3)])
+      (service as any).indexTrashBatch('files_trash_user_1', runId, [fileTrash(unchangedId), fileTrash(2, { path: 'file-2.txt' }), fileTrash(3)])
     ).resolves.toEqual({ indexedRecords: 2, errorRecords: 1 })
 
     expect(insertRecordSpy).toHaveBeenCalledTimes(2)
     expect(insertRecordSpy).toHaveBeenCalledWith('files_trash_user_1', expect.objectContaining({ id: 2 }), runId)
     expect(insertRecordSpy).toHaveBeenCalledWith('files_trash_user_1', expect.objectContaining({ id: 3 }), runId)
-    expect(markRecordsSeenSpy).toHaveBeenCalledWith('files_trash_user_1', [1], runId)
+    expect(markRecordsSeenSpy).toHaveBeenCalledWith('files_trash_user_1', [unchangedId], runId)
   })
 
   it('should reset deletedAt when an existing record metadata changes', async () => {

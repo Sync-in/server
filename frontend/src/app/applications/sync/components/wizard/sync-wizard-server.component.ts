@@ -43,7 +43,7 @@ export class SyncWizardServerComponent {
   private readonly rootPaths: SyncWizardPath[] = [
     this.userService.userHavePermission(USER_PERMISSION.PERSONAL_SPACE)
       ? new SyncWizardPath({
-          id: 0,
+          id: SPACES_PATH.PERSONAL,
           name: this.layout.translateString(SPACES_TITLE.PERSONAL_SPACE),
           path: `${SPACES_PATH.FILES}/${SPACES_PATH.PERSONAL}`,
           icon: SPACES_ICON.PERSONAL,
@@ -54,7 +54,7 @@ export class SyncWizardServerComponent {
       : null,
     this.userService.userHavePermission(USER_PERMISSION.SPACES)
       ? new SyncWizardPath({
-          id: -1,
+          id: SPACES_PATH.SPACES,
           name: this.layout.translateString(SPACES_TITLE.COLLABORATIVE_SPACES),
           path: SPACES_PATH.SPACES,
           icon: SPACES_ICON.SPACES,
@@ -65,7 +65,7 @@ export class SyncWizardServerComponent {
       : null,
     this.userService.userHavePermission(USER_PERMISSION.SHARES)
       ? new SyncWizardPath({
-          id: -2,
+          id: SPACES_PATH.SHARES,
           name: this.layout.translateString(SPACES_TITLE.SHARES),
           path: SPACES_PATH.SHARES,
           icon: SPACES_ICON.SHARES,

@@ -876,7 +876,7 @@ export class SharesQueries {
           ELSE COALESCE(${sourceSpace.versionsEnabled}, ${spaces.versionsEnabled}, ${users.versionsEnabled}, TRUE)
           END`.as('contextVersionsEnabled'),
         permissions: sharesMembers.permissions,
-        rootId: sql`${files.id}`.as('rootId'),
+        rootId: sql`${files.id}`.mapWith(files.id).as('rootId'),
         rootOwnerId: sql`${users.id}`.as('rootOwnerId'),
         rootOwnerLogin: users.login,
         rootSpaceId: sql`${spaces.id}`.as('rootSpaceId'),
@@ -1126,7 +1126,9 @@ export class SharesQueries {
       )`
     const selectFile = {
       id: sql`IF (${shares.fileId} IS NULL AND ${shareRootFile.id} IS NOT NULL,
-                  ${shareRootFile.id}, ${files.id})`.as('fileId'),
+                  ${shareRootFile.id}, ${files.id})`
+        .mapWith(files.id)
+        .as('fileId'),
       ownerId: sql`IF (${shares.spaceId} IS NOT NULL,
                        NULL, ${files.ownerId})`.as('fileOwnerId'),
       name: sql`IF (${shares.fileId} IS NULL AND ${spacesRoots.id} IS NOT NULL,

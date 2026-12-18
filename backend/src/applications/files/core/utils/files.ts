@@ -85,11 +85,24 @@ export function sanitizeName(name: string): string {
     .replace(/^\s+|[. ]+$/g, '') // trimStart + trimEnd + strip trailing dots
 }
 
-export function isValidFileReferenceId(fileId: unknown): fileId is number {
-  return typeof fileId === 'number' && Number.isInteger(fileId) && (fileId < 0 || (fileId > 0 && Number.isSafeInteger(fileId)))
+// Maximum value of the SQL BIGINT UNSIGNED column files.id (2^64 - 1).
+const MAX_FILE_REFERENCE_ID = 0xffff_ffff_ffff_ffffn
+const FILE_ID_DIGITS_PATTERN = /^[1-9]\d{0,19}$/
+
+export function isProvisionalFileId(fileId: string | null | undefined): boolean {
+  // Provisional IDs encode the inode as a negative decimal string and are resolved by path.
+  return fileId?.startsWith('-') === true
 }
 
-export function assertValidFileReferenceId(fileId: number | undefined): asserts fileId is number {
+export function isValidFileId(fileId: unknown): fileId is string {
+  return typeof fileId === 'string' && FILE_ID_DIGITS_PATTERN.test(fileId) && BigInt(fileId) <= MAX_FILE_REFERENCE_ID
+}
+
+export function isValidFileReferenceId(fileId: unknown): fileId is string {
+  return isValidFileId(fileId) || (typeof fileId === 'string' && isProvisionalFileId(fileId) && FILE_ID_DIGITS_PATTERN.test(fileId.slice(1)))
+}
+
+export function assertValidFileReferenceId(fileId: string | null | undefined): asserts fileId is string {
   if (!isValidFileReferenceId(fileId)) {
     throw new HttpException('Invalid file id', HttpStatus.BAD_REQUEST)
   }
@@ -312,7 +325,7 @@ export async function getProps(rPath: string, fPath?: string, isDir?: boolean): 
   const stats = await fs.stat(rPath)
   const isDirectory = isDir === undefined ? stats.isDirectory() : isDir
   return {
-    id: -stats.ino, // use negative number to avoid conflicts with existing database ids
+    id: String(-stats.ino),
     path: dirName(fPath !== undefined ? fPath : rPath),
     name: fileName(fPath !== undefined ? fPath : rPath),
     isDir: isDirectory,

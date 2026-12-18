@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { integerNumberSchema } from '../../../configuration/config.schema.js'
+import { fileReferenceIdSchema } from '../../files/core/schemas/files-validation.schema.js'
 import { sanitizeName, sanitizePath } from '../../files/core/utils/files.js'
 import { createOrUpdateLinkSchema } from '../../links/dto/create-or-update-link.dto.js'
 import { MEMBER_TYPE, MEMBER_TYPE_REVERSE } from '../../users/constants/member.js'
@@ -46,7 +47,7 @@ export const shareParentSchema = z.object({
 export type ShareParentDto = z.infer<typeof shareParentSchema>
 
 export const shareFileSchema = z.object({
-  id: integerNumberSchema,
+  id: fileReferenceIdSchema.nullish(),
   ownerId: z.number().nullish(),
   path: z.string().min(1),
   permissions: z.string().nullish(),
@@ -116,9 +117,9 @@ export const createOrUpdateShareSchema = createOrUpdateShareBaseSchema.transform
   if (file === undefined) return { ...shareProps, externalPath: null }
   if (file === null) return { ...shareProps, externalPath: null, file: null }
 
-  // External space roots have no file id; preserve the former ValidateIf(file?.id) behavior.
+  // External space roots have no file id and skip file validation.
   const shareFile = file as ShareFileDto
-  if (!shareFile.id) return { ...shareProps, externalPath: null, file: shareFile }
+  if (shareFile.id == null) return { ...shareProps, externalPath: null, file: shareFile }
 
   const result = shareFileSchema.safeParse(file)
   if (!result.success) {

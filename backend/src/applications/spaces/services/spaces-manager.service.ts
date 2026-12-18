@@ -423,7 +423,7 @@ export class SpacesManager {
     } else {
       const currentUserRoots: SpaceRootProps[] = spaceRoots.filter((r) => r.owner?.id === user.id)
       await this.updateRoots(user, space, currentUserRoots, userRoots, aliases, names)
-      return this.spacesQueries.getSpaceRoots(spaceId, user.id)
+      return this.getUserRoots(user, spaceId)
     }
   }
 
@@ -757,7 +757,8 @@ export class SpacesManager {
         rExists = curRoots.find((cr) => cr.externalPath && externalPath.startsWith(cr.externalPath))
       } else {
         rExists = curRoots.find(
-          (cr) => cr.file?.id === r.file.id || (cr.owner?.id === r.owner.id && cr.file?.path && r.file.path.startsWith(cr.file.path))
+          (cr) =>
+            (r.file.id != null && cr.file?.id === r.file.id) || (cr.owner?.id === r.owner.id && cr.file?.path && r.file.path.startsWith(cr.file.path))
         )
       }
       if (rExists) {

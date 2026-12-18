@@ -254,7 +254,7 @@ export function dbFileFromSpace(userId: number, space: SpaceEnv): FileDBProps {
   } else if (space.root?.externalPath) {
     // external path from space or share
     dbFile.spaceId = space.inSharesRepository ? null : space.id
-    dbFile.spaceExternalRootId = space.inSharesRepository ? null : space.root.id
+    dbFile.spaceExternalRootId = !space.inSharesRepository && typeof space.root.id === 'number' ? space.root.id : null
     if (space.inSharesRepository) {
       // in this case space.id is the share.id
       // if the `externalParentShareId` property is defined, the external child share must use its highest parent share id

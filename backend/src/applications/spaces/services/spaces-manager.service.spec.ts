@@ -128,10 +128,10 @@ describe(SpacesManager.name, () => {
     })
     expect(createOrUpdateSpaceDto.name).toEqual('foobar')
     expect(createOrUpdateSpaceDto.alias).toEqual('bar')
-    const spaceRootFileDto = spaceRootFileSchema.parse({ id: 0, path: '../../foo/bar' })
+    const spaceRootFileDto = spaceRootFileSchema.parse({ id: '-1', path: '../../foo/bar' })
     expect(spaceRootFileDto.path).toEqual('foo/bar')
     const spaceRootFileDto2 = spaceRootFileSchema.parse({
-      id: 0,
+      id: '-1',
       path: `${SPACE_REPOSITORY.FILES}/${SPACE_ALIAS.PERSONAL}/../../../foo/bar`
     })
     expect(spaceRootFileDto2.path).toEqual('foo/bar')
@@ -238,7 +238,7 @@ describe(SpacesManager.name, () => {
         id: 1,
         alias: 'document',
         name: 'document',
-        file: { id: 0, path: '/foo', inTrash: false },
+        file: { id: null, path: '/foo', inTrash: false },
         owner: { id: 0, login: userTest.login },
         permissions: SPACE_ALL_OPERATIONS
       }

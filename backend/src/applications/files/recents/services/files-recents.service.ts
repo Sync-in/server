@@ -59,13 +59,14 @@ export class FilesRecents {
     if (!this.isRecentFile(file, this.getMinRecentMtime())) return
 
     // Match the identity produced while browsing: prefer the database id, otherwise keep the negative inode.
-    file.id = (await this.filesQueries.getSpaceFileId(file, space.dbFile, { withDir: false })) ?? file.id
+    const fileId = (await this.filesQueries.getSpaceFileId(file, space.dbFile, { withDir: false })) ?? file.id
+    if (!this.isStorableId(fileId)) return
     const location: FileRecentLocation = {
       ...this.getRepositoryLocation(user.id, space.id, space.inPersonalSpace, space.inSharesRepository),
       path: path.dirname(space.url)
     }
     await this.filesQueries.upsertRecent(location, {
-      id: file.id,
+      id: fileId,
       name: file.name,
       mtime: file.mtime,
       mime: file.mime,
@@ -76,11 +77,11 @@ export class FilesRecents {
   private toRecents(space: SpaceEnv, location: FileRecentLocation, files: FileProps[]): FileRecent[] {
     const minMtime = this.getMinRecentMtime()
     // FileProps.id is the browser identity: database id when available, otherwise negative inode.
-    const recents = new Map<number, FileRecent>()
+    const recents = new Map<FileRecent['id'], FileRecent>()
     for (const file of files) {
-      if (!this.isRecentFile(file, minMtime)) continue
-      recents.set(file.id!, {
-        id: file.id!,
+      if (!this.isRecentFile(file, minMtime) || !this.isStorableId(file.id)) continue
+      recents.set(file.id, {
+        id: file.id,
         name: file.name,
         mtime: file.mtime,
         mime: file.mime,
@@ -136,6 +137,16 @@ export class FilesRecents {
   private isRecentFile(file: FileProps, minMtime: number): boolean {
     // only keep non-empty files modified within the retention period
     return !file.isDir && file.size > 0 && file.mtime > minMtime
+  }
+
+  private isStorableId(fileId: FileProps['id']): fileId is FileRecent['id'] {
+    if (fileId == null) return false
+    try {
+      // Check the signed SQL range before an out-of-range ID can fail a batch insert.
+      return BigInt.asIntN(64, BigInt(fileId)).toString() === fileId
+    } catch {
+      return false
+    }
   }
 
   private getRepositoryLocation(

@@ -103,7 +103,7 @@ export class SpaceManageRootsComponent {
       // ExternalFilePathEvent
       root.externalPath = file.externalPath
       root.owner = { id: null, login: null, email: null, fullName: null } as OwnerType
-      root.file = { id: 0, path: null, mime: null } as FileTreeEvent
+      root.file = { id: null, path: null, mime: null }
     } else {
       // FileTreeEvent
       root.externalPath = null

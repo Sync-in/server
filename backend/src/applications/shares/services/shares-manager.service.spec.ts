@@ -178,7 +178,7 @@ describe(SharesManager.name, () => {
         enabled: true,
         externalPath: null,
         file: {
-          id: 42,
+          id: '42',
           ownerId: null,
           path: 'root/file.txt',
           space: { alias: 'space-1', root: { alias: 'root' } }

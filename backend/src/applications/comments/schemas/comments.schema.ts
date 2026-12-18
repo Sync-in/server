@@ -1,5 +1,6 @@
 import { Column, SQL, sql } from 'drizzle-orm'
 import { bigint, datetime, index, mysqlTable, text } from 'drizzle-orm/mysql-core'
+import { bigIntColumn } from '../../../infrastructure/database/columns.js'
 import { files } from '../../files/core/schemas/files.schema.js'
 import { users } from '../../users/schemas/users.schema.js'
 
@@ -18,7 +19,7 @@ export const comments = mysqlTable(
     userId: bigint('userId', { mode: 'number', unsigned: true })
       .references(() => users.id, { onDelete: 'cascade' })
       .notNull(),
-    fileId: bigint('fileId', { mode: 'number', unsigned: true })
+    fileId: bigIntColumn('fileId', { mode: 'string', unsigned: true })
       .references(() => files.id, { onDelete: 'cascade' })
       .notNull(),
     content: text().notNull(),

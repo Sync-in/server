@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm'
 import { bigint, datetime, index, mysqlTable, primaryKey } from 'drizzle-orm/mysql-core'
+import { bigIntColumn } from '../../../../infrastructure/database/columns.js'
 import { users } from '../../../users/schemas/users.schema.js'
 import { files } from '../../core/schemas/files.schema.js'
 
@@ -9,7 +10,7 @@ export const filesFavorites = mysqlTable(
     userId: bigint('userId', { mode: 'number', unsigned: true })
       .references(() => users.id, { onDelete: 'cascade' })
       .notNull(),
-    fileId: bigint('fileId', { mode: 'number', unsigned: true })
+    fileId: bigIntColumn('fileId', { mode: 'string', unsigned: true })
       .references(() => files.id, { onDelete: 'cascade' })
       .notNull(),
     createdAt: datetime('createdAt', { mode: 'date' })

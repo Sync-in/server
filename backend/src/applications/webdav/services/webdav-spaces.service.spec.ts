@@ -181,7 +181,7 @@ describe(WebDAVSpaces.name, () => {
   describe('propfind - files listing (shares list)', () => {
     it('yields shares root and children when inSharesList=true and depth=1', async () => {
       vi.mocked(spacesBrowser.browse).mockResolvedValue({
-        files: [{ id: 1, name: 'doc.txt', isDir: false, size: 12, ctime: 1, mtime: 2, mime: 'text/plain' }]
+        files: [{ id: '1', name: 'doc.txt', isDir: false, size: 12, ctime: 1, mtime: 2, mime: 'text/plain' }]
       } as never)
 
       const req = {
@@ -212,7 +212,7 @@ describe(WebDAVSpaces.name, () => {
     it('yields current directory and children when path exists and is dir', async () => {
       vi.mocked(isPathExists).mockResolvedValue(true)
       vi.mocked(getProps).mockResolvedValue({
-        id: 100,
+        id: '-100',
         name: 'current',
         isDir: true,
         size: 0,
@@ -222,7 +222,7 @@ describe(WebDAVSpaces.name, () => {
       } as never)
       vi.mocked(isPathIsDir).mockResolvedValue(true)
       vi.mocked(spacesBrowser.browse).mockResolvedValue({
-        files: [{ id: 2, name: 'child.txt', isDir: false, size: 1, ctime: 1, mtime: 2, mime: 'text/plain' }]
+        files: [{ id: '2', name: 'child.txt', isDir: false, size: 1, ctime: 1, mtime: 2, mime: 'text/plain' }]
       } as never)
 
       const req = {
@@ -238,7 +238,7 @@ describe(WebDAVSpaces.name, () => {
     it('does not list children when path exists but is not a directory', async () => {
       vi.mocked(isPathExists).mockResolvedValue(true)
       vi.mocked(getProps).mockResolvedValue({
-        id: 101,
+        id: '-101',
         name: 'current',
         isDir: false,
         size: 123,

@@ -5,8 +5,8 @@ import { resolveFileLocation } from '../components/utils/file-location.utils'
 import { defaultMimeUrl, getAssetsMimeUrl, mimeDirectory, mimeDirectoryShare } from '../files.constants'
 import type { FileLocationProps, FileLocationRepository } from '../interfaces/file-location.interface'
 
-export abstract class FileLocationModel {
-  id: number
+export abstract class FileLocationModel<TId extends number | string = number> {
+  id: TId
   path: string
   name: string
   mime: string
@@ -22,7 +22,7 @@ export abstract class FileLocationModel {
   iconClass: 'primary' | 'purple' = 'primary'
   showedPath: string
 
-  protected constructor(props: Partial<FileLocationProps>, repository?: FileLocationRepository) {
+  protected constructor(props: Partial<FileLocationProps<TId>>, repository?: FileLocationRepository) {
     Object.assign(this, props)
     const location = resolveFileLocation(this.path, { repository, displayRootName: this.displayRootName })
     this.showedPath = location?.relativePath ?? this.path

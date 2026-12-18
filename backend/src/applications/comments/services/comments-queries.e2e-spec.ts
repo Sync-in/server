@@ -6,7 +6,7 @@ import type { Cache } from '../../../infrastructure/cache/cache.service.js'
 import { DB_TOKEN_PROVIDER } from '../../../infrastructure/database/constants.js'
 import { DatabaseModule } from '../../../infrastructure/database/database.module.js'
 import type { DBSchema } from '../../../infrastructure/database/interfaces/database.interface.js'
-import { dbGetInsertedId } from '../../../infrastructure/database/utils.js'
+import { dbGetInsertedId, dbGetInsertedUnsignedId } from '../../../infrastructure/database/utils.js'
 import { files } from '../../files/core/schemas/files.schema.js'
 import { FilesQueries } from '../../files/core/services/files-queries.service.js'
 import { sharesMembers } from '../../shares/schemas/shares-members.schema.js'
@@ -66,17 +66,17 @@ describe('Comments queries (e2e)', () => {
       })
     )
 
-    const rootFileId = dbGetInsertedId(await db.insert(files).values({ ownerId, path: '.', name: rootName, isDir: true }))
-    const anchoredFileId = dbGetInsertedId(
+    const rootFileId = dbGetInsertedUnsignedId(await db.insert(files).values({ ownerId, path: '.', name: rootName, isDir: true }))
+    const anchoredFileId = dbGetInsertedUnsignedId(
       await db
         .insert(files)
         .values({ ownerId, path: `${caseEquivalentRootName}/${nestedName}`, name: 'anchored.txt', isDir: false, mime: 'text/plain' })
     )
-    const siblingFileId = dbGetInsertedId(
+    const siblingFileId = dbGetInsertedUnsignedId(
       await db.insert(files).values({ ownerId, path: `${siblingRootName}/${nestedName}`, name: 'outside.txt', isDir: false, mime: 'text/plain' })
     )
     spaceId = dbGetInsertedId(await db.insert(spaces).values({ alias: spaceAlias, name: 'Comments space' }))
-    const nativeFileId = dbGetInsertedId(
+    const nativeFileId = dbGetInsertedUnsignedId(
       await db.insert(files).values({ spaceId, path: 'native-folder', name: 'native.txt', isDir: false, mime: 'text/plain' })
     )
     await db.insert(spacesRoots).values({ spaceId, fileId: rootFileId, alias: 'anchor', name: 'Anchor' })

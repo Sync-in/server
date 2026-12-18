@@ -14,7 +14,7 @@ import type { Entries } from '../../../common/interfaces.js'
 import { createSlug, intersectPermissions, InvalidSlugError } from '../../../common/shared.js'
 import type { FileProps } from '../../files/core/interfaces/file-props.interface.js'
 import { FileError } from '../../files/core/models/file-error.js'
-import { checkExternalPath, getProps, isPathExists, removeFiles } from '../../files/core/utils/files.js'
+import { checkExternalPath, getProps, isPathExists, isProvisionalFileId, removeFiles } from '../../files/core/utils/files.js'
 import { LINK_TYPE } from '../../links/constants/links.js'
 import type { CreateOrUpdateLinkDto } from '../../links/dto/create-or-update-link.dto.js'
 import type { LinkGuest } from '../../links/interfaces/link-guest.interface.js'
@@ -158,13 +158,14 @@ export class SharesManager {
       /* SPACES CASE */
       share.externalPath = null
       share.ownerId = user.id
+      const selectedFileId = createOrUpdateShareDto.file!.id
       if (createOrUpdateShareDto.file!.ownerId) {
         /* PERSONAL SPACE CASE */
         // check file
-        if (createOrUpdateShareDto.file!.ownerId === user.id && createOrUpdateShareDto.file!.id > 0) {
+        if (createOrUpdateShareDto.file!.ownerId === user.id && selectedFileId != null && !isProvisionalFileId(selectedFileId)) {
           // When a user shares a root space they own, it is recommended to create the share from their personal space.
           // `file.path` come from a root space with a custom name (invalid in the personal space context); if so, retrieve the original path.
-          const f = await this.spacesQueries.getUserFile(user.id, createOrUpdateShareDto.file!.id)
+          const f = await this.spacesQueries.getUserFile(user.id, selectedFileId)
           if (f) createOrUpdateShareDto.file!.path = f.path
         }
         const realPath = path.join(user.filesPath, createOrUpdateShareDto.file!.path)
@@ -172,7 +173,7 @@ export class SharesManager {
           this.logger.warn({ tag: this.createShare.name, msg: `location does not exist : ${realPath}` })
           throw new HttpException('The location does not exist', HttpStatus.NOT_FOUND)
         }
-        const fileProps: FileProps = { ...(await getProps(realPath, createOrUpdateShareDto.file!.path)), id: createOrUpdateShareDto.file!.id }
+        const fileProps: FileProps = { ...(await getProps(realPath, createOrUpdateShareDto.file!.path)), id: selectedFileId ?? undefined }
         share.fileId = await this.spacesQueries.getOrCreateUserFile(user.id, fileProps)
       } else if (createOrUpdateShareDto.file!.space?.alias) {
         /* SPACE CASE */
@@ -220,19 +221,19 @@ export class SharesManager {
           throw new HttpException('The location does not exist', HttpStatus.NOT_FOUND)
         }
         share.spaceId = space.id
-        share.spaceRootId = space.root?.id || null
+        share.spaceRootId = typeof space.root?.id === 'number' ? space.root.id || null : null
         // define share.fileId
         // if the file is the same as the space root, ignores share.fileId and only uses spaceId and spaceRootId
         const isExternalSpaceRoot =
-          (createOrUpdateShareDto.file?.id as number) < 0 &&
+          isProvisionalFileId(selectedFileId) &&
           createOrUpdateShareDto.file?.path === createOrUpdateShareDto.file?.space?.root?.alias &&
           createOrUpdateShareDto.file?.space?.root?.alias === spacePermissions.root?.alias &&
           createOrUpdateShareDto.file?.space?.root?.name === spacePermissions.root?.name
-        const isSpaceRoot = Number(createOrUpdateShareDto.file!.id) === Number(spacePermissions.root?.file?.id)
+        const isSpaceRoot = selectedFileId != null && selectedFileId === spacePermissions.root?.file?.id?.toString()
         if (!isSpaceRoot && !isExternalSpaceRoot) {
-          const fileProps: FileProps = { ...(await getProps(space.realPath, space.dbFile.path)), id: undefined }
+          const fileProps = await getProps(space.realPath, space.dbFile.path)
           // get or create file id
-          share.fileId = await this.spacesQueries.getOrCreateSpaceFile(createOrUpdateShareDto.file!.id, fileProps, space.dbFile, {
+          share.fileId = await this.spacesQueries.getOrCreateSpaceFile(selectedFileId!, fileProps, space.dbFile, {
             rejectIdMismatch: true
           })
         }
@@ -398,19 +399,21 @@ export class SharesManager {
     }
 
     /* Manage the case where the child share is created from the parent share itself */
+    const selectedFileId = createOrUpdateShareDto.file!.id
     // special case, the parent share is directly linked to the space root file
     const isLinkedToShareSpaceRoot =
       pShareEnv.fileId === null &&
-      Number(createOrUpdateShareDto.file!.id) === Number(pSharePermissions.root?.id) &&
+      selectedFileId != null &&
+      selectedFileId === pSharePermissions.root?.id?.toString() &&
       createOrUpdateShareDto.file!.path === '.'
     // special case, the parent share is directly linked to the share with an external path
     const isLinkedToShareExternalPath =
-      createOrUpdateShareDto.file!.id < 0 && !!pShareEnv.root!.externalPath && createOrUpdateShareDto.file!.path === '.'
-    let fileId: number | null = null
+      isProvisionalFileId(selectedFileId) && !!pShareEnv.root!.externalPath && createOrUpdateShareDto.file!.path === '.'
+    let fileId: Share['fileId'] = null
     if (!isLinkedToShareSpaceRoot && !isLinkedToShareExternalPath) {
       // fileId is mandatory for a file in a child share
-      const fileProps: FileProps = { ...(await getProps(pShareEnv.realPath, pShareEnv.dbFile.path)), id: undefined }
-      fileId = await this.spacesQueries.getOrCreateSpaceFile(createOrUpdateShareDto.file!.id, fileProps, pShareEnv.dbFile, {
+      const fileProps = await getProps(pShareEnv.realPath, pShareEnv.dbFile.path)
+      fileId = await this.spacesQueries.getOrCreateSpaceFile(selectedFileId!, fileProps, pShareEnv.dbFile, {
         rejectIdMismatch: true
       })
     }

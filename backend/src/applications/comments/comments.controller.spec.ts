@@ -22,8 +22,11 @@ describe(CommentsController.name, () => {
   const user: any = { id: 'user-1' }
   const space: any = { id: 'space-1' }
 
-  const commentsSample = [{ id: 'c1' }, { id: 'c2' }] as any
-  const commentSample = { id: 'c1', text: 'hello' } as any
+  const commentsSample = [
+    { id: 1, fileId: '9007199254740993' },
+    { id: 2, fileId: '9007199254740993' }
+  ] as any
+  const commentSample = { id: 1, fileId: '9007199254740993', content: 'hello' } as any
 
   const commentsManagerMock: Mocked<CommentsManager> = {
     getComments: vi.fn(),
@@ -72,34 +75,37 @@ describe(CommentsController.name, () => {
 
     expect(commentsManager.getComments).toHaveBeenCalledTimes(1)
     expect(commentsManager.getComments).toHaveBeenCalledWith(user, space)
-    expect(res).toEqual(commentsSample)
+    expect(res).toEqual([
+      { id: 1, fileId: '9007199254740993' },
+      { id: 2, fileId: '9007199254740993' }
+    ])
   })
 
   it('createFromSpace calls CommentsManager.createComment and returns the created comment', async () => {
-    const dto: any = { text: 'new comment' }
+    const dto = { fileId: '-42', content: 'new comment' }
     commentsManager.createComment.mockResolvedValueOnce(commentSample)
 
     const res = await commentsController.createFromSpace(user, space, dto)
 
     expect(commentsManager.createComment).toHaveBeenCalledTimes(1)
     expect(commentsManager.createComment).toHaveBeenCalledWith(user, space, dto)
-    expect(res).toEqual(commentSample)
+    expect(res).toEqual({ id: 1, fileId: '9007199254740993', content: 'hello' })
   })
 
   it('updateFromSpace calls CommentsManager.updateComment and returns the updated comment', async () => {
-    const dto: any = { id: 'c1', text: 'updated' }
-    const updated = { id: 'c1', text: 'updated' } as any
+    const dto = { commentId: 1, fileId: '9007199254740993', content: 'updated' }
+    const updated = { ...commentSample, content: 'updated' }
     commentsManager.updateComment.mockResolvedValueOnce(updated)
 
     const res = await commentsController.updateFromSpace(user, space, dto)
 
     expect(commentsManager.updateComment).toHaveBeenCalledTimes(1)
     expect(commentsManager.updateComment).toHaveBeenCalledWith(user, space, dto)
-    expect(res).toEqual(updated)
+    expect(res).toEqual({ id: 1, fileId: '9007199254740993', content: 'updated' })
   })
 
   it('deleteFromSpace calls CommentsManager.deleteComment', async () => {
-    const dto: any = { id: 'c1' }
+    const dto = { commentId: 1, fileId: '9007199254740993' }
     commentsManager.deleteComment.mockResolvedValueOnce(undefined)
 
     await expect(commentsController.deleteFromSpace(user, space, dto)).resolves.toBeUndefined()

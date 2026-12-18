@@ -255,7 +255,7 @@ describe(SpacesBrowser.name, () => {
       browsePermissions: vi.fn().mockReturnValue('a:m')
     } as unknown as SpaceEnv
     const hiddenFSFile = { name: '.hidden', path: '', size: 1 }
-    const hiddenDBFile = { id: 1, name: '.hidden', path: '', size: 1 }
+    const hiddenDBFile = { id: '9007199254740993', name: '.hidden', path: '', size: 1 }
     vi.spyOn(spacesBrowserService as any, 'parseFS').mockResolvedValue([hiddenFSFile])
     vi.spyOn(spacesBrowserService as any, 'parseDB').mockResolvedValue([hiddenDBFile])
     vi.spyOn(spacesBrowserService as any, 'parseRootFiles').mockResolvedValue([])
@@ -280,7 +280,7 @@ describe(SpacesBrowser.name, () => {
       browsePermissions: vi.fn().mockReturnValue('a:m')
     } as unknown as SpaceEnv
     const hiddenFSFile = { name: '.hidden', path: '', size: 1 }
-    const hiddenDBFile = { id: 1, name: '.hidden', path: '', size: 1 }
+    const hiddenDBFile = { id: '1', name: '.hidden', path: '', size: 1 }
     vi.spyOn(spacesBrowserService as any, 'parseFS').mockResolvedValue([hiddenFSFile])
     vi.spyOn(spacesBrowserService as any, 'parseDB').mockResolvedValue([hiddenDBFile])
     vi.spyOn(spacesBrowserService as any, 'parseRootFiles').mockResolvedValue([])
@@ -302,7 +302,7 @@ describe(SpacesBrowser.name, () => {
       inTrashRepository: false,
       browsePermissions: vi.fn().mockReturnValue('a:m')
     } as unknown as SpaceEnv
-    const hiddenDBFile = { id: 1, name: '.hidden', path: '', size: 1 }
+    const hiddenDBFile = { id: '1', name: '.hidden', path: '', size: 1 }
     vi.spyOn(spacesBrowserService as any, 'parseFS').mockResolvedValue([])
     vi.spyOn(spacesBrowserService as any, 'parseDB').mockResolvedValue([hiddenDBFile])
     vi.spyOn(spacesBrowserService as any, 'parseRootFiles').mockResolvedValue([])

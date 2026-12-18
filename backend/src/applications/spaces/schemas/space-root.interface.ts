@@ -8,7 +8,6 @@ export interface SpaceRoot extends SpaceRootSchema {
   name: string
   spaceId: number
   ownerId: number
-  fileId: number
   externalPath: string
   permissions: string
   createdAt: Date

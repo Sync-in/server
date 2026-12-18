@@ -187,12 +187,14 @@ export class FilesScheduler {
           DELETE
           FROM ${filesRecents}
           WHERE ${fk} IS NOT NULL
+            AND ${filesRecents.id} IS NOT NULL
             AND (${fk}, ${filesRecents.id}) NOT IN (SELECT repositoryId, id
                            FROM (SELECT ${fk} AS repositoryId,
                                         id,
                                         ROW_NUMBER() OVER (PARTITION BY ${fk} ORDER BY ${filesRecents.mtime} DESC) AS rn
                                  FROM ${filesRecents}
-                                 WHERE ${fk} IS NOT NULL) AS ranked
+                                 WHERE ${fk} IS NOT NULL
+                                   AND ${filesRecents.id} IS NOT NULL) AS ranked
                            WHERE ranked.rn <= ${keepNumber})
         `)
         nbCleared += r.affectedRows

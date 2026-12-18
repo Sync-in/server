@@ -6,7 +6,7 @@ import type { Cache } from '../../../infrastructure/cache/cache.service.js'
 import { DB_TOKEN_PROVIDER } from '../../../infrastructure/database/constants.js'
 import { DatabaseModule } from '../../../infrastructure/database/database.module.js'
 import type { DBSchema } from '../../../infrastructure/database/interfaces/database.interface.js'
-import { dbGetInsertedId } from '../../../infrastructure/database/utils.js'
+import { dbGetInsertedId, dbGetInsertedUnsignedId } from '../../../infrastructure/database/utils.js'
 import { files } from '../../files/core/schemas/files.schema.js'
 import type { FilesQueries } from '../../files/core/services/files-queries.service.js'
 import { spacesRoots } from '../../spaces/schemas/spaces-roots.schema.js'
@@ -134,11 +134,11 @@ describe('Shares queries (e2e)', () => {
       { shareId: malformedChildId, userId: actorId, permissions: 'd:m' }
     ])
 
-    const pathRootFileId = dbGetInsertedId(await db.insert(files).values({ ownerId, path: '.', name: pathRootName, isDir: true }))
-    const spaceTargetFileId = dbGetInsertedId(
+    const pathRootFileId = dbGetInsertedUnsignedId(await db.insert(files).values({ ownerId, path: '.', name: pathRootName, isDir: true }))
+    const spaceTargetFileId = dbGetInsertedUnsignedId(
       await db.insert(files).values({ ownerId, path: `${pathRootName.toUpperCase()}/${pathRootName}`, name: 'space-target.txt', isDir: false })
     )
-    const movedSpaceTargetFileId = dbGetInsertedId(
+    const movedSpaceTargetFileId = dbGetInsertedUnsignedId(
       await db.insert(files).values({ ownerId, path: `${pathRootName}/before-move`, name: 'space-moved.txt', isDir: false })
     )
     pathSpaceId = dbGetInsertedId(await db.insert(spaces).values({ alias: `e2e-share-path-space-${suffix}`, name: 'Share path space' }))
@@ -180,8 +180,10 @@ describe('Shares queries (e2e)', () => {
     )
     await db.update(files).set({ path: movedPathRootName }).where(eq(files.id, movedSpaceTargetFileId))
 
-    const parentFileId = dbGetInsertedId(await db.insert(files).values({ ownerId, path: pathRootName, name: parentDirectoryName, isDir: true }))
-    const childFileId = dbGetInsertedId(
+    const parentFileId = dbGetInsertedUnsignedId(
+      await db.insert(files).values({ ownerId, path: pathRootName, name: parentDirectoryName, isDir: true })
+    )
+    const childFileId = dbGetInsertedUnsignedId(
       await db.insert(files).values({
         ownerId,
         path: `${pathRootName.toUpperCase()}/${parentDirectoryName.toUpperCase()}/${parentDirectoryName}`,
@@ -189,7 +191,7 @@ describe('Shares queries (e2e)', () => {
         isDir: false
       })
     )
-    const movedChildFileId = dbGetInsertedId(
+    const movedChildFileId = dbGetInsertedUnsignedId(
       await db.insert(files).values({ ownerId, path: `${pathRootName}/${parentDirectoryName}/before-move`, name: 'child-moved.txt', isDir: false })
     )
     parentFileShareId = dbGetInsertedId(
@@ -337,7 +339,7 @@ describe('Shares queries (e2e)', () => {
     const listedShares = await sharesQueries.listShares({ id: ownerId, isAdmin: false } as UserModel)
 
     expect(listedShares.find(({ id }) => id === spaceFileShareId)).toMatchObject({
-      file: { path: `${pathRootName}/space-target.txt` }
+      file: { id: expect.any(String), path: `${pathRootName}/space-target.txt` }
     })
     expect(listedShares.find(({ id }) => id === childFileShareId)).toMatchObject({
       file: { path: 'notes[/child.txt' }

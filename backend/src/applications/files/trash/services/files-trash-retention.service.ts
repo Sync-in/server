@@ -243,10 +243,12 @@ export class FilesTrashRetention {
     if (!ids.length) {
       return new Map()
     }
-    const [r]: { id: number; path: string; isDir: boolean }[][] = (await this.db.execute(
+    const [r]: { id: number | string; path: string; isDir: boolean }[][] = (await this.db.execute(
       sql`SELECT id, path, isDir FROM ${sql.identifier(tableName)} WHERE id IN (${idsSqlList(ids)})`
     )) as MySqlQueryResult
-    return new Map(r.map((row) => [row.id, { path: row.path, isDir: Boolean(row.isDir) }] satisfies [FileTrash['id'], FileTrashRecordMetadata]))
+    return new Map(
+      r.map((row) => [Number(row.id), { path: row.path, isDir: Boolean(row.isDir) }] satisfies [FileTrash['id'], FileTrashRecordMetadata])
+    )
   }
 
   private async markRecordsSeen(tableName: string, ids: number[], runId: string): Promise<boolean> {
@@ -368,8 +370,8 @@ export class FilesTrashRetention {
       ORDER BY trash_record.deletedAt, trash_record.id
       LIMIT ${this.fileBatchSize}
     `
-    const [r]: { id: number; path: string; isDir: boolean; deletedAt: Date }[][] = (await this.db.execute(req)) as MySqlQueryResult
-    return r.map((row) => ({ id: row.id, path: row.path, isDir: Boolean(row.isDir), deletedAt: row.deletedAt }) satisfies FileTrash)
+    const [r]: { id: number | string; path: string; isDir: boolean; deletedAt: Date }[][] = (await this.db.execute(req)) as MySqlQueryResult
+    return r.map((row) => ({ id: Number(row.id), path: row.path, isDir: Boolean(row.isDir), deletedAt: row.deletedAt }) satisfies FileTrash)
   }
 
   private async deleteRecordsByIds(tableName: string, ids: number[]): Promise<number | null> {

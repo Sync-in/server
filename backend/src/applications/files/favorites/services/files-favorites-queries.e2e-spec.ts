@@ -1,12 +1,12 @@
 import { Test, TestingModule } from '@nestjs/testing'
-import { eq, inArray } from 'drizzle-orm'
+import { eq, inArray, sql } from 'drizzle-orm'
 import { randomUUID } from 'node:crypto'
 import { AvailabilityModule } from '../../../../infrastructure/availability/availability.module.js'
 import type { Cache } from '../../../../infrastructure/cache/cache.service.js'
 import { DB_TOKEN_PROVIDER } from '../../../../infrastructure/database/constants.js'
 import { DatabaseModule } from '../../../../infrastructure/database/database.module.js'
 import type { DBSchema } from '../../../../infrastructure/database/interfaces/database.interface.js'
-import { dbGetInsertedId } from '../../../../infrastructure/database/utils.js'
+import { dbGetInsertedId, dbGetInsertedUnsignedId } from '../../../../infrastructure/database/utils.js'
 import { comments } from '../../../comments/schemas/comments.schema.js'
 import { CommentsQueries } from '../../../comments/services/comments-queries.service.js'
 import { sharesMembers } from '../../../shares/schemas/shares-members.schema.js'
@@ -44,12 +44,12 @@ describe('Files favorites queries (e2e)', () => {
   let memberId: number
   let spaceId: number
   let shareId: number
-  let rootFileId: number
-  let trashedRootFileId: number
-  let activeFileId: number
-  let movedFileId: number
-  let trashedFileId: number
-  let directTrashedFileId: number
+  let rootFileId: string
+  let trashedRootFileId: string
+  let activeFileId: string
+  let movedFileId: string
+  let trashedFileId: string
+  let directTrashedFileId: string
   let syncPathId: number
 
   const suffix = randomUUID().replaceAll('-', '').slice(0, 12)
@@ -91,21 +91,25 @@ describe('Files favorites queries (e2e)', () => {
       })
     )
 
-    rootFileId = dbGetInsertedId(await db.insert(files).values({ ownerId, path: '.', name: rootName, isDir: true }))
-    trashedRootFileId = dbGetInsertedId(
+    rootFileId = dbGetInsertedUnsignedId(await db.insert(files).values({ ownerId, path: '.', name: rootName, isDir: true }))
+    trashedRootFileId = dbGetInsertedUnsignedId(
       await db.insert(files).values({ ownerId, path: '.', name: `${rootName}-trashed`, isDir: true, inTrash: true })
     )
-    activeFileId = dbGetInsertedId(
+    activeFileId = dbGetInsertedUnsignedId(
       await db
         .insert(files)
         .values({ ownerId, path: `${rootName.toUpperCase()}/${nestedName}`, name: 'active.txt', isDir: false, mime: 'text/plain' })
     )
-    movedFileId = dbGetInsertedId(
+    movedFileId = dbGetInsertedUnsignedId(
       await db.insert(files).values({ ownerId, path: movedParentPath, name: 'moved', isDir: true, mime: 'inode/directory' })
     )
-    trashedFileId = dbGetInsertedId(await db.insert(files).values({ ownerId, path: rootName, name: 'trashed.txt', isDir: false, inTrash: true }))
+    trashedFileId = dbGetInsertedUnsignedId(
+      await db.insert(files).values({ ownerId, path: rootName, name: 'trashed.txt', isDir: false, inTrash: true })
+    )
     spaceId = dbGetInsertedId(await db.insert(spaces).values({ alias: spaceAlias, name: 'Favorite space' }))
-    directTrashedFileId = dbGetInsertedId(await db.insert(files).values({ spaceId, path: '.', name: 'space-trash.txt', isDir: false, inTrash: true }))
+    directTrashedFileId = dbGetInsertedUnsignedId(
+      await db.insert(files).values({ spaceId, path: '.', name: 'space-trash.txt', isDir: false, inTrash: true })
+    )
     await db.insert(spacesRoots).values([
       { spaceId, fileId: rootFileId, alias: 'anchor', name: 'Anchor' },
       { spaceId, fileId: trashedRootFileId, alias: trashedRootAlias, name: 'Trashed anchor' }
@@ -280,6 +284,35 @@ describe('Files favorites queries (e2e)', () => {
       })
     )
     expect(rootFavoriteWithoutSyncs).not.toHaveProperty('syncs')
+  })
+
+  it('adds, reads and removes a favorite whose file ID exceeds number precision', async () => {
+    const fileId = '9007199254740993'
+    const filesTemplate = sql.identifier('e2e_files_id_precision_template')
+    const favoritesTemplate = sql.identifier('e2e_favorites_id_precision_template')
+    await db.transaction(async (tx) => {
+      // Copy through distinct names before shadowing the tables on this connection.
+      try {
+        await tx.execute(sql`CREATE TEMPORARY TABLE ${filesTemplate} LIKE ${files}`)
+        await tx.execute(sql`CREATE TEMPORARY TABLE ${favoritesTemplate} LIKE ${filesFavorites}`)
+        await tx.execute(sql`CREATE TEMPORARY TABLE ${files} LIKE ${filesTemplate}`)
+        await tx.execute(sql`CREATE TEMPORARY TABLE ${filesFavorites} LIKE ${favoritesTemplate}`)
+        await tx.insert(files).values({ id: '9007199254740992', ownerId, path: '.', name: 'previous-id.txt', isDir: false })
+        const insertedId = dbGetInsertedUnsignedId(await tx.insert(files).values({ ownerId, path: '.', name: 'large-id.txt', isDir: false }))
+        expect(insertedId).toBe(fileId)
+        const queries = new FilesFavoritesQueries(tx)
+
+        await queries.addFavorite(ownerId, insertedId)
+        await expect(queries.getFavoritesFromUser(ownerId, true, false)).resolves.toEqual([
+          expect.objectContaining({ id: fileId, fileId, targetPath: 'files/personal/large-id.txt' })
+        ])
+
+        await queries.removeFavorite(ownerId, fileId)
+        await expect(queries.getFavoritesFromUser(ownerId, true, false)).resolves.toEqual([])
+      } finally {
+        await tx.execute(sql`DROP TEMPORARY TABLE IF EXISTS ${filesFavorites}, ${files}, ${favoritesTemplate}, ${filesTemplate}`)
+      }
+    })
   })
 
   it('does not resolve a trashed child through its former space anchor', async () => {

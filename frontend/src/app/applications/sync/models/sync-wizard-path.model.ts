@@ -4,7 +4,7 @@ import { getAssetsMimeUrl, mimeDirectory, mimeDirectoryDisabled, mimeDirectorySh
 import { getServerPath, hasWritePermission, isSynchronizable } from '../sync.utils'
 
 export class SyncWizardPath implements FileTree {
-  id: number
+  id: FileTree['id']
   name: string
   path: string
   isDir = true

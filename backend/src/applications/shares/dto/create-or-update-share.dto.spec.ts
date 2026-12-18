@@ -21,7 +21,7 @@ describe('createOrUpdateShareSchema', () => {
   })
 
   it('accepts a child share without a file owner id', () => {
-    const file = { id: 42, path: 'folder' }
+    const file = { id: '42', path: 'folder' }
     const input = { name: 'child', parent: { alias: 'parent' }, file }
 
     expect(createOrUpdateShareSchema.parse(input).file).toEqual(file)
@@ -38,7 +38,7 @@ describe('createOrUpdateShareSchema', () => {
     expect(createOrUpdateShareSchema.parse({ id: 843, name: 'renamed share', externalPath: null, file }).file).toEqual(file)
   })
 
-  it.each([null, 42])('normalizes file properties before conditional validation for id %s', (id) => {
+  it.each([null, '42'])('normalizes file properties before conditional validation for id %s', (id) => {
     const file = {
       id,
       ownerId: null,
@@ -63,7 +63,7 @@ describe('createOrUpdateShareSchema', () => {
   })
 
   it('still validates files with an id', () => {
-    const input = { name: 'share', file: { id: 42, ownerId: null, path: '.' } }
+    const input = { name: 'share', file: { id: '42', ownerId: null, path: '.' } }
 
     expect(createOrUpdateShareSchema.safeParse(input).success).toBe(true)
     const result = createOrUpdateShareSchema.safeParse({ ...input, file: { ...input.file, path: null } })
@@ -75,7 +75,7 @@ describe('createOrUpdateShareSchema', () => {
   })
 
   it('rejects a path emptied by normalization for a file with an id', () => {
-    expect(createOrUpdateShareSchema.safeParse({ name: 'share', file: { id: 42, ownerId: null, path: '../' } }).success).toBe(false)
+    expect(createOrUpdateShareSchema.safeParse({ name: 'share', file: { id: '42', ownerId: null, path: '../' } }).success).toBe(false)
   })
 
   it('accepts large share, member and link ids and storage quotas', () => {
@@ -92,18 +92,21 @@ describe('createOrUpdateShareSchema', () => {
   })
 
   it('accepts a large negative inode as a file reference', () => {
-    const file = { id: -largeInteger, ownerId: null, path: 'folder//file.txt' }
+    const file = { id: '-9007199254740993', ownerId: null, path: 'folder//file.txt' }
 
     expect(createOrUpdateShareSchema.parse({ name: 'share', file }).file).toEqual({ ...file, path: 'folder/file.txt' })
   })
 
   it('accepts a large persisted file id when updating a share', () => {
-    const file = { id: largeInteger, ownerId: null, path: 'folder//file.txt' }
+    const file = { id: '9007199254740993', ownerId: null, path: 'folder//file.txt' }
 
-    expect(createOrUpdateShareSchema.parse({ id: 42, name: 'renamed share', file }).file).toEqual({ ...file, path: 'folder/file.txt' })
+    expect(createOrUpdateShareSchema.parse({ id: 42, name: 'renamed share', file }).file).toEqual({
+      ...file,
+      path: 'folder/file.txt'
+    })
   })
 
-  it.each([1.5, -1.5, Infinity, -Infinity])('rejects an invalid file reference %s when file validation applies', (id) => {
+  it.each([42, '0', '1.5', '-1.5', 'Infinity', '-Infinity'])('rejects an invalid file reference %s when file validation applies', (id) => {
     const result = createOrUpdateShareSchema.safeParse({ name: 'share', file: { id, ownerId: null, path: 'folder' } })
 
     expect(result.success).toBe(false)

@@ -15,7 +15,6 @@ import {
   API_FILES_TASK_OPERATION_DOWNLOAD,
   API_FILES_TASKS_DOWNLOAD
 } from '@sync-in-server/backend/src/applications/files/core/constants/routes'
-import type { DeleteFileFavoriteDto, FileFavoriteDto } from '@sync-in-server/backend/src/applications/files/favorites/dto/file-favorite.dto'
 import type {
   CompressFileDto,
   CopyMoveFileDto,
@@ -364,13 +363,11 @@ export class FilesService {
   }
 
   addFavorite(file: FileModel): Observable<FileFavoriteIdentity> {
-    const body = { fileId: file.id } satisfies FileFavoriteDto
-    return this.http.post<FileFavoriteIdentity>(`${API_FILES_FAVORITES}/${file.encodedPath}`, body)
+    return this.http.post<FileFavoriteIdentity>(`${API_FILES_FAVORITES}/${file.encodedPath}`, { fileId: file.id })
   }
 
-  removeFavorite(fileId: number): Observable<void> {
-    const body = { fileId } satisfies DeleteFileFavoriteDto
-    return this.http.request<void>('delete', API_FILES_FAVORITES, { body })
+  removeFavorite(fileId: string): Observable<void> {
+    return this.http.request<void>('delete', API_FILES_FAVORITES, { body: { fileId } })
   }
 
   toggleFavorite(file: FileModel): Observable<boolean> {
@@ -382,7 +379,7 @@ export class FilesService {
     }
     return this.addFavorite(file).pipe(
       tap(({ fileId }) => {
-        if (file.id < 0) file.id = fileId
+        if (file.id?.startsWith('-')) file.id = fileId
         this.updateFavoriteState(file, true)
       }),
       map(() => true)

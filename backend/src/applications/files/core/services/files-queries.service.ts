@@ -3,7 +3,12 @@ import { HttpException, HttpStatus, Inject, Injectable, Logger } from '@nestjs/c
 import { and, desc, eq, getTableColumns, inArray, isNotNull, isNull, notLike, or, sql, SQL } from 'drizzle-orm'
 import { DB_TOKEN_PROVIDER } from '../../../../infrastructure/database/constants.js'
 import { type DBSchema } from '../../../../infrastructure/database/interfaces/database.interface.js'
-import { concatDistinctObjectsInArray, convertToWhere, dbCheckAffectedRows, dbGetInsertedId } from '../../../../infrastructure/database/utils.js'
+import {
+  concatDistinctObjectsInArray,
+  convertToWhere,
+  dbCheckAffectedRows,
+  dbGetInsertedUnsignedId
+} from '../../../../infrastructure/database/utils.js'
 import { fileHasCommentsSubquerySQL } from '../../../comments/schemas/comments.schema.js'
 import { shares } from '../../../shares/schemas/shares.schema.js'
 import type { GetOrCreateSpaceFileOptions, SpaceBrowseContext, SpaceBrowseDetails } from '../../../spaces/interfaces/space-files.interface.js'
@@ -19,7 +24,7 @@ import type { File } from '../schemas/file.interface.js'
 import { filesFavorites } from '../../favorites/schemas/files-favorites.schema.js'
 import { filesRecents } from '../../recents/schemas/files-recents.schema.js'
 import { childFilesMatch, childFilesReplacePath, childPathMatch, filePathSQL, files } from '../schemas/files.schema.js'
-import { assertValidFileReferenceId, dirName, fileName, isPathInside } from '../utils/files.js'
+import { assertValidFileReferenceId, dirName, fileName, isPathInside, isProvisionalFileId, isValidFileId } from '../utils/files.js'
 
 @Injectable()
 export class FilesQueries {
@@ -82,21 +87,21 @@ export class FilesQueries {
     return q as Promise<FileProps[]>
   }
 
-  async getUserFile(userId: number, fileId: number): Promise<Pick<File, 'id' | 'path'> | null> {
-    if (fileId > 0) {
+  async getUserFile(userId: number, fileId: string): Promise<Pick<File, 'id' | 'path'> | null> {
+    if (isValidFileId(fileId)) {
       const [fileInDB] = await this.db
         .select({ id: files.id, path: filePathSQL(files) })
         .from(files)
         .where(and(eq(files.ownerId, userId), eq(files.id, fileId)))
         .limit(1)
-      return fileInDB
+      return fileInDB ?? null
     }
     return null
   }
 
-  async getOrCreateUserFile(userId: number, file: FileProps): Promise<number> {
+  async getOrCreateUserFile(userId: number, file: FileProps): Promise<string> {
     assertValidFileReferenceId(file.id)
-    if (file.id > 0) {
+    if (!isProvisionalFileId(file.id)) {
       const [searchFileInDB] = await this.db
         .select({ id: files.id })
         .from(files)
@@ -105,14 +110,17 @@ export class FilesQueries {
       if (searchFileInDB?.id === file.id) {
         return file.id
       } else {
-        this.logger.warn({ tag: this.getOrCreateUserFile.name, msg: `file mismatch : ${JSON.stringify(searchFileInDB)} !== ${JSON.stringify(file)}` })
+        this.logger.warn({
+          tag: this.getOrCreateUserFile.name,
+          msg: `file mismatch for ${file.path}/${file.name}: ${searchFileInDB?.id} !== ${file.id}`
+        })
       }
     }
     const fileToInsert = { ...file, id: undefined, ownerId: userId } satisfies typeof files.$inferInsert
-    return dbGetInsertedId(await this.db.insert(files).values(fileToInsert))
+    return dbGetInsertedUnsignedId(await this.db.insert(files).values(fileToInsert))
   }
 
-  async getOrCreateSpaceFile(fileId: number, file: FileProps, dbFile: FileDBProps, options: GetOrCreateSpaceFileOptions = {}): Promise<number> {
+  async getOrCreateSpaceFile(fileId: string, file: FileProps, dbFile: FileDBProps, options: GetOrCreateSpaceFileOptions = {}): Promise<string> {
     assertValidFileReferenceId(fileId)
     // `isDir` is intentionally excluded here: this flow reconciles an existing path before insert,
     // even if the caller has a stale file/dir kind for the same location.
@@ -121,7 +129,7 @@ export class FilesQueries {
       name: file.name,
       path: file.path
     }
-    const hasDbFileId = fileId > 0
+    const hasDbFileId = !isProvisionalFileId(fileId)
     if (hasDbFileId) {
       const [searchFileInDB] = await this.db
         .select({ id: files.id })
@@ -150,10 +158,10 @@ export class FilesQueries {
 
     // `fileInDB` keeps the DB scope and uses the `FileProps` path/name.
     const fileToInsert = { ...file, ...fileInDB, id: undefined } satisfies typeof files.$inferInsert
-    return dbGetInsertedId(await this.db.insert(files).values(fileToInsert))
+    return dbGetInsertedUnsignedId(await this.db.insert(files).values(fileToInsert))
   }
 
-  async getSpaceFileId(file: FileProps, dbFile: FileDBProps, options: { withDir?: boolean } = {}): Promise<number | undefined> {
+  async getSpaceFileId(file: FileProps, dbFile: FileDBProps, options: { withDir?: boolean } = {}): Promise<string | undefined> {
     const fileInDB = {
       ...dbFile,
       name: file.name,
@@ -168,7 +176,7 @@ export class FilesQueries {
     return searchFileInDB?.id
   }
 
-  async updateFile(id: number, file: Partial<FileProps>): Promise<void> {
+  async updateFile(id: string, file: Partial<Omit<FileProps, 'id'>>): Promise<void> {
     try {
       dbCheckAffectedRows(await this.db.update(files).set(file).where(eq(files.id, id)), 1)
     } catch (e) {
@@ -318,7 +326,13 @@ export class FilesQueries {
       .from(filesRecents)
       .leftJoin(spaces, eq(spaces.id, filesRecents.spaceId))
       .leftJoin(shares, eq(shares.id, filesRecents.shareId))
-      .where(showHiddenFiles ? or(...where) : and(or(...where), notLike(sql`CONCAT('/', ${filesRecents.path}, '/', ${filesRecents.name})`, '%/.%')))
+      .where(
+        and(
+          isNotNull(filesRecents.id),
+          or(...where),
+          showHiddenFiles ? undefined : notLike(sql`CONCAT('/', ${filesRecents.path}, '/', ${filesRecents.name})`, '%/.%')
+        )
+      )
       .groupBy(filesRecents.id)
       .orderBy(desc(filesRecents.mtime))
       .limit(recentsLimit) as Promise<FileRecent[]>
@@ -329,7 +343,7 @@ export class FilesQueries {
     return this.db
       .select(getTableColumns(filesRecents))
       .from(filesRecents)
-      .where(and(...where)) as Promise<FileRecent[]>
+      .where(and(isNotNull(filesRecents.id), ...where)) as Promise<FileRecent[]>
   }
 
   async deleteRecents(locations: FileRecentLocation[]): Promise<void> {

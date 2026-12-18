@@ -98,9 +98,9 @@ describe(FilesOperationsController.name, () => {
       expect(result).toBe(stream)
     })
 
-    it('getProps() should delegate to filesMethods.getProps(space) and return its result', async () => {
+    it('getProps() should return the file properties from the service', async () => {
       const props = {
-        id: -1,
+        id: '-1',
         path: '.',
         name: 'file.txt',
         isDir: false,

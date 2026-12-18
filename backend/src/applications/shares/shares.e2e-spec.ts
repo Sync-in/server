@@ -6,7 +6,7 @@ import type { Cache } from '../../infrastructure/cache/cache.service.js'
 import { DB_TOKEN_PROVIDER } from '../../infrastructure/database/constants.js'
 import { DatabaseModule } from '../../infrastructure/database/database.module.js'
 import type { DBSchema } from '../../infrastructure/database/interfaces/database.interface.js'
-import { dbGetInsertedId } from '../../infrastructure/database/utils.js'
+import { dbGetInsertedId, dbGetInsertedUnsignedId } from '../../infrastructure/database/utils.js'
 import { comments } from '../comments/schemas/comments.schema.js'
 import { CommentsQueries } from '../comments/services/comments-queries.service.js'
 import { filesFavorites } from '../files/favorites/schemas/files-favorites.schema.js'
@@ -28,7 +28,7 @@ describe('Shares (e2e)', () => {
   let externalRootId: number
   let childId: number
   let grandchildId: number
-  let externalFileId: number
+  let externalFileId: string
 
   const suffix = randomUUID().replaceAll('-', '').slice(0, 12)
   const aliases = {
@@ -88,7 +88,7 @@ describe('Shares (e2e)', () => {
       { shareId: grandchildId, userId: childActorId, permissions: 'm' }
     ])
 
-    externalFileId = dbGetInsertedId(
+    externalFileId = dbGetInsertedUnsignedId(
       await db.insert(files).values({ shareExternalId: externalRootId, path: '.', name: 'external-file.txt', isDir: false })
     )
     await db.insert(filesFavorites).values({ userId: childActorId, fileId: externalFileId })

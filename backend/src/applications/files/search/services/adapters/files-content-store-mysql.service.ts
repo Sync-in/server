@@ -11,8 +11,8 @@ import { FileContent, FileContentRecordMetadata, FileContentRecordMetadataMap } 
 import { createTableFilesContent, FILES_CONTENT_TABLE_PREFIX } from '../../schemas/files-content.schema.js'
 import { genTermsPattern, likeSearchTermStartPattern, MaxSortedList, parseFilesSearchQuery } from '../../utils/files-search.js'
 
-type SearchCandidate = Pick<FileContent, 'id' | 'score'> & { sourceIndex: string }
-type SearchRecord = FileContent & { sourceIndex: string }
+type SearchCandidate = Pick<FileContent, 'score'> & { id: number | string; sourceIndex: string }
+type SearchRecord = Omit<FileContent, 'id' | 'mtime'> & { id: number | string; mtime: number | string; sourceIndex: string }
 interface HighlightMatch {
   index: number
   value: string
@@ -113,11 +113,13 @@ export class FilesContentStoreMySQL implements FilesContentStore {
     if (!ids.length) {
       return new Map()
     }
-    const [r]: { id: number; path: string; name: string; size: number }[][] = (await this.db.execute(
+    const [r]: { id: number | string; path: string; name: string; size: number | string }[][] = (await this.db.execute(
       sql`SELECT id, path, name, size FROM ${sql.identifier(tableName)} WHERE id IN (${idsSqlList(ids)})`
     )) as MySqlQueryResult
     return new Map(
-      r.map((row) => [row.id, { path: row.path, name: row.name, size: row.size }] satisfies [FileContent['id'], FileContentRecordMetadata])
+      r.map(
+        (row) => [Number(row.id), { path: row.path, name: row.name, size: Number(row.size) }] satisfies [FileContent['id'], FileContentRecordMetadata]
+      )
     )
   }
 
@@ -204,7 +206,7 @@ export class FilesContentStoreMySQL implements FilesContentStore {
     const idsByIndex = new Map<string, number[]>()
     for (const candidate of candidateRecords) {
       const ids = idsByIndex.get(candidate.sourceIndex) || []
-      ids.push(candidate.id)
+      ids.push(Number(candidate.id))
       idsByIndex.set(candidate.sourceIndex, ids)
     }
     const recordsQuery = sql.join(
@@ -232,7 +234,7 @@ export class FilesContentStoreMySQL implements FilesContentStore {
       // Do not expose the full indexed content in search results.
       r.content = undefined
     }
-    return records.map(({ sourceIndex: _sourceIndex, ...record }) => record)
+    return records.map(({ sourceIndex: _sourceIndex, ...record }) => ({ ...record, id: Number(record.id), mtime: Number(record.mtime) }))
   }
 
   async cleanIndexes(tableSuffixes: string[]): Promise<void> {

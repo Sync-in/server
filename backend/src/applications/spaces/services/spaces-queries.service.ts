@@ -162,7 +162,7 @@ export class SpacesQueries {
             createdAt: dateTimeUTC(spacesRoots.createdAt),
             owner: { id: rootOwner.id, login: rootOwner.login, fullName: userFullNameSQL(rootOwner), email: rootOwner.email },
             // fileOwner: (hide if not owner), files: allow fields
-            file: { id: fileOwner.id, path: filePathSQL(fileOwner), mime: files.mime }
+            file: { id: sql`CAST(${fileOwner.id} AS CHAR)`, path: filePathSQL(fileOwner), mime: files.mime }
           }),
           users: concatDistinctObjectsInArray(users.id, {
             id: users.id,
@@ -707,7 +707,7 @@ export class SpacesQueries {
     } catch (e) {
       this.logger.error({
         tag: this.addRoot.name,
-        msg: `*${root.alias}* (${root.id}) was not added : ${JSON.stringify(root)} : ${toErrorMessage(e)}`
+        msg: `*${root.alias}* (${root.id}) was not added : ${toErrorMessage(e)}`
       })
       return false
     }
@@ -735,15 +735,15 @@ export class SpacesQueries {
     }
   }
 
-  getUserFile(userId: number, fileId: number): Promise<Pick<File, 'id' | 'path'> | null> {
+  getUserFile(userId: number, fileId: string): Promise<Pick<File, 'id' | 'path'> | null> {
     return this.filesQueries.getUserFile(userId, fileId)
   }
 
-  getOrCreateUserFile(userId: number, file: FileProps): Promise<number> {
+  getOrCreateUserFile(userId: number, file: FileProps): Promise<string> {
     return this.filesQueries.getOrCreateUserFile(userId, file)
   }
 
-  getOrCreateSpaceFile(fileId: number, file: FileProps, dbFile: FileDBProps, options: GetOrCreateSpaceFileOptions = {}): Promise<number> {
+  getOrCreateSpaceFile(fileId: string, file: FileProps, dbFile: FileDBProps, options: GetOrCreateSpaceFileOptions = {}): Promise<string> {
     return this.filesQueries.getOrCreateSpaceFile(fileId, file, dbFile, options)
   }
 
@@ -853,7 +853,7 @@ export class SpacesQueries {
         rootPermissions: sql`${spacesRoots.permissions}`.as('rootPermissions'),
         rootOwnerId: files.ownerId,
         rootOwnerLogin: users.login,
-        rootFileId: sql`${files.id}`.as('rootFileId'),
+        rootFileId: sql`${files.id}`.mapWith(files.id).as('rootFileId'),
         rootFilePath: filePathSQL(files).as('rootFilePath'),
         rootFileInTrash: files.inTrash,
         rootExternalPath: spacesRoots.externalPath

@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm'
 import { bigint, datetime, index, mysqlTable, unique, varchar } from 'drizzle-orm/mysql-core'
-import { collatedVarchar } from '../../../infrastructure/database/columns.js'
+import { bigIntColumn, collatedVarchar } from '../../../infrastructure/database/columns.js'
 import { DB_PATH_COLLATION } from '../../../infrastructure/database/constants.js'
 import { files } from '../../files/core/schemas/files.schema.js'
 import { spaces } from './spaces.schema.js'
@@ -21,7 +21,7 @@ export const spacesRoots = mysqlTable(
     spaceId: bigint('spaceId', { mode: 'number', unsigned: true })
       .references(() => spaces.id, { onDelete: 'cascade' })
       .notNull(),
-    fileId: bigint('fileId', { mode: 'number', unsigned: true }).references(() => files.id, { onDelete: 'cascade' }),
+    fileId: bigIntColumn('fileId', { mode: 'string', unsigned: true }).references(() => files.id, { onDelete: 'cascade' }),
     alias: collatedVarchar('alias', { length: 255, collation: DB_PATH_COLLATION }).notNull(),
     name: collatedVarchar('name', { length: 255, collation: DB_PATH_COLLATION }).notNull(),
     externalPath: collatedVarchar('externalPath', { length: 4096, collation: DB_PATH_COLLATION }),

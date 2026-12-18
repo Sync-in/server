@@ -29,7 +29,7 @@ export class CommentsQueries {
     private readonly sharesQueries: SharesQueries
   ) {}
 
-  getComments(userId: number, isFileOwner: boolean, fromFileId?: number | null, fromCommentId?: number | null): Promise<Comment[]> {
+  getComments(userId: number, isFileOwner: boolean, fromFileId?: string | null, fromCommentId?: number | null): Promise<Comment[]> {
     let where: SQL
     if (fromFileId) {
       where = eq(comments.fileId, fromFileId)
@@ -52,11 +52,11 @@ export class CommentsQueries {
     return fromCommentId ? query.limit(1) : query
   }
 
-  async createComment(userId: number, fileId: number, content: string): Promise<Comment['id']> {
+  async createComment(userId: number, fileId: string, content: string): Promise<Comment['id']> {
     return dbGetInsertedId(await this.db.insert(comments).values({ userId: userId, fileId: fileId, content: content } as Comment))
   }
 
-  async updateComment(userId: number, commentId: number, fileId: number, content: string): Promise<boolean> {
+  async updateComment(userId: number, commentId: number, fileId: string, content: string): Promise<boolean> {
     return dbCheckAffectedRows(
       await this.db
         .update(comments)
@@ -68,7 +68,7 @@ export class CommentsQueries {
     )
   }
 
-  async deleteComment(userId: number, commentId: number, fileId: number, isFileOwner: boolean): Promise<boolean> {
+  async deleteComment(userId: number, commentId: number, fileId: string, isFileOwner: boolean): Promise<boolean> {
     return dbCheckAffectedRows(
       await this.db
         .delete(comments)
@@ -79,7 +79,7 @@ export class CommentsQueries {
     )
   }
 
-  membersToNotify(fromUserId: number, fileId: number): Promise<UserMailNotification[]> {
+  membersToNotify(fromUserId: number, fileId: string): Promise<UserMailNotification[]> {
     /* lists the owner of the file and the users who have commented on it */
     const select: Record<keyof UserMailNotification, any> = {
       id: users.id,

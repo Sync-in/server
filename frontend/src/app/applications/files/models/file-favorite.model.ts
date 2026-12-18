@@ -3,8 +3,8 @@ import { getNewly } from '../../../common/utils/functions'
 import { dJs } from '../../../common/utils/time'
 import { FileLocationModel } from './file-location.model'
 
-export class FileFavoriteModel extends FileLocationModel implements FileFavorite {
-  fileId: number
+export class FileFavoriteModel extends FileLocationModel<string> implements FileFavorite {
+  fileId: string
   targetPath: string | null
   isDir: boolean
   size: number

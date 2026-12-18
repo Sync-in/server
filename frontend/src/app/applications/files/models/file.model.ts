@@ -8,7 +8,6 @@ import { COLLABORA_ONLINE_EXTENSIONS } from '@sync-in-server/backend/src/applica
 import { DRAWIO_EXTENSIONS, DRAWIO_SUPPORTED_EXTENSIONS } from '@sync-in-server/backend/src/applications/files/editors/drawio/drawio.constants'
 import type { FileEditorProviders } from '@sync-in-server/backend/src/applications/files/editors/file-editor-providers.interface'
 import { ONLY_OFFICE_EXTENSIONS } from '@sync-in-server/backend/src/applications/files/editors/only-office/only-office.constants'
-import type { File } from '@sync-in-server/backend/src/applications/files/core/schemas/file.interface'
 import { SPACE_OPERATION } from '@sync-in-server/backend/src/applications/spaces/constants/spaces'
 import { currentTimeStamp, encodeUrl, popFromObject } from '@sync-in-server/backend/src/common/shared'
 import type { Observable } from 'rxjs'
@@ -32,8 +31,8 @@ import {
 } from '../files.constants'
 import type { FileRevisionPreview } from '../interfaces/file-viewer.interface'
 
-export class FileModel implements File {
-  id: number
+export class FileModel implements FileProps {
+  id: string
   ownerId: number
   spaceId: number
   spaceExternalRootId: number
@@ -95,7 +94,7 @@ export class FileModel implements File {
   canBeReShared = false
   haveThumbnail = false
 
-  constructor(props: FileProps | File, basePath: string, inShare = false, editorConfig: FileEditorProviders) {
+  constructor(props: FileProps, basePath: string, inShare = false, editorConfig: FileEditorProviders) {
     this.setShares(popFromObject('shares', props))
     Object.assign(this, props)
     this.basePath = basePath

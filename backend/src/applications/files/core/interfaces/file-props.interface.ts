@@ -13,7 +13,7 @@ export interface FileLockProps {
 }
 
 export interface FileProps extends Omit<File, 'id' | 'ownerId' | 'spaceId' | 'spaceExternalRootId' | 'shareExternalId' | 'inTrash'> {
-  id?: number
+  id?: File['id'] | null
   name: string
   path: string
   isDir: boolean

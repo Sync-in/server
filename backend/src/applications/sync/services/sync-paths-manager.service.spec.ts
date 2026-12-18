@@ -103,7 +103,7 @@ describe(SyncPathsManager.name, () => {
     vi.mocked(isPathIsDir).mockReset()
     vi.mocked(getProps)
       .mockReset()
-      .mockResolvedValue({ id: -1, name: 'file' } as FileProps)
+      .mockResolvedValue({ id: '-1', name: 'file' } as FileProps)
     vi.mocked(getEnvPermissions).mockReset().mockReturnValue('server-perms')
     vi.mocked(currentTimeStamp).mockReset().mockReturnValue(1000)
 
@@ -549,13 +549,13 @@ describe(SyncPathsManager.name, () => {
     })
 
     it('should return ownerId and fileId for personal space subdir', async () => {
-      const getOrCreateFileIdSpy = vi.spyOn<any, any>(service as any, 'getOrCreateFileId').mockResolvedValue(77)
+      const getOrCreateFileIdSpy = vi.spyOn<any, any>(service as any, 'getOrCreateFileId').mockResolvedValue('77')
       const res = await (service as any).getDBProps({
         inPersonalSpace: true,
         paths: ['sub'],
         dbFile: { ownerId: 42 }
       } as any)
-      expect(res).toEqual({ ownerId: 42, fileId: 77 })
+      expect(res).toEqual({ ownerId: 42, fileId: '77' })
       getOrCreateFileIdSpy.mockRestore()
     })
 
@@ -577,26 +577,26 @@ describe(SyncPathsManager.name, () => {
     })
 
     it('should return spaceId, rootId and fileId for files repository subdir or null root', async () => {
-      const getOrCreateFileIdSpy = vi.spyOn<any, any>(service as any, 'getOrCreateFileId').mockResolvedValue(88)
+      const getOrCreateFileIdSpy = vi.spyOn<any, any>(service as any, 'getOrCreateFileId').mockResolvedValue('88')
       const res = await (service as any).getDBProps({
         inFilesRepository: true,
         id: 5,
         root: { id: 3, alias: 'x' },
         paths: ['sub']
       } as any)
-      expect(res).toEqual({ spaceId: 5, spaceRootId: 3, fileId: 88 })
+      expect(res).toEqual({ spaceId: 5, spaceRootId: 3, fileId: '88' })
       getOrCreateFileIdSpy.mockRestore()
     })
 
     it('should return spaceId and null spaceRootId plus fileId when files repository root has no id', async () => {
-      const getOrCreateFileIdSpy = vi.spyOn<any, any>(service as any, 'getOrCreateFileId').mockResolvedValue(90)
+      const getOrCreateFileIdSpy = vi.spyOn<any, any>(service as any, 'getOrCreateFileId').mockResolvedValue('90')
       const res = await (service as any).getDBProps({
         inFilesRepository: true,
         id: 6,
         root: { id: undefined, alias: 'x' },
         paths: []
       } as any)
-      expect(res).toEqual({ spaceId: 6, spaceRootId: null, fileId: 90 })
+      expect(res).toEqual({ spaceId: 6, spaceRootId: null, fileId: '90' })
       getOrCreateFileIdSpy.mockRestore()
     })
 
@@ -613,7 +613,7 @@ describe(SyncPathsManager.name, () => {
     })
 
     it('should return shareId and fileId for shares repository subdir', async () => {
-      const getOrCreateFileIdSpy = vi.spyOn<any, any>(service as any, 'getOrCreateFileId').mockResolvedValue(55)
+      const getOrCreateFileIdSpy = vi.spyOn<any, any>(service as any, 'getOrCreateFileId').mockResolvedValue('55')
       const res = await (service as any).getDBProps({
         inSharesList: false,
         inPersonalSpace: false,
@@ -622,7 +622,7 @@ describe(SyncPathsManager.name, () => {
         id: 9,
         paths: ['sub']
       } as any)
-      expect(res).toEqual({ shareId: 9, fileId: 55 })
+      expect(res).toEqual({ shareId: 9, fileId: '55' })
       getOrCreateFileIdSpy.mockRestore()
     })
 
@@ -640,14 +640,14 @@ describe(SyncPathsManager.name, () => {
 
   describe('getOrCreateFileId (private)', () => {
     it('should resolve or create a file id from its inode', async () => {
-      vi.mocked(getProps).mockResolvedValue({ id: -101, name: 'file' } as FileProps)
-      filesQueries.getOrCreateSpaceFile.mockResolvedValue(101)
+      vi.mocked(getProps).mockResolvedValue({ id: '-101', name: 'file' } as FileProps)
+      filesQueries.getOrCreateSpaceFile.mockResolvedValue('101')
       const id = await (service as any).getOrCreateFileId({
         realPath: '/rp',
         dbFile: { path: '.' }
       })
-      expect(id).toBe(101)
-      expect(filesQueries.getOrCreateSpaceFile).toHaveBeenCalledWith(-101, expect.objectContaining({ id: undefined }), { path: '.' })
+      expect(id).toBe('101')
+      expect(filesQueries.getOrCreateSpaceFile).toHaveBeenCalledWith('-101', { id: '-101', name: 'file' }, { path: '.' })
     })
   })
 })

@@ -197,7 +197,7 @@ describe('File versioning (e2e)', () => {
         permissions: 'm',
         externalPath,
         externalParentShareId: rootShare.id,
-        file: { id: 23, path: 'documents', inTrash: false }
+        file: { id: '23', path: 'documents', inTrash: false }
       }
     })
     rootShare.setup(user, SPACE_REPOSITORY.SHARES, 'documents', [fileName], ['shares', rootShare.alias, 'documents', fileName])
@@ -274,7 +274,7 @@ describe('File versioning (e2e)', () => {
           name: 'Personal file share',
           permissions: SPACE_OPERATION.MODIFY,
           owner: { id: user.id, login: user.login },
-          file: { id: 5, path: destination.dbFile.path, inTrash: false }
+          file: { id: '5', path: destination.dbFile.path, inTrash: false }
         }
       })
       share.setup(user, SPACE_REPOSITORY.SHARES, null, [], segments)
@@ -683,7 +683,7 @@ describe('File versioning (e2e)', () => {
           permissions,
           externalPath: path.dirname(filePath),
           externalParentShareId: 11,
-          file: { id: 22, path: FILE_NAME, inTrash: false }
+          file: { id: '22', path: FILE_NAME, inTrash: false }
         }
       })
       share.setup(user, SPACE_REPOSITORY.SHARES, null, [], ['shares', alias])
@@ -758,7 +758,7 @@ describe('File versioning (e2e)', () => {
           alias: 'team-share',
           name: 'Team share',
           permissions: SPACE_OPERATION.MODIFY,
-          file: { id: 21, path: FILE_NAME, inTrash: false, space: source, root: { id: 3, externalPath: path.dirname(filePath) } }
+          file: { id: '21', path: FILE_NAME, inTrash: false, space: source, root: { id: 3, externalPath: path.dirname(filePath) } }
         }
       })
       destination.setup(user, SPACE_REPOSITORY.SHARES, null, [], ['shares', 'team-share'])

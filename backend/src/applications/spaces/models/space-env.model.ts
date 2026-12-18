@@ -3,6 +3,7 @@ import { FileDBProps } from '../../files/core/interfaces/file-db-props.interface
 import type { FileProps, FileRootContext } from '../../files/core/interfaces/file-props.interface.js'
 import { FileTaskProps } from '../../files/tasks/models/file-task.js'
 import { FILE_OPERATION } from '../../files/core/constants/operations.js'
+import type { File } from '../../files/core/schemas/file.interface.js'
 import { getProps } from '../../files/core/utils/files.js'
 import { UserModel } from '../../users/models/user.model.js'
 import { SPACE_ALIAS, SPACE_ALL_OPERATIONS, SPACE_OPERATION, SPACE_PERMS_SEP, SPACE_REPOSITORY, SPACE_ROLE } from '../constants/spaces.js'
@@ -25,7 +26,7 @@ export class SpaceEnv implements Pick<Space, 'id' | 'alias' | 'name' | 'enabled'
   root?: {
     // if the id equal to 0, the root is located inside the space (not in the user files)
     // in share case, the id is equal to the file id
-    id: number
+    id: number | File['id']
     alias: string
     name: string
     // root space permissions
@@ -38,7 +39,7 @@ export class SpaceEnv implements Pick<Space, 'id' | 'alias' | 'name' | 'enabled'
     externalParentShareId?: number
     file?: {
       // space and root are only used when the space is a share
-      id: number
+      id: File['id'] | null
       path: string
       inTrash: boolean
       space?: { id: number; alias: string }

@@ -1,6 +1,6 @@
 export interface FileRecent {
   // Browser file identity: database id when available, otherwise negative inode.
-  id: number
+  id: string
   ownerId?: number | null
   spaceId?: number | null
   shareId?: number | null

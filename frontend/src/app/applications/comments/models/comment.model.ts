@@ -4,7 +4,7 @@ import { userAvatarUrl } from '../../users/user.functions'
 export class CommentModel implements Comment {
   id: number
   userId: number
-  fileId: number
+  fileId: string
   content: string
   createdAt: Date
   modifiedAt: Date

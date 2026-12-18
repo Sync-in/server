@@ -111,7 +111,7 @@ describe(SpaceEnv.name, () => {
         false
       )
       const props = {
-        id: -10,
+        id: '-10',
         path: 'documents',
         name: 'report.docx',
         isDir: false,

@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm'
 import { bigint, char, datetime, index, mysqlTable } from 'drizzle-orm/mysql-core'
-import { jsonColumn } from '../../../infrastructure/database/columns.js'
+import { bigIntColumn, jsonColumn } from '../../../infrastructure/database/columns.js'
 import { files } from '../../files/core/schemas/files.schema.js'
 import { shares } from '../../shares/schemas/shares.schema.js'
 import { spacesRoots } from '../../spaces/schemas/spaces-roots.schema.js'
@@ -28,7 +28,7 @@ export const syncPaths = mysqlTable(
     spaceId: bigint('spaceId', { mode: 'number', unsigned: true }).references(() => spaces.id, { onDelete: 'cascade' }),
     spaceRootId: bigint('spaceRootId', { mode: 'number', unsigned: true }).references(() => spacesRoots.id, { onDelete: 'cascade' }),
     shareId: bigint('shareId', { mode: 'number', unsigned: true }).references(() => shares.id, { onDelete: 'cascade' }),
-    fileId: bigint('fileId', { mode: 'number', unsigned: true }).references(() => files.id, { onDelete: 'cascade' }),
+    fileId: bigIntColumn('fileId', { mode: 'string', unsigned: true }).references(() => files.id, { onDelete: 'cascade' }),
     settings: jsonColumn<SyncPathSettings>()('settings').notNull(),
     createdAt: datetime('createdAt', { mode: 'date' })
       .default(sql`CURRENT_TIMESTAMP`)

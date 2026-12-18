@@ -1,4 +1,5 @@
 import { HttpStatus } from '@nestjs/common'
+import type { Stats } from 'node:fs'
 import fs, { access, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
@@ -11,6 +12,7 @@ import {
   createEmptyFile,
   createSizeLimiter,
   getMimeType,
+  getProps,
   isCrossDevice,
   isInternalStorageEntry,
   isInternalStoragePath,
@@ -219,6 +221,29 @@ describe(getMimeType.name, () => {
   it('returns draw.io MIME types for diagrams and workbooks', () => {
     expect(getMimeType('/path/to/diagram.drawio', false)).toBe('application-x-drawio')
     expect(getMimeType('/path/to/diagram.dwb', false)).toBe('application-x-drawio-wb')
+  })
+})
+
+describe(getProps.name, () => {
+  it('uses numeric stats and exposes the provisional file id as a negative string', async () => {
+    const statSpy = vi.spyOn(fs, 'stat').mockResolvedValueOnce({
+      ino: 42,
+      size: 12,
+      birthtime: new Date(500),
+      mtime: new Date(1000),
+      isDirectory: () => false
+    } as Stats)
+    try {
+      await expect(getProps('/docs/file.txt')).resolves.toMatchObject({
+        id: '-42',
+        size: 12,
+        ctime: 500,
+        mtime: 1000
+      })
+      expect(statSpy).toHaveBeenCalledWith('/docs/file.txt')
+    } finally {
+      statSpy.mockRestore()
+    }
   })
 })
 

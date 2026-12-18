@@ -110,7 +110,7 @@ export class FilesFavoritesQueries {
     )
     const directFiles = this.db
       .select({
-        fileId: sql<number>`${files.id}`.as('fileId'),
+        fileId: files.id,
         repository: sql<FileFavoriteRepository>`${FILE_REPOSITORY.SPACE}`.as('repository'),
         path: sql<string>`
           CONCAT_WS('/',
@@ -140,7 +140,7 @@ export class FilesFavoritesQueries {
       .where(and(eq(filesFavorites.userId, userId), withTrash ? undefined : eq(files.inTrash, false)))
     const anchoredFiles = this.db
       .select({
-        fileId: sql<number>`${files.id}`.as('fileId'),
+        fileId: files.id,
         repository: sql<FileFavoriteRepository>`${FILE_REPOSITORY.SPACE}`.as('repository'),
         path: sql<string>`
           CONCAT_WS('/',
@@ -201,7 +201,7 @@ export class FilesFavoritesQueries {
     const rootLocationSelect = (rootFile: any, spaceRoot: any) => {
       const rootFilePath = filePathSQL(rootFile)
       return {
-        fileId: sql<number>`${files.id}`.as('fileId'),
+        fileId: files.id,
         repository: sql<FileFavoriteRepository>`${FILE_REPOSITORY.SHARE}`.as('repository'),
         path: sql<string>`
           CONCAT_WS('/', ${SPACE_REPOSITORY.SHARES},
@@ -226,7 +226,7 @@ export class FilesFavoritesQueries {
     }
     const externalLocationSelect = (spaceRoot: any) =>
       ({
-        fileId: sql<number>`${files.id}`.as('fileId'),
+        fileId: files.id,
         repository: sql<FileFavoriteRepository>`${FILE_REPOSITORY.SHARE}`.as('repository'),
         path: sql<string>`
           CONCAT_WS('/',
@@ -302,11 +302,11 @@ export class FilesFavoritesQueries {
     return unionAll(directShareFiles, spaceRootShareFiles, externalShareFiles, externalSpaceRootFiles)
   }
 
-  async addFavorite(userId: number, fileId: number): Promise<void> {
+  async addFavorite(userId: number, fileId: string): Promise<void> {
     await this.db.insert(filesFavorites).values({ userId, fileId }).onDuplicateKeyUpdate({ set: { fileId } })
   }
 
-  async removeFavorite(userId: number, fileId: number): Promise<void> {
+  async removeFavorite(userId: number, fileId: string): Promise<void> {
     await this.db
       .delete(filesFavorites)
       .where(and(eq(filesFavorites.userId, userId), eq(filesFavorites.fileId, fileId)))

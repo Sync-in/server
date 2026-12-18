@@ -3,7 +3,6 @@ import { ACTION } from '../../../common/constants.js'
 import { toErrorMessage } from '../../../common/errors.js'
 import { currentTimeStamp } from '../../../common/shared.js'
 import { FILE_ERROR } from '../../files/core/constants/errors.js'
-import type { FileProps } from '../../files/core/interfaces/file-props.interface.js'
 import { FilesQueries } from '../../files/core/services/files-queries.service.js'
 import { getProps, isPathExists, isPathIsDir } from '../../files/core/utils/files.js'
 import { NOTIFICATION_APP, NOTIFICATION_APP_EVENT } from '../../notifications/constants/notifications.js'
@@ -222,10 +221,11 @@ export class SyncPathsManager {
         // The synchronization direction should be adapted for each root depending on the permissions, this is not yet supported
         throw new HttpException('Syncing the entire space is not yet supported. Please select a subdirectory', HttpStatus.BAD_REQUEST)
       }
-      if (space.root.id && !space.paths.length) {
-        return { spaceId: space.id, spaceRootId: space.root.id }
+      const spaceRootId = typeof space.root.id === 'number' ? space.root.id || null : null
+      if (spaceRootId && !space.paths.length) {
+        return { spaceId: space.id, spaceRootId }
       } else {
-        return { spaceId: space.id, spaceRootId: space?.root?.id || null, fileId: await this.getOrCreateFileId(space) }
+        return { spaceId: space.id, spaceRootId, fileId: await this.getOrCreateFileId(space) }
       }
     } else if (space.inSharesRepository) {
       if (space.paths.length) {
@@ -236,9 +236,9 @@ export class SyncPathsManager {
     }
   }
 
-  private async getOrCreateFileId(space: SpaceEnv): Promise<number> {
-    const fileProps: FileProps = await getProps(space.realPath, space.dbFile.path)
-    return this.filesQueries.getOrCreateSpaceFile(fileProps.id!, { ...fileProps, id: undefined }, space.dbFile)
+  private async getOrCreateFileId(space: SpaceEnv): Promise<string> {
+    const fileProps = await getProps(space.realPath, space.dbFile.path)
+    return this.filesQueries.getOrCreateSpaceFile(fileProps.id!, fileProps, space.dbFile)
   }
 
   private async notify(userId: number, action: ACTION.DELETE, remotePath: string) {
