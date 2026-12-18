@@ -19,7 +19,7 @@ export class MemberModel implements Member {
   spaceRole?: SPACE_ROLE
   groupRole?: USER_GROUP_ROLE
   login?: string
-  linkId?: number
+  linkId?: Member['linkId']
   counts?: { users?: number; groups?: number }
 
   // extra properties

@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { integerNumberSchema } from '../../../configuration/config.schema.js'
 import { unsignedBigIntIdSchema } from '../../../infrastructure/database/identifiers.js'
 import { sanitizeName } from '../../files/core/utils/files.js'
-import { createOrUpdateLinkSchema } from '../../links/dto/create-or-update-link.dto.js'
+import { createOrUpdateLinkSchema, linkMemberIdSchema } from '../../links/dto/create-or-update-link.dto.js'
 import { MEMBER_TYPE, MEMBER_TYPE_REVERSE } from '../../users/constants/member.js'
 import type { Member } from '../../users/interfaces/member.interface.js'
 import { SPACE_ROLE } from '../constants/spaces.js'
@@ -19,7 +19,7 @@ export const spaceMemberSchema = z.object({
     .transform((value) => value as SPACE_ROLE)
     .default(SPACE_ROLE.IS_MEMBER),
   permissions: z.string().nullish().default(''),
-  linkId: integerNumberSchema.nullish(),
+  linkId: linkMemberIdSchema.nullish(),
   linkSettings: createOrUpdateLinkSchema.nullish().default(null)
 })
 

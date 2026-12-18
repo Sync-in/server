@@ -9,9 +9,12 @@ import type { DBSchema } from '../../../infrastructure/database/interfaces/datab
 import { dbGetInsertedId, dbGetInsertedUnsignedId } from '../../../infrastructure/database/utils.js'
 import { files } from '../../files/core/schemas/files.schema.js'
 import type { FilesQueries } from '../../files/core/services/files-queries.service.js'
+import { links } from '../../links/schemas/links.schema.js'
+import { spacesMembers } from '../../spaces/schemas/spaces-members.schema.js'
 import { spacesRoots } from '../../spaces/schemas/spaces-roots.schema.js'
 import { spaces } from '../../spaces/schemas/spaces.schema.js'
 import { SpacesQueries } from '../../spaces/services/spaces-queries.service.js'
+import { USER_ROLE } from '../../users/constants/user.js'
 import type { UserModel } from '../../users/models/user.model.js'
 import { users } from '../../users/schemas/users.schema.js'
 import { sharesMembers } from '../schemas/shares-members.schema.js'
@@ -335,6 +338,31 @@ describe('Shares queries (e2e)', () => {
 
     const roots = await sharesQueries.shareRootFiles({ id: actorId, isAdmin: false } as UserModel, null)
     expect(roots.some(({ file }) => file.root!.alias === aliases.malformedChild)).toBe(false)
+  })
+
+  it('projects guest link ids as strings in share and space members', async () => {
+    const userId = dbGetInsertedId(
+      await db.insert(users).values({
+        login: `e2e-link-${suffix}`,
+        email: `e2e-link-${suffix}@example.test`,
+        password: 'password',
+        role: USER_ROLE.LINK
+      })
+    )
+    try {
+      const linkId = dbGetInsertedUnsignedId(await db.insert(links).values({ userId, uuid: `e2e-${suffix}`, name: 'Guest link' }))
+      await db.insert(sharesMembers).values({ shareId: childId, userId, linkId, permissions: 'd' })
+      await db.insert(spacesMembers).values({ spaceId: pathSpaceId, userId, linkId, permissions: 'd' })
+      const [share, space] = await Promise.all([
+        sharesQueries.getShareWithMembers({ id: ownerId, isAdmin: false } as UserModel, childId),
+        spacesQueries.getSpaceAsAdminOrManager({ id: ownerId, isAdmin: true } as UserModel, pathSpaceId)
+      ])
+
+      expect(share?.members).toContainEqual(expect.objectContaining({ id: userId, linkId }))
+      expect(space?.members).toContainEqual(expect.objectContaining({ id: userId, linkId }))
+    } finally {
+      await db.delete(users).where(eq(users.id, userId))
+    }
   })
 
   it('resolves file paths literally from space and parent-share roots', async () => {

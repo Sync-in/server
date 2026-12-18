@@ -266,7 +266,7 @@ export class SharesQueries {
         }),
         links: concatDistinctObjectsInArray(linkUsers.id, {
           id: linkUsers.id,
-          linkId: links.id,
+          linkId: sql`CAST(${links.id} AS CHAR)`,
           login: linkUsers.login,
           name: links.name,
           type: sql`${MEMBER_TYPE.USER}`,

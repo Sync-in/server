@@ -25,7 +25,7 @@ describe('createOrUpdateSpaceSchema', () => {
   })
 
   it('accepts large space, member and link ids and storage quotas', () => {
-    const member = { id: largeInteger, type: MEMBER_TYPE.USER, linkId: largeInteger }
+    const member = { id: largeInteger, type: MEMBER_TYPE.USER, linkId: '18446744073709551615' }
     const result = createOrUpdateSpaceSchema.parse({
       id: '18446744073709551615',
       name: 'space',
@@ -52,8 +52,18 @@ describe('createOrUpdateSpaceSchema', () => {
     expect(createOrUpdateSpaceSchema.safeParse({ name: 'space', managers: [manager], storageQuota: 1.5 }).success).toBe(false)
   })
 
-  it.each(['id', 'linkId'])('still rejects a fractional member %s', (field) => {
-    expect(createOrUpdateSpaceSchema.safeParse({ name: 'space', managers: [manager], members: [{ ...manager, [field]: 1.5 }] }).success).toBe(false)
+  it('still rejects a fractional member id', () => {
+    expect(createOrUpdateSpaceSchema.safeParse({ name: 'space', managers: [manager], members: [{ ...manager, id: 1.5 }] }).success).toBe(false)
+  })
+
+  it('preserves a provisional link id', () => {
+    const result = createOrUpdateSpaceSchema.parse({
+      name: 'space',
+      managers: [manager],
+      links: [{ id: -1, type: MEMBER_TYPE.LINK, linkId: '-1' }]
+    })
+
+    expect(result.links).toMatchObject([{ id: -1, linkId: '-1' }])
   })
 
   it('preserves null ids, storage quotas and member link ids', () => {

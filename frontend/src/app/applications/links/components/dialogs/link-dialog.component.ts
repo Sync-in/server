@@ -59,7 +59,7 @@ export class LinkDialogComponent implements OnInit {
   @Input() share: ShareLinkModel | (Partial<ShareModel> & { link: LinkGuest })
   @Input() parentSpaceId: SpaceModel['id'] | null = null
   // from space or share dialog component
-  @Input() link: LinkGuest & { linkId: number }
+  @Input() link: LinkGuest
   // from spaces browser component
   @Input() file: FileSpace & Pick<FileModel, 'root'>
   @Input() isSharesRepo = false
@@ -193,7 +193,7 @@ export class LinkDialogComponent implements OnInit {
       }
       share.name = popFromObject('shareName', linkGuest)
       share.description = popFromObject('shareDescription', linkGuest)
-      const linkMember: MemberModel = this.linksService.shareLinkGuestToMember(-1, -1, linkGuest)
+      const linkMember: MemberModel = this.linksService.shareLinkGuestToMember(-1, '-1', linkGuest)
       this.sharesService.createShare({ ...share, type: SHARE_TYPE.LINK, links: [linkMember] } as CreateOrUpdateShareDto).subscribe({
         next: (share: ShareModel) => {
           this.shareChange.emit(['add', share])
@@ -253,7 +253,7 @@ export class LinkDialogComponent implements OnInit {
     this.share = {
       ...fileShare,
       link: {
-        id: -1,
+        id: '-1',
         userId: -1,
         uuid: '',
         isActive: true,

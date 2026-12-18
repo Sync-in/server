@@ -1,5 +1,4 @@
 import { Body, Controller, Delete, Get, Param, Post, Put, UseGuards } from '@nestjs/common'
-import { integerFromStringSchema } from '../../configuration/config.schema.js'
 import { unsignedBigIntIdSchema } from '../../infrastructure/database/identifiers.js'
 import { LINK_TYPE } from '../links/constants/links.js'
 import { type CreateOrUpdateLinkDto, createOrUpdateLinkSchema } from '../links/dto/create-or-update-link.dto.js'
@@ -129,7 +128,7 @@ export class SharesController {
   @Get(`${SHARES_ROUTE.LINKS}/:id/:type(space|share)/:typeId`)
   getLinkFromSpaceOrShare(
     @GetUser() user: UserModel,
-    @Param('id', { schema: integerFromStringSchema }) linkId: number,
+    @Param('id', { schema: unsignedBigIntIdSchema }) linkId: string,
     @Param('type', { schema: linkTypeParameterSchema }) type: LINK_TYPE,
     @Param('typeId', { schema: unsignedBigIntIdSchema }) typeId: string
   ): Promise<LinkGuest> {
@@ -139,7 +138,7 @@ export class SharesController {
   @Put(`${SHARES_ROUTE.LINKS}/:id/:type(space|share)/:typeId`)
   updateLinkFromSpaceOrShare(
     @GetUser() user: UserModel,
-    @Param('id', { schema: integerFromStringSchema }) linkId: number,
+    @Param('id', { schema: unsignedBigIntIdSchema }) linkId: string,
     @Param('type', { schema: linkTypeParameterSchema }) type: LINK_TYPE,
     @Param('typeId', { schema: unsignedBigIntIdSchema }) typeId: string,
     @Body({ schema: createOrUpdateLinkSchema }) createOrUpdateLinkDto: CreateOrUpdateLinkDto

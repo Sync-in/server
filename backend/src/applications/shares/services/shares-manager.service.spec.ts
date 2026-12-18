@@ -268,7 +268,7 @@ describe(SharesManager.name, () => {
   describe('updateLinkFromSpaceOrShare (from API)', () => {
     it('intersects permissions and returns updated link object', async () => {
       const baseLink: any = {
-        id: 42,
+        id: '7',
         name: 'old',
         email: 'x@x',
         requireAuth: false,
@@ -289,7 +289,7 @@ describe(SharesManager.name, () => {
         isActive: false
       }
 
-      const result = await service.updateLinkFromSpaceOrShare(user, 7, '55', LINK_TYPE.SHARE, dto, true)
+      const result = await service.updateLinkFromSpaceOrShare(user, '7', '55', LINK_TYPE.SHARE, dto, true)
 
       expect(linksQueriesMock.updateLinkFromSpaceOrShare).toHaveBeenCalled()
       expect(result.permissions).toBe('INTERSECTED')
@@ -331,31 +331,31 @@ describe(SharesManager.name, () => {
 
   describe('getLinkFromSpaceOrShare', () => {
     it('returns a link guest for SPACE type', async () => {
-      const lg = { id: 1 }
+      const lg = { id: '11' }
       linksQueriesMock.linkFromSpace.mockResolvedValueOnce(lg)
 
-      const res = await service.getLinkFromSpaceOrShare(user, 11, '22', LINK_TYPE.SPACE)
+      const res = await service.getLinkFromSpaceOrShare(user, '11', '22', LINK_TYPE.SPACE)
 
       expect(res).toBe(lg)
-      expect(linksQueriesMock.linkFromSpace).toHaveBeenCalledWith(user, 11, '22')
+      expect(linksQueriesMock.linkFromSpace).toHaveBeenCalledWith(user, '11', '22')
       expect(linksQueriesMock.linkFromShare).not.toHaveBeenCalled()
     })
 
-    it('returns a link guest for SHARE type', async () => {
-      const lg = { id: 2 }
+    it('returns a link guest for SHARE type with an id outside the safe integer range', async () => {
+      const lg = { id: '9007199254740993' }
       linksQueriesMock.linkFromShare.mockResolvedValueOnce(lg)
 
-      const res = await service.getLinkFromSpaceOrShare(user, 33, '44', LINK_TYPE.SHARE)
+      const res = await service.getLinkFromSpaceOrShare(user, '9007199254740993', '44', LINK_TYPE.SHARE)
 
       expect(res).toBe(lg)
-      expect(linksQueriesMock.linkFromShare).toHaveBeenCalledWith(user, 33, '44')
+      expect(linksQueriesMock.linkFromShare).toHaveBeenCalledWith(user, '9007199254740993', '44')
       expect(linksQueriesMock.linkFromSpace).not.toHaveBeenCalled()
     })
 
     it('throws when link not found', async () => {
       linksQueriesMock.linkFromSpace.mockResolvedValueOnce(null)
 
-      await expect(service.getLinkFromSpaceOrShare(user, 55, '66', LINK_TYPE.SPACE)).rejects.toEqual(
+      await expect(service.getLinkFromSpaceOrShare(user, '55', '66', LINK_TYPE.SPACE)).rejects.toEqual(
         new HttpException('Link not found', HttpStatus.NOT_FOUND)
       )
     })
@@ -363,17 +363,17 @@ describe(SharesManager.name, () => {
 
   describe('updateLinkFromSpaceOrShare (additional branches)', () => {
     it('returns null when no diff and not from API', async () => {
-      const link: any = { id: 1, name: 'n', email: 'e', requireAuth: false, limitAccess: null, expiresAt: null }
+      const link: any = { id: '1', name: 'n', email: 'e', requireAuth: false, limitAccess: null, expiresAt: null }
       vi.spyOn(service, 'getLinkFromSpaceOrShare').mockResolvedValueOnce(link)
 
-      const result = await service.updateLinkFromSpaceOrShare(user, 1, '2', LINK_TYPE.SHARE, {}, false)
+      const result = await service.updateLinkFromSpaceOrShare(user, '1', '2', LINK_TYPE.SHARE, {}, false)
 
       expect(result).toBeNull()
       expect(linksQueriesMock.updateLinkFromSpaceOrShare).not.toHaveBeenCalled()
     })
 
     it('hashes password and does not leak it when fromAPI is true', async () => {
-      const link: any = { id: 1 }
+      const link: any = { id: '1' }
       vi.spyOn(service, 'getLinkFromSpaceOrShare').mockResolvedValueOnce(link)
       vi.mocked(commonFunctions.hashPassword).mockResolvedValueOnce('HASHED')
       vi.mocked(linksQueriesMock.updateLinkFromSpaceOrShare).mockImplementation(async (_link: any, _spaceOrShareId: string, updateUser: any) => {
@@ -382,7 +382,7 @@ describe(SharesManager.name, () => {
         return
       })
 
-      const result = await service.updateLinkFromSpaceOrShare(user, 1, '2', LINK_TYPE.SHARE, { password: 'secret' }, true)
+      const result = await service.updateLinkFromSpaceOrShare(user, '1', '2', LINK_TYPE.SHARE, { password: 'secret' }, true)
 
       expect(linksQueriesMock.updateLinkFromSpaceOrShare).toHaveBeenCalled()
       // The returned link must not leak password
@@ -392,7 +392,7 @@ describe(SharesManager.name, () => {
 
     it('updates multiple link/user fields and ignores equal expiresAt', async () => {
       const base = {
-        id: 9,
+        id: '9',
         name: 'a',
         email: 'b',
         requireAuth: false,
@@ -410,7 +410,7 @@ describe(SharesManager.name, () => {
         expiresAt: { date: '2025-01-01' } // equal, should be ignored
       }
 
-      await service.updateLinkFromSpaceOrShare(user, 9, '99', LINK_TYPE.SHARE, dto as any, false)
+      await service.updateLinkFromSpaceOrShare(user, '9', '99', LINK_TYPE.SHARE, dto as any, false)
 
       const [, , , updateLink] = vi.mocked(linksQueriesMock.updateLinkFromSpaceOrShare).mock.calls[0].slice(0, 5)
       expect(updateLink).toMatchObject({
@@ -424,7 +424,7 @@ describe(SharesManager.name, () => {
 
     it('ignores API permissions updates for SPACE links', async () => {
       const link: any = {
-        id: 1,
+        id: '1',
         permissions: 'OLD',
         name: 'n',
         email: 'e',
@@ -435,7 +435,7 @@ describe(SharesManager.name, () => {
       vi.spyOn(service, 'getLinkFromSpaceOrShare').mockResolvedValueOnce(link)
       const getShareLinkSpy = vi.spyOn(service, 'getShareLink')
 
-      const result = await service.updateLinkFromSpaceOrShare(user, 1, '2', LINK_TYPE.SPACE, { permissions: 'NEW' } as any, true)
+      const result = await service.updateLinkFromSpaceOrShare(user, '1', '2', LINK_TYPE.SPACE, { permissions: 'NEW' } as any, true)
 
       expect(getShareLinkSpy).not.toHaveBeenCalled()
       expect(linksQueriesMock.updateLinkFromSpaceOrShare).not.toHaveBeenCalled()
@@ -533,7 +533,7 @@ describe(SharesManager.name, () => {
       vi.spyOn(UserModel, 'getLinkHomePath').mockReturnValue('/data/links/42')
       vi.spyOn(filesUtils, 'removeFiles').mockRejectedValueOnce(cleanupError)
 
-      await expect(service.deleteLinkMembers([{ id: 42, linkId: 7 }] as any)).rejects.toBe(cleanupError)
+      await expect(service.deleteLinkMembers([{ id: 42, linkId: '7' }] as any)).rejects.toBe(cleanupError)
 
       expect(filesUtils.removeFiles).toHaveBeenCalledWith('/data/links/42')
       expect(usersQueriesMock.deleteGuestLink).not.toHaveBeenCalled()
@@ -544,7 +544,7 @@ describe(SharesManager.name, () => {
       const removeHome = vi.spyOn(filesUtils, 'removeFiles').mockResolvedValueOnce(undefined)
       usersQueriesMock.deleteGuestLink.mockResolvedValueOnce(undefined)
 
-      await service.deleteLinkMembers([{ id: 42, linkId: 7 }] as any)
+      await service.deleteLinkMembers([{ id: 42, linkId: '7' }] as any)
 
       expect(removeHome).toHaveBeenCalledWith('/data/links/42')
       expect(usersQueriesMock.deleteGuestLink).toHaveBeenCalledWith(42)
@@ -594,7 +594,7 @@ describe(SharesManager.name, () => {
       const createLinkSpy = vi.spyOn<any, any>(service as any, 'createLinkFromSpaceOrShare').mockResolvedValue(void 0)
       const notifySpy = vi.spyOn<any, any>(service as any, 'notifyGuestLink').mockResolvedValue(void 0)
 
-      const links = [{ id: -1, linkSettings: { uuid: 'u', email: 'e', permissions: 'p' }, permissions: 'p' }] as any
+      const links = [{ id: -1, linkId: '-1', linkSettings: { uuid: 'u', email: 'e', permissions: 'p' }, permissions: 'p' }] as any
 
       const res = await service.createOrUpdateLinksAsMembers(user, { id: '1', name: 'S' } as any, LINK_TYPE.SHARE, links)
 
@@ -607,11 +607,11 @@ describe(SharesManager.name, () => {
       const updateLinkSpy = vi.spyOn(service, 'updateLinkFromSpaceOrShare').mockResolvedValue(void 0 as never)
 
       const members = await service.createOrUpdateLinksAsMembers(user, { id: '1', name: 'S' } as any, LINK_TYPE.SHARE, [
-        { id: 2, linkId: 2, permissions: 'p', linkSettings: { name: 'new' } },
-        { id: 3, linkId: 3, permissions: 'q' } // unmodified
+        { id: 2, linkId: '9007199254740993', permissions: 'p', linkSettings: { name: 'new' } },
+        { id: 3, linkId: '3', permissions: 'q' } // unmodified
       ] as any)
 
-      expect(updateLinkSpy).toHaveBeenCalledWith(user, 2, '1', LINK_TYPE.SHARE, { name: 'new' })
+      expect(updateLinkSpy).toHaveBeenCalledWith(user, '9007199254740993', '1', LINK_TYPE.SHARE, { name: 'new' })
       expect(members).toHaveLength(2)
       expect(members.map((m: any) => m.id)).toEqual([2, 3])
     })

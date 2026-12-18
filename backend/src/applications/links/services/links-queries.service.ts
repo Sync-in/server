@@ -4,7 +4,7 @@ import { alias } from 'drizzle-orm/mysql-core'
 import { Cache } from '../../../infrastructure/cache/cache.service.js'
 import { DB_TOKEN_PROVIDER } from '../../../infrastructure/database/constants.js'
 import type { DBSchema } from '../../../infrastructure/database/interfaces/database.interface.js'
-import { dbCheckAffectedRows, dbGetInsertedId } from '../../../infrastructure/database/utils.js'
+import { dbCheckAffectedRows, dbGetInsertedUnsignedId } from '../../../infrastructure/database/utils.js'
 import { files } from '../../files/core/schemas/files.schema.js'
 import type { ShareMembers } from '../../shares/schemas/share-members.interface.js'
 import type { Share } from '../../shares/schemas/share.interface.js'
@@ -34,7 +34,7 @@ export class LinksQueries {
     private readonly cache: Cache
   ) {}
 
-  async linkFromShare(owner: UserModel, linkId: number, shareId: string): Promise<LinkGuest> {
+  async linkFromShare(owner: UserModel, linkId: string, shareId: string): Promise<LinkGuest> {
     const [r] = await this.db
       .select({
         ...getTableColumns(links),
@@ -51,7 +51,7 @@ export class LinksQueries {
     return r as LinkGuest
   }
 
-  async linkFromSpace(manager: UserModel, linkId: number, spaceId: string): Promise<LinkGuest> {
+  async linkFromSpace(manager: UserModel, linkId: string, spaceId: string): Promise<LinkGuest> {
     const linkMember: any = alias(spacesMembers, 'linkMember')
     const managerMember: any = alias(spacesMembers, 'managerMember')
     const [r] = await this.db
@@ -103,8 +103,8 @@ export class LinksQueries {
     spaceOrShareId: string,
     type: LINK_TYPE,
     link: CreateOrUpdateLinkDto & Pick<Link, 'uuid' | 'userId'>
-  ): Promise<number> {
-    const linkId = dbGetInsertedId(await this.db.insert(links).values(link as Link))
+  ): Promise<string> {
+    const linkId = dbGetInsertedUnsignedId(await this.db.insert(links).values(link as Link))
     if (type === LINK_TYPE.SPACE) {
       await this.db.insert(spacesMembers).values({
         userId: guestId,
@@ -124,7 +124,7 @@ export class LinksQueries {
     return linkId
   }
 
-  allLinksFromSpaceOrShare(spaceOrShareId: string, type: LINK_TYPE): Promise<{ id: number; linkId: number }[]> {
+  allLinksFromSpaceOrShare(spaceOrShareId: string, type: LINK_TYPE): Promise<{ id: number; linkId: string }[]> {
     const members: any = alias(type == 'share' ? sharesMembers : spacesMembers, 'members')
     return this.db
       .select({ id: users.id, linkId: members.linkId })

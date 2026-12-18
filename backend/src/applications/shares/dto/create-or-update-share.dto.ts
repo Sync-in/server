@@ -3,7 +3,7 @@ import { integerNumberSchema } from '../../../configuration/config.schema.js'
 import { unsignedBigIntIdSchema } from '../../../infrastructure/database/identifiers.js'
 import { fileReferenceIdSchema } from '../../files/core/schemas/files-validation.schema.js'
 import { sanitizeName, sanitizePath } from '../../files/core/utils/files.js'
-import { createOrUpdateLinkSchema } from '../../links/dto/create-or-update-link.dto.js'
+import { createOrUpdateLinkSchema, linkMemberIdSchema } from '../../links/dto/create-or-update-link.dto.js'
 import { MEMBER_TYPE, MEMBER_TYPE_REVERSE } from '../../users/constants/member.js'
 import type { Member } from '../../users/interfaces/member.interface.js'
 import { SHARE_TYPE } from '../constants/shares.js'
@@ -14,16 +14,15 @@ export const shareMemberSchema = z.object({
   id: integerNumberSchema,
   type: shareMemberTypeSchema,
   permissions: z.string().nullish().default(''),
-  linkId: integerNumberSchema.nullish(),
+  linkId: linkMemberIdSchema.nullish(),
   // used only to update the link
   linkSettings: createOrUpdateLinkSchema.nullish().default(null)
 })
 
 export type ShareMemberDto = z.output<typeof shareMemberSchema>
 
-export type ShareMemberInputDto = Pick<Member, 'id' | 'type'> & {
+export type ShareMemberInputDto = Pick<Member, 'id' | 'type' | 'linkId'> & {
   permissions?: string | null
-  linkId?: number | null
   linkSettings?: Member['linkSettings'] | null
 }
 

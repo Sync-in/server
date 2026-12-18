@@ -9,7 +9,7 @@ export interface Member {
   description: string | null // user email or group description
   type: MEMBER_TYPE
   login?: string | null // only for user
-  linkId?: number | null // only for link
+  linkId?: string | null // only for link
   linkSettings?: CreateOrUpdateLinkDto | null // only for link
   permissions?: string | null
   createdAt?: Date | null

@@ -62,7 +62,7 @@ export class LinksService {
       .pipe(map((s: Partial<ShareLinkModel>) => new ShareLinkModel(s)))
   }
 
-  linkFromSpaceOrShare(linkId: number, shareOrSpaceId: ShareModel['id'] | SpaceModel['id'], type: LINK_TYPE): Observable<LinkGuest> {
+  linkFromSpaceOrShare(linkId: LinkGuest['id'], shareOrSpaceId: ShareModel['id'] | SpaceModel['id'], type: LINK_TYPE): Observable<LinkGuest> {
     return this.http.get<LinkGuest>(`${API_SHARES_LINKS}/${linkId}/${type}/${shareOrSpaceId}`)
   }
 
@@ -173,7 +173,7 @@ export class LinksService {
   }
 
   updateLinkFromSpaceOrShare(
-    linkId: number,
+    linkId: LinkGuest['id'],
     shareOrSpaceId: ShareModel['id'] | SpaceModel['id'],
     type: LINK_TYPE,
     createOrUpdateLinkDto: CreateOrUpdateLinkDto
@@ -203,7 +203,7 @@ export class LinksService {
     }
   }
 
-  shareLinkGuestToMember(userId: number, linkId: number, link: LinkGuest): MemberModel {
+  shareLinkGuestToMember(userId: number, linkId: LinkGuest['id'], link: LinkGuest): MemberModel {
     return new MemberModel(
       {
         id: userId,
@@ -229,16 +229,10 @@ export class LinksService {
     modalRef.content.submitEvent.pipe(take(1)).subscribe((diffLink: CreateOrUpdateLinkDto) => {
       if (Object.keys(diffLink).length) {
         const linkGuest: LinkGuest = Object.assign(modalRef.content.link, diffLink)
-        const linkMember = this.shareLinkGuestToMember(
-          linkGuest.userId || -(obj.links.length + 1),
-          member?.linkId || -(obj.links.length + 1),
-          linkGuest
-        )
-        if (linkMember.linkId) {
-          obj.links = [linkMember, ...obj.links.filter((l) => l.linkId !== linkMember.linkId)]
-        } else {
-          obj.links = [linkMember, ...obj.links]
-        }
+        // Keep draft identities stable and distinct after deleting another draft.
+        const userId = linkGuest.userId ?? member?.id ?? obj.links.reduce((nextId, link) => Math.min(nextId, link.id - 1), -1)
+        const linkMember = this.shareLinkGuestToMember(userId, member?.linkId ?? String(userId), linkGuest)
+        obj.links = [linkMember, ...obj.links.filter((link) => link.linkId !== linkMember.linkId)]
         onLinkChange?.()
       }
       modalRef.content.layout.closeDialog()

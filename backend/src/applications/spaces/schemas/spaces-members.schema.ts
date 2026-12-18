@@ -21,7 +21,7 @@ export const spacesMembers = mysqlTable(
       .notNull(),
     userId: bigint('userId', { mode: 'number', unsigned: true }).references(() => users.id, { onDelete: 'cascade' }),
     groupId: bigint('groupId', { mode: 'number', unsigned: true }).references(() => groups.id, { onDelete: 'cascade' }),
-    linkId: bigint('linkId', { mode: 'number', unsigned: true }).references(() => links.id, { onDelete: 'cascade' }),
+    linkId: bigIntColumn('linkId', { mode: 'string', unsigned: true }).references(() => links.id, { onDelete: 'cascade' }),
     role: tinyint('role', { unsigned: true }).default(0).notNull(),
     permissions: varchar('permissions', { length: 32 }).default(''),
     createdAt: datetime('createdAt', { mode: 'date' })

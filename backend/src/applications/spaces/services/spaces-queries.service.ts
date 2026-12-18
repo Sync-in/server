@@ -185,7 +185,7 @@ export class SpacesQueries {
           }),
           links: concatDistinctObjectsInArray(linkUsers.id, {
             id: linkUsers.id,
-            linkId: links.id,
+            linkId: sql`CAST(${links.id} AS CHAR)`,
             name: links.name,
             type: sql`${MEMBER_TYPE.USER}`,
             spaceRole: sql`${SPACE_ROLE.IS_MEMBER}`,

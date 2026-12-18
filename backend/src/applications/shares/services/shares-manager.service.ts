@@ -229,7 +229,7 @@ export class SharesManager {
           createOrUpdateShareDto.file?.path === createOrUpdateShareDto.file?.space?.root?.alias &&
           createOrUpdateShareDto.file?.space?.root?.alias === spacePermissions.root?.alias &&
           createOrUpdateShareDto.file?.space?.root?.name === spacePermissions.root?.name
-        const isSpaceRoot = selectedFileId != null && selectedFileId === spacePermissions.root?.file?.id?.toString()
+        const isSpaceRoot = selectedFileId != null && selectedFileId === spacePermissions.root?.file?.id
         if (!isSpaceRoot && !isExternalSpaceRoot) {
           const fileProps = await getProps(space.realPath, space.dbFile.path)
           // get or create file id
@@ -402,10 +402,7 @@ export class SharesManager {
     const selectedFileId = createOrUpdateShareDto.file!.id
     // special case, the parent share is directly linked to the space root file
     const isLinkedToShareSpaceRoot =
-      pShare.fileId === null &&
-      selectedFileId != null &&
-      selectedFileId === pSharePermissions.root?.id?.toString() &&
-      createOrUpdateShareDto.file!.path === '.'
+      pShare.fileId === null && selectedFileId != null && selectedFileId === pSharePermissions.root?.id && createOrUpdateShareDto.file!.path === '.'
     // special case, the parent share is directly linked to the share with an external path
     const isLinkedToShareExternalPath =
       isProvisionalFileId(selectedFileId) && !!pShareEnv.root!.externalPath && createOrUpdateShareDto.file!.path === '.'
@@ -587,7 +584,7 @@ export class SharesManager {
     return shareLink
   }
 
-  async getLinkFromSpaceOrShare(user: UserModel, linkId: number, spaceOrShareId: string, type: LINK_TYPE): Promise<LinkGuest> {
+  async getLinkFromSpaceOrShare(user: UserModel, linkId: string, spaceOrShareId: string, type: LINK_TYPE): Promise<LinkGuest> {
     let linkGuest: LinkGuest
     if (type === LINK_TYPE.SPACE) {
       linkGuest = await this.linksQueries.linkFromSpace(user, linkId, spaceOrShareId)
@@ -634,7 +631,7 @@ export class SharesManager {
 
   async updateLinkFromSpaceOrShare(
     user: UserModel,
-    linkId: number,
+    linkId: string,
     spaceOrShareId: string,
     type: LINK_TYPE,
     createOrUpdateLinkDto: CreateOrUpdateLinkDto,
@@ -642,7 +639,7 @@ export class SharesManager {
   ): Promise<LinkGuest>
   async updateLinkFromSpaceOrShare(
     user: UserModel,
-    linkId: number,
+    linkId: string,
     spaceOrShareId: string,
     type: LINK_TYPE,
     createOrUpdateLinkDto: CreateOrUpdateLinkDto,
@@ -650,7 +647,7 @@ export class SharesManager {
   ): Promise<null | undefined>
   async updateLinkFromSpaceOrShare(
     user: UserModel,
-    linkId: number,
+    linkId: string,
     spaceOrShareId: string,
     type: LINK_TYPE,
     createOrUpdateLinkDto: CreateOrUpdateLinkDto,
@@ -790,8 +787,7 @@ export class SharesManager {
   /* MANAGE SHARE LINKS */
 
   async deleteAllLinkMembers(spaceOrShareId: string, type: LINK_TYPE): Promise<void> {
-    const ids: { id: number; linkId: number }[] = await this.linksQueries.allLinksFromSpaceOrShare(spaceOrShareId, type)
-    await this.deleteGuestLinks(ids)
+    await this.deleteGuestLinks(await this.linksQueries.allLinksFromSpaceOrShare(spaceOrShareId, type))
   }
 
   async deleteLinkMembers(members: SpaceMemberDto[] | ShareMemberDto[]): Promise<void> {
@@ -1166,9 +1162,8 @@ export class SharesManager {
       createOrUpdateLinkDto.isActive !== undefined ? createOrUpdateLinkDto.isActive : true
     )
     this.logger.debug({ tag: this.createLinkFromSpaceOrShare.name, msg: `guest link (${guestLink.id}) created` })
-    let linkId: number
     try {
-      linkId = await this.linksQueries.createLinkToSpaceOrShare(guestLink.id!, spaceOrShareId, type, {
+      const linkId = await this.linksQueries.createLinkToSpaceOrShare(guestLink.id!, spaceOrShareId, type, {
         ...createOrUpdateLinkDto,
         uuid: uuid,
         userId: guestLink.id!
@@ -1183,7 +1178,7 @@ export class SharesManager {
     }
   }
 
-  private async deleteGuestLinks(guestLinks: { id: number; linkId?: number | null }[]) {
+  private async deleteGuestLinks(guestLinks: Pick<ShareMemberDto, 'id' | 'linkId'>[]) {
     let deletionError: unknown
     for (const guestLink of guestLinks) {
       try {
