@@ -17,7 +17,7 @@ export class NotificationsService {
   private readonly http = inject(HttpClient)
   private readonly store = inject(StoreService)
   private readonly layout = inject(LayoutService)
-  private readonly shownNotificationIds = new Set<number>()
+  private readonly shownNotificationIds = new Set<NotificationFromUser['id']>()
 
   getNotifications(unread: boolean = false): Observable<NotificationModel[]> {
     return this.http
@@ -25,11 +25,11 @@ export class NotificationsService {
       .pipe(map((ns) => ns.map((n) => new NotificationModel(n))))
   }
 
-  wasReadNotification(notificationId: number): Observable<void> {
+  wasReadNotification(notificationId: NotificationFromUser['id']): Observable<void> {
     return this.http.patch<void>(`${API_NOTIFICATIONS}/${notificationId}`, null)
   }
 
-  deleteNotification(notificationId?: number): Observable<void> {
+  deleteNotification(notificationId?: NotificationFromUser['id']): Observable<void> {
     return this.http.delete<void>(`${API_NOTIFICATIONS}${notificationId ? `/${notificationId}` : ''}`)
   }
 

@@ -1,13 +1,13 @@
 import { sql } from 'drizzle-orm'
 import { bigint, boolean, datetime, index, mysqlTable } from 'drizzle-orm/mysql-core'
-import { jsonColumn } from '../../../infrastructure/database/columns.js'
+import { bigIntColumn, jsonColumn } from '../../../infrastructure/database/columns.js'
 import { users } from '../../users/schemas/users.schema.js'
 import type { NotificationContent } from '../interfaces/notification-properties.interface.js'
 
 export const notifications = mysqlTable(
   'notifications',
   {
-    id: bigint('id', { mode: 'number', unsigned: true }).autoincrement().primaryKey(),
+    id: bigIntColumn('id', { mode: 'string', unsigned: true }).autoincrement().primaryKey(),
     fromUserId: bigint('fromUserId', { mode: 'number', unsigned: true }).references(() => users.id, { onDelete: 'cascade' }),
     toUserId: bigint('toUserId', { mode: 'number', unsigned: true })
       .references(() => users.id, { onDelete: 'cascade' })

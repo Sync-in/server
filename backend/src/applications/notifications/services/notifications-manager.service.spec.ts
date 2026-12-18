@@ -81,7 +81,7 @@ describe(NotificationsManager.name, () => {
       ${42}  | ${true}      | ${true}
       ${1}   | ${undefined} | ${false}
     `('should list notifications (userId=$userId, onlyUnread=$onlyUnread)', async ({ userId, onlyUnread, expected }) => {
-      const expectedRes = [{ id: userId }] as any
+      const expectedRes = [{ id: '9007199254740993' }]
       notificationsQueriesMock.list.mockResolvedValueOnce(expectedRes)
       const res = await service.list({ id: userId } as any, onlyUnread as any)
       expect(notificationsQueriesMock.list).toHaveBeenCalledWith(userId, expected)
@@ -160,11 +160,11 @@ describe(NotificationsManager.name, () => {
 
   describe('wasRead', () => {
     it('calls queries.wasRead and logs on error', async () => {
-      service.wasRead({ id: 5 } as any, 123)
-      expect(notificationsQueriesMock.wasRead).toHaveBeenCalledWith(5, 123)
+      service.wasRead({ id: 5 } as any, '9007199254740993')
+      expect(notificationsQueriesMock.wasRead).toHaveBeenCalledWith(5, '9007199254740993')
       const loggerSpy = spyLogger()
       notificationsQueriesMock.wasRead.mockRejectedValueOnce(new Error('fail'))
-      service.wasRead({ id: 8 } as any, 456)
+      service.wasRead({ id: 8 } as any, '456')
       await flushPromises()
       expect(loggerSpy).toHaveBeenCalled()
       expect(loggerSpy.mock.calls[0]?.[0]).toMatchObject({ tag: 'wasRead' })
@@ -173,8 +173,8 @@ describe(NotificationsManager.name, () => {
 
   describe('delete', () => {
     it('forwards to queries.delete', async () => {
-      await service.delete({ id: 77 } as any, 456)
-      expect(notificationsQueriesMock.delete).toHaveBeenCalledWith(77, 456)
+      await service.delete({ id: 77 } as any, '9007199254740993')
+      expect(notificationsQueriesMock.delete).toHaveBeenCalledWith(77, '9007199254740993')
     })
   })
 

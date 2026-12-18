@@ -9,7 +9,7 @@ import { userAvatarUrl } from '../../users/user.functions'
 import { NOTIFICATION_ICON } from '../notifications.constants'
 
 export class NotificationModel implements NotificationFromUser {
-  id: number
+  id: NotificationFromUser['id']
   fromUser: Owner & { avatarUrl: string }
   content: NotificationContent
   wasRead: boolean

@@ -29,6 +29,7 @@ import {
   syncMail
 } from '../mails/models.js'
 import { WebSocketNotifications } from '../notifications.gateway.js'
+import type { Notification } from '../schemas/notification.interface.js'
 import { NotificationsQueries } from './notifications-queries.service.js'
 
 @Injectable()
@@ -76,13 +77,13 @@ export class NotificationsManager {
     }
   }
 
-  wasRead(user: UserModel, notificationId: number): void {
+  wasRead(user: UserModel, notificationId: Notification['id']): void {
     this.notificationsQueries
       .wasRead(user.id, notificationId)
       .catch((e: Error) => this.logger.error({ tag: this.wasRead.name, msg: toErrorMessage(e) }))
   }
 
-  async delete(user: UserModel, notificationId?: number): Promise<void> {
+  async delete(user: UserModel, notificationId?: Notification['id']): Promise<void> {
     return this.notificationsQueries.delete(user.id, notificationId)
   }
 

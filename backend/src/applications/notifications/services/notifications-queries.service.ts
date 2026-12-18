@@ -43,16 +43,17 @@ export class NotificationsQueries {
     )
   }
 
-  async wasRead(userId: number, notificationId: number): Promise<void> {
+  async wasRead(userId: number, notificationId: Notification['id']): Promise<void> {
     await this.db
       .update(notifications)
       .set({ wasRead: true } as Notification)
       .where(and(eq(notifications.toUserId, userId), eq(notifications.id, notificationId), eq(notifications.wasRead, false)))
   }
 
-  async delete(userId: number, notificationId?: number): Promise<void> {
-    const where: SQL[] = [eq(notifications.toUserId, userId), ...(notificationId ? [eq(notifications.id, notificationId)] : [])]
-    await this.db.delete(notifications).where(and(...where))
+  async delete(userId: number, notificationId?: Notification['id']): Promise<void> {
+    await this.db
+      .delete(notifications)
+      .where(and(eq(notifications.toUserId, userId), notificationId === undefined ? undefined : eq(notifications.id, notificationId)))
   }
 
   async deleteExpired(): Promise<number> {
