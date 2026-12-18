@@ -15,7 +15,7 @@ import {
   convertToWhere,
   dateTimeUTC,
   dbCheckAffectedRows,
-  dbGetInsertedId,
+  dbGetInsertedUnsignedId,
   dbParseJson
 } from '../../../infrastructure/database/utils.js'
 import { fileHasCommentsSubquerySQL } from '../../comments/schemas/comments.schema.js'
@@ -70,52 +70,52 @@ export class SharesQueries {
     public readonly cache: Cache
   ) {}
 
-  shareExistsForOwner(userId: number, shareId: number) {
+  shareExistsForOwner(userId: number, shareId: string) {
     return this.db.query.shares.findFirst({ columns: { id: true }, where: and(eq(shares.id, shareId), eq(shares.ownerId, userId)) })
   }
 
-  async childExistsForShareOwner(userId: number, shareId: number, childId: number, isAdmin: boolean = false): Promise<number | null> {
+  async childExistsForShareOwner(userId: number, shareId: string, childId: string, isAdmin: boolean = false): Promise<boolean> {
     const childShare: any = alias(shares, 'childShare')
-    const withChildren: any = sql`
+    const withChildren = sql`
       WITH RECURSIVE child (id, parentId) AS
                        (SELECT ${shares.id},
                                ${shares.parentId}
                         FROM ${shares}
-                        WHERE ${shares.id} = ${shareId}
+                        WHERE ${shares.id} = ${BigInt(shareId)}
                           AND (${shares.ownerId} = ${userId} OR (${shares.ownerId} IS NULL AND ${+isAdmin} = 1))
                         UNION
                         SELECT ${childShare.id},
                                ${childShare.parentId}
                         FROM ${shares} AS childShare
                                INNER JOIN child AS cs ON ${childShare.parentId} = cs.id)
-      SELECT child.id
+      SELECT 1
       FROM child
-      WHERE child.id = ${childId}
+      WHERE child.id = ${BigInt(childId)}
       LIMIT 1
     `
-    const [r]: { id: number }[][] = (await this.db.execute(withChildren)) as MySqlQueryResult
-    return r.length ? r[0].id : null
+    const [matches] = await this.db.execute(withChildren)
+    return Array.isArray(matches) && matches.length > 0
   }
 
-  async findHighestParentShare(childShareId: number): Promise<number | null> {
+  async findHighestParentShare(childShareId: string): Promise<string | null> {
     const parentShare: any = alias(shares, 'parentShare')
     const withParents: any = sql`
       WITH RECURSIVE parent (id, parentId) AS
                        (SELECT ${shares.id},
                                ${shares.parentId}
                         FROM ${shares}
-                        WHERE ${shares.id} = ${childShareId}
+                        WHERE ${shares.id} = ${BigInt(childShareId)}
                         UNION
                         SELECT ${parentShare.id},
                                ${parentShare.parentId}
                         FROM ${shares} AS parentShare
                                INNER JOIN parent AS cs ON ${parentShare.id} = cs.parentId)
-      SELECT parent.id
+      SELECT CAST(parent.id AS CHAR) AS id
       FROM parent
       WHERE parent.parentId is NULL
       LIMIT 1
     `
-    const [r]: { id: number }[][] = (await this.db.execute(withParents)) as MySqlQueryResult
+    const [r]: { id: string }[][] = (await this.db.execute(withParents)) as MySqlQueryResult
     return r.length ? r[0].id : null
   }
 
@@ -127,7 +127,7 @@ export class SharesQueries {
       .where(and(...where))
   }
 
-  selectParentSharesFromSpaceId(spaceId: number, ownerIds?: number[]): Promise<ShareOwnerIdentity[]> {
+  selectParentSharesFromSpaceId(spaceId: string, ownerIds?: number[]): Promise<ShareOwnerIdentity[]> {
     const where: SQL[] = [eq(shares.spaceId, spaceId), isNull(shares.spaceRootId), isNull(shares.parentId)]
     if (ownerIds && ownerIds.length) {
       where.push(inArray(shares.ownerId, ownerIds))
@@ -138,7 +138,7 @@ export class SharesQueries {
       .where(and(...where))
   }
 
-  sharesQuotaExternalPaths(shareId?: number): Promise<(Pick<Share, 'id' | 'alias' | 'storageUsage' | 'storageQuota'> & { externalPath: string })[]> {
+  sharesQuotaExternalPaths(shareId?: string): Promise<(Pick<Share, 'id' | 'alias' | 'storageUsage' | 'storageQuota'> & { externalPath: string })[]> {
     return this.db
       .select({
         id: shares.id,
@@ -153,9 +153,9 @@ export class SharesQueries {
     >
   }
 
-  async listShareLinks(user: UserModel, shareId: number, asAdmin?: boolean): Promise<ShareLink | null>
-  async listShareLinks(user: UserModel, shareId?: number, asAdmin?: boolean): Promise<ShareLink[]>
-  async listShareLinks(user: UserModel, shareId?: number, asAdmin: boolean = false): Promise<ShareLink[] | ShareLink | null> {
+  async listShareLinks(user: UserModel, shareId: string, asAdmin?: boolean): Promise<ShareLink | null>
+  async listShareLinks(user: UserModel, shareId?: string, asAdmin?: boolean): Promise<ShareLink[]>
+  async listShareLinks(user: UserModel, shareId?: string, asAdmin: boolean = false): Promise<ShareLink[] | ShareLink | null> {
     if (!this.shareLinksListQuery) {
       const [selectFile, shareRootFile, parentShare, parentShareFile, childShareFromRoot, shareMembers] = this.shareFileSelect()
       const linkGuest: any = alias(users, 'linkGuest')
@@ -210,7 +210,7 @@ export class SharesQueries {
     }
     const shareLinks: ShareLink[] = await this.shareLinksListQuery!.execute({
       userId: user.id,
-      shareId: shareId || 0,
+      shareId: BigInt(shareId || '0'),
       isAdmin: +user.isAdmin,
       asAdmin: +asAdmin
     })
@@ -220,7 +220,7 @@ export class SharesQueries {
     return shareLinks
   }
 
-  async getShareWithMembers(user: UserModel, shareId: number, asAdmin = false): Promise<ShareProps | null> {
+  async getShareWithMembers(user: UserModel, shareId: string, asAdmin = false): Promise<ShareProps | null> {
     // asAdmin : true if the user is the owner of the parent share or if the share is requested from the administration
     if (!this.shareWithMembersQuery) {
       const [selectFile, shareRootFile, parentShare, parentShareFile, childShareFromRoot, shareMembers] = this.shareFileSelect()
@@ -294,18 +294,23 @@ export class SharesQueries {
         .limit(1)
         .prepare()
     }
-    const [share] = await this.shareWithMembersQuery!.execute({ userId: user.id, shareId, isAdmin: +user.isAdmin, asAdmin: +asAdmin })
+    const [share] = await this.shareWithMembersQuery!.execute({
+      userId: user.id,
+      shareId: BigInt(shareId),
+      isAdmin: +user.isAdmin,
+      asAdmin: +asAdmin
+    })
     if (!share) return null
     // merge members
     share.members = [...popFromObject('users', share), ...popFromObject('links', share), ...popFromObject('groups', share)]
     return share as ShareProps
   }
 
-  async createShare(share: Partial<Share>): Promise<number> {
-    return dbGetInsertedId(await this.db.insert(shares).values(share as Share))
+  async createShare(share: Partial<Share>): Promise<string> {
+    return dbGetInsertedUnsignedId(await this.db.insert(shares).values(share as Share))
   }
 
-  async updateShare(id: number, set: Partial<Record<keyof Share, any>>): Promise<boolean> {
+  async updateShare(id: string, set: Partial<Record<keyof Share, any>>): Promise<boolean> {
     try {
       dbCheckAffectedRows(await this.db.update(shares).set(set).where(eq(shares.id, id)).limit(1), 1)
       this.logger.verbose({ tag: this.updateShare.name, msg: `share (${id}) was updated : ${JSON.stringify(set)}` })
@@ -316,7 +321,7 @@ export class SharesQueries {
     }
   }
 
-  async deleteShare(shareId: number): Promise<boolean> {
+  async deleteShare(shareId: string): Promise<boolean> {
     return dbCheckAffectedRows(await this.db.delete(shares).where(eq(shares.id, shareId)), 1)
   }
 
@@ -343,7 +348,7 @@ export class SharesQueries {
   }
 
   async updateMembers(
-    shareId: number,
+    shareId: string,
     add: ShareMemberDto[],
     update: ConvertedDiffUpdate<ShareMemberDto, 'permissions'>[],
     remove: ShareMemberDto[]
@@ -426,7 +431,7 @@ export class SharesQueries {
     return status
   }
 
-  async shareEnv(shareId: number): Promise<Partial<ShareEnv>> {
+  async shareEnv(shareId: string): Promise<Partial<ShareEnv>> {
     const shareSpaceRoot: any = alias(spacesRoots, 'shareSpaceRoot')
     const select: any = {
       id: shares.id,
@@ -444,7 +449,7 @@ export class SharesQueries {
           inTrash: files.inTrash,
           space: { id: spaces.id, alias: spaces.alias },
           root: {
-            id: sql`IF (${spacesRoots.id} IS NULL, ${shareSpaceRoot.id}, ${spacesRoots.id})`,
+            id: sql`IF (${spacesRoots.id} IS NULL, ${shareSpaceRoot.id}, ${spacesRoots.id})`.mapWith(spacesRoots.id),
             externalPath: sql`IF (${spacesRoots.externalPath} IS NULL,
                                   ${shareSpaceRoot.externalPath}, ${spacesRoots.externalPath})`
           }
@@ -507,7 +512,7 @@ export class SharesQueries {
         createdAt: shares.createdAt,
         modifiedAt: shares.modifiedAt,
         parent: {
-          id: isNotNull(parentShare.id),
+          id: parentShare.id,
           alias: parentShare.alias,
           name: parentShare.name
         },
@@ -536,7 +541,7 @@ export class SharesQueries {
     return r
   }
 
-  async listChildShares(userId: number, shareId: number, isAdmin: number): Promise<ShareChild[]> {
+  async listChildShares(userId: number, shareId: string, isAdmin: number): Promise<ShareChild[]> {
     const childShare: any = alias(shares, 'childShare')
     const withChildren: any = sql`
       WITH RECURSIVE child (id, parentId, ownerId, type, name, alias, fileId) AS
@@ -548,7 +553,7 @@ export class SharesQueries {
                                ${shares.alias},
                                ${shares.fileId}
                         FROM ${shares}
-                        WHERE ${shares.id} = ${shareId}
+                        WHERE ${shares.id} = ${BigInt(shareId)}
                           AND (${shares.ownerId} = ${userId} OR (${isAdmin} = 1 AND ${shares.ownerId} IS NULL))
                         UNION
                         SELECT ${childShare.id},
@@ -560,11 +565,11 @@ export class SharesQueries {
                                ${childShare.fileId}
                         FROM ${shares} AS childShare
                                INNER JOIN child AS cs ON ${childShare.parentId} = cs.id)
-      SELECT child.id,
+      SELECT CAST(child.id AS CHAR) AS id,
              child.alias,
              child.name,
              child.type,
-             child.parentId,
+             CAST(child.parentId AS CHAR) AS parentId,
              ${users.login}            AS ownerLogin,
              ${userFullNameSQL(users)} AS ownerFullName,
              ${users.email}            AS ownerEmail,
@@ -572,13 +577,13 @@ export class SharesQueries {
       FROM child
              LEFT JOIN ${users} ON child.ownerId = ${users.id}
              LEFT JOIN ${files} ON child.fileId = ${files.id}
-      WHERE child.id != ${shareId}
+      WHERE child.id != ${BigInt(shareId)}
     `
     const [r]: ShareChildQuery[][] = (await this.db.execute(withChildren)) as MySqlQueryResult
     return r.map((s) => new ShareChild(s))
   }
 
-  async listSpaceShares(spaceId: number): Promise<ShareChild[]> {
+  async listSpaceShares(spaceId: string): Promise<ShareChild[]> {
     const childShare: any = alias(shares, 'childShare')
     const shareSpaceRoot: any = alias(spacesRoots, 'shareSpaceRoot')
     const childShareSpaceRoot: any = alias(spacesRoots, 'childShareSpaceRoot')
@@ -593,7 +598,7 @@ export class SharesQueries {
                                COALESCE(${shares.fileId}, ${shareSpaceRoot.fileId}) AS fileId
                         FROM ${shares}
                                LEFT JOIN ${spacesRoots} AS shareSpaceRoot ON ${shares.spaceRootId} = ${shareSpaceRoot.id}
-                        WHERE ${shares.spaceId} = ${spaceId}
+                        WHERE ${shares.spaceId} = ${BigInt(spaceId)}
                         UNION
                         SELECT ${childShare.id},
                                ${childShare.parentId},
@@ -605,11 +610,11 @@ export class SharesQueries {
                         FROM ${shares} AS childShare
                                INNER JOIN child AS cs ON ${childShare.parentId} = cs.id
                                LEFT JOIN ${spacesRoots} AS childShareSpaceRoot ON ${childShare.spaceRootId} = ${childShareSpaceRoot.id})
-      SELECT child.id,
+      SELECT CAST(child.id AS CHAR) AS id,
              child.alias,
              child.name,
              child.type,
-             child.parentId,
+             CAST(child.parentId AS CHAR) AS parentId,
              ${users.login}            AS ownerLogin,
              ${userFullNameSQL(users)} AS ownerFullName,
              ${users.email}            AS ownerEmail,
@@ -623,7 +628,7 @@ export class SharesQueries {
   }
 
   async membersFromChildSharesPermissions(
-    shareId: number,
+    shareId: string,
     userIds: number[] | 'all',
     matchPermRegexp?: string,
     asParent: boolean = true
@@ -633,7 +638,7 @@ export class SharesQueries {
       WITH RECURSIVE children (id, alias, name) AS
                        (SELECT ${shares.id}, ${shares.alias}, ${shares.name}
                         FROM ${shares}
-                        WHERE ${asParent ? shares.parentId : shares.id} = ${shareId}
+                        WHERE ${asParent ? shares.parentId : shares.id} = ${BigInt(shareId)}
                           AND ${userIds === 'all' ? 1 : inArray(shares.ownerId, userIds)}
                         UNION
                         SELECT ${childShare.id}, ${childShare.alias}, ${childShare.name}
@@ -642,7 +647,7 @@ export class SharesQueries {
       SELECT ${sharesMembers.id}          as id,
              ${sharesMembers.userId}      as userId,
              ${sharesMembers.permissions} as userPermissions,
-             ${sharesMembers.shareId},
+             CAST(${sharesMembers.shareId} AS CHAR) AS shareId,
              children.alias               as shareAlias,
              children.name                as shareName
       FROM children
@@ -672,13 +677,15 @@ export class SharesQueries {
         mime: files.mime,
         originOwnerId: sql`${originOwner.id}`.as('originOwnerId'),
         originOwnerLogin: sql`${originOwner.login}`.as('originOwnerLogin'),
-        originSpaceId: sql`IF (${files.id} IS NULL, ${shareSpaceRoot.spaceId}, ${spaces.id})`.as('originSpaceId'),
+        originSpaceId: sql`IF (${files.id} IS NULL, ${shareSpaceRoot.spaceId}, ${spaces.id})`.mapWith(spaces.id).as('originSpaceId'),
         originSpaceAlias: sql`${spaces.alias}`.as('originSpaceAlias'),
         originSpaceExternalRootId: sql`IF (${files.id} IS NULL,
-                                          ${shareSpaceRoot.id}, ${files.spaceExternalRootId})`.as('originSpaceExternalRootId'),
+                                          ${shareSpaceRoot.id}, ${files.spaceExternalRootId})`
+          .mapWith(spacesRoots.id)
+          .as('originSpaceExternalRootId'),
         originSpaceRootExternalPath: sql`IF (${spacesRoots.externalPath} IS NULL,
                                              ${shareSpaceRoot.externalPath}, ${spacesRoots.externalPath})`.as('originSpaceRootExternalPath'),
-        rootId: sql`${shares.id}`.as('rootId'),
+        rootId: sql`${shares.id}`.mapWith(shares.id).as('rootId'),
         rootAlias: shares.alias,
         rootName: shares.name,
         rootDescription: shares.description,
@@ -763,7 +770,7 @@ export class SharesQueries {
         },
         shares: withDetails
           ? sql`(SELECT ${concatDistinctObjectsInArray(shares.id, {
-              id: shares.id,
+              id: sql`CAST(${shares.id} AS CHAR)`,
               alias: shares.alias,
               name: shares.name,
               type: shares.type
@@ -807,9 +814,9 @@ export class SharesQueries {
           : sql<boolean>`0`.mapWith(Boolean),
         dbFile: {
           ownerId: sql`${unionAlias.originOwnerId}`.as('dbOwnerId'),
-          spaceId: sql`${unionAlias.originSpaceId}`.as('dbSpaceId'),
-          spaceExternalRootId: sql`${unionAlias.originSpaceExternalRootId}`.as('dbSpaceExternalRootId'),
-          shareExternalId: sql`${externalRootScope.storageShareId}`.as('dbShareExternalId')
+          spaceId: sql`${unionAlias.originSpaceId}`.mapWith(spaces.id).as('dbSpaceId'),
+          spaceExternalRootId: sql`${unionAlias.originSpaceExternalRootId}`.mapWith(spacesRoots.id).as('dbSpaceExternalRootId'),
+          shareExternalId: sql`${externalRootScope.storageShareId}`.mapWith(shares.id).as('dbShareExternalId')
         }
       } satisfies Partial<Record<keyof FileProps | 'dbFile', any>>
       query = this.db
@@ -879,12 +886,12 @@ export class SharesQueries {
         rootId: sql`${files.id}`.mapWith(files.id).as('rootId'),
         rootOwnerId: sql`${users.id}`.as('rootOwnerId'),
         rootOwnerLogin: users.login,
-        rootSpaceId: sql`${spaces.id}`.as('rootSpaceId'),
+        rootSpaceId: sql`${spaces.id}`.mapWith(spaces.id).as('rootSpaceId'),
         rootSpaceAlias: sql`${spaces.alias}`.as('rootSpaceAlias'),
         rootPath: sql`IF (${files.id} IS NOT NULL, ${filePathSQL(files)}, NULL)`.as('rootPath'),
         rootInTrash: files.inTrash,
         rootExternalPath: shares.externalPath,
-        rootSpaceRootId: sql`IF (${spacesRoots.id} IS NULL, ${shareSpaceRoot.id}, ${spacesRoots.id})`.as('rootSpaceRootId'),
+        rootSpaceRootId: sql`IF (${spacesRoots.id} IS NULL, ${shareSpaceRoot.id}, ${spacesRoots.id})`.mapWith(spacesRoots.id).as('rootSpaceRootId'),
         rootSpaceRootExternalPath: sql`IF (${spacesRoots.externalPath} IS NULL,
                                            ${shareSpaceRoot.externalPath}, ${spacesRoots.externalPath})`.as('rootSpaceRootExternalPath')
       } satisfies SelectedFields
@@ -956,14 +963,14 @@ export class SharesQueries {
   }
 
   @CacheDecorator(900, true)
-  async childSharesCount(shareId: number): Promise<number> {
+  async childSharesCount(shareId: string): Promise<number> {
     const childShare: any = alias(shares, 'childShare')
     const withChildren: any = sql`
       WITH RECURSIVE children (id, parentId) AS
                        (SELECT ${shares.id}, ${shares.parentId}
                         FROM ${shares}
                         WHERE ${shares.parentId} IS NOT NULL
-                          AND ${shares.parentId} = ${shareId}
+                          AND ${shares.parentId} = ${BigInt(shareId)}
                         UNION
                         SELECT ${childShare.id}, cs.parentId
                         FROM ${shares} AS childShare
@@ -1007,7 +1014,7 @@ export class SharesQueries {
     }
   }
 
-  async clearSpaceSharePermissions(spaceId: number): Promise<void> {
+  async clearSpaceSharePermissions(spaceId: string): Promise<void> {
     // Match the source space used to resolve the effective versioning setting.
     try {
       const spaceShares = await this.db
@@ -1015,7 +1022,7 @@ export class SharesQueries {
         .from(shares)
         .leftJoin(spacesRoots, and(isNull(shares.fileId), eq(spacesRoots.id, shares.spaceRootId)))
         .leftJoin(files, eq(files.id, sql`COALESCE(${shares.fileId}, ${spacesRoots.fileId})`))
-        .where(and(isNull(shares.externalPath), eq(sql`COALESCE(${shares.spaceId}, ${files.spaceId}, ${spacesRoots.spaceId})`, spaceId)))
+        .where(and(isNull(shares.externalPath), eq(sql`COALESCE(${shares.spaceId}, ${files.spaceId}, ${spacesRoots.spaceId})`, BigInt(spaceId))))
       await this.clearCachePermissionEntries(spaceShares.map(({ alias }) => alias))
     } catch (e) {
       this.logger.warn({
@@ -1025,13 +1032,13 @@ export class SharesQueries {
     }
   }
 
-  async childShareAliasesForInvalidation(shareId: number): Promise<string[]> {
+  async childShareAliasesForInvalidation(shareId: string): Promise<string[]> {
     const childShare = alias(shares, 'childShare')
     try {
       const [children]: { alias: string }[][] = (await this.db.execute(sql`
         WITH RECURSIVE children (id, alias) AS (SELECT ${shares.id}, ${shares.alias}
                                                 FROM ${shares}
-                                                WHERE ${shares.parentId} = ${shareId}
+                                                WHERE ${shares.parentId} = ${BigInt(shareId)}
                                                 UNION
                                                 SELECT ${childShare.id}, ${childShare.alias}
                                                 FROM ${shares} AS childShare
@@ -1075,7 +1082,7 @@ export class SharesQueries {
     }
   }
 
-  shareExistsForAlias(alias: string, excludedShareId?: number) {
+  shareExistsForAlias(alias: string, excludedShareId?: string) {
     return this.db.query.shares.findFirst({
       columns: { id: true },
       where: excludedShareId === undefined ? eq(shares.alias, alias) : and(eq(shares.alias, alias), ne(shares.id, excludedShareId))

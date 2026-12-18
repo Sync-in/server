@@ -23,6 +23,6 @@ export interface FileFavoriteLocation extends FileFavoriteIdentity {
   name: string
   displayRootName?: string
   targetPath: string
-  contextId: number
-  rootId: number
+  contextId: string
+  rootId: string
 }

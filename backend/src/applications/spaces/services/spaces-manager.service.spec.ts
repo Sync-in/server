@@ -193,7 +193,7 @@ describe(SpacesManager.name, () => {
 
   it(`should validate (or not) the space : ${spaceAlias} (files & trash repositories)`, async () => {
     const permissions: Partial<SpaceEnv> = {
-      id: 1,
+      id: '1',
       alias: spaceAlias,
       name: spaceAlias,
       enabled: true,
@@ -213,11 +213,11 @@ describe(SpacesManager.name, () => {
 
   it(`should validate (or not) the space : ${spaceAlias} with a root (an external dir)`, async () => {
     const permissions: Partial<SpaceEnv> = {
-      id: 0,
+      id: '1',
       alias: spaceAlias,
       name: spaceAlias,
       permissions: SPACE_ALL_OPERATIONS,
-      root: { id: 1, alias: 'foo', name: 'foo', externalPath: tmpDir, permissions: SPACE_ALL_OPERATIONS }
+      root: { id: '1', alias: 'foo', name: 'foo', externalPath: tmpDir, permissions: SPACE_ALL_OPERATIONS }
     }
     spacesQueries.permissions = vi.fn().mockReturnValueOnce(permissions)
     const spaceEnv = (await spacesManager.spaceEnv(userTest, [SPACE_REPOSITORY.FILES, spaceAlias, 'foo', 'bar']))!
@@ -230,12 +230,12 @@ describe(SpacesManager.name, () => {
 
   it(`should validate (or not) the space : ${spaceAlias} with a root (a file/directory from user)`, async () => {
     const permissions: Partial<SpaceEnv> = {
-      id: 0,
+      id: '1',
       alias: spaceAlias,
       name: spaceAlias,
       permissions: SPACE_ALL_OPERATIONS,
       root: {
-        id: 1,
+        id: '1',
         alias: 'document',
         name: 'document',
         file: { id: null, path: '/foo', inTrash: false },
@@ -258,7 +258,7 @@ describe(SpacesManager.name, () => {
   })
 
   it('should list spaces as admin using spacesAsAdmin query', async () => {
-    const spaces = [{ id: 1, alias: 's1' }]
+    const spaces = [{ id: '1', alias: 's1' }]
     const spy = vi.spyOn(spacesQueries, 'spacesAsAdmin').mockResolvedValueOnce(spaces as any)
 
     const result = await spacesManager.listSpacesAsAdmin()
@@ -269,24 +269,24 @@ describe(SpacesManager.name, () => {
 
   it('should get a space with admin-or-manager access check', async () => {
     const admin = { id: 99, isAdmin: true } as UserModel
-    const space = { id: 5, alias: 'space-5', roots: [] }
+    const space = { id: '9007199254740993', alias: 'space-5', roots: [] }
     const spy = vi.spyOn(spacesQueries, 'getSpaceAsAdminOrManager').mockResolvedValueOnce(space as any)
 
-    const result = await spacesManager.getSpace(admin, 5)
+    const result = await spacesManager.getSpace(admin, space.id)
 
-    expect(spy).toHaveBeenCalledWith(admin, 5)
+    expect(spy).toHaveBeenCalledWith(admin, space.id)
     expect(result).toBe(space)
   })
 
   it('should throw Forbidden when user is neither admin nor manager for space shares', async () => {
     vi.spyOn(spacesQueries, 'userIsAdminOrSpaceManager').mockResolvedValueOnce(false)
 
-    await expect(spacesManager.listSpaceShares(userTest, 10)).rejects.toEqual(new HttpException('Unauthorized', HttpStatus.FORBIDDEN))
+    await expect(spacesManager.listSpaceShares(userTest, '10')).rejects.toEqual(new HttpException('Unauthorized', HttpStatus.FORBIDDEN))
   })
 
   describe('alias generation', () => {
-    const currentSpaceId = 42
-    const currentRootId = 24
+    const currentSpaceId = '42'
+    const currentRootId = '24'
     const name = 'Lébà est chez moi'
     const alias = 'leba-est-chez-moi'
     const uniqueSpaceAlias = (value: string): Promise<string> => (spacesManager as any).uniqueSpaceAlias(value, currentSpaceId)
@@ -324,8 +324,8 @@ describe(SpacesManager.name, () => {
     it('should resolve collisions using truncated aliases with suffixes inside the byte limit', async () => {
       const spaceExistsSpy = vi
         .spyOn(spacesQueries, 'spaceExistsForAlias')
-        .mockResolvedValueOnce({ id: 1 })
-        .mockResolvedValueOnce({ id: 2 })
+        .mockResolvedValueOnce({ id: '1' })
+        .mockResolvedValueOnce({ id: '2' })
         .mockResolvedValueOnce(undefined)
       const name = '漢'.repeat(85)
 
@@ -340,7 +340,7 @@ describe(SpacesManager.name, () => {
     it('should reserve additional suffix bytes when collisions reach two digits', async () => {
       const spaceExistsSpy = vi.spyOn(spacesQueries, 'spaceExistsForAlias').mockResolvedValue(undefined)
       for (let count = 0; count < 10; count += 1) {
-        spaceExistsSpy.mockResolvedValueOnce({ id: 1 })
+        spaceExistsSpy.mockResolvedValueOnce({ id: '1' })
       }
 
       await expect(uniqueSpaceAlias('a'.repeat(255))).resolves.toBe(`${'a'.repeat(252)}-10`)
@@ -353,7 +353,7 @@ describe(SpacesManager.name, () => {
     })
 
     it('should resolve collisions when a single grapheme exceeds the byte limit', async () => {
-      const spaceExistsSpy = vi.spyOn(spacesQueries, 'spaceExistsForAlias').mockResolvedValueOnce({ id: 1 }).mockResolvedValueOnce(undefined)
+      const spaceExistsSpy = vi.spyOn(spacesQueries, 'spaceExistsForAlias').mockResolvedValueOnce({ id: '1' }).mockResolvedValueOnce(undefined)
 
       await expect(uniqueSpaceAlias('\u1100'.repeat(86))).resolves.toBe('space-1')
       expect(spaceExistsSpy.mock.calls).toEqual([
@@ -363,7 +363,7 @@ describe(SpacesManager.name, () => {
     })
 
     it('should ignore symbols when allocating the space alias byte budget', async () => {
-      const spaceExistsSpy = vi.spyOn(spacesQueries, 'spaceExistsForAlias').mockResolvedValueOnce({ id: 1 }).mockResolvedValueOnce(undefined)
+      const spaceExistsSpy = vi.spyOn(spacesQueries, 'spaceExistsForAlias').mockResolvedValueOnce({ id: '1' }).mockResolvedValueOnce(undefined)
 
       await expect(uniqueSpaceAlias(`${'📷'.repeat(64)}a`)).resolves.toBe('a-1')
       expect(spaceExistsSpy.mock.calls).toEqual([
@@ -375,8 +375,8 @@ describe(SpacesManager.name, () => {
     it('should exclude the current root when checking its alias', async () => {
       const rootExistsSpy = vi.spyOn(spacesQueries, 'spaceRootExistsForAlias').mockResolvedValueOnce(undefined)
 
-      await expect(spacesManager.uniqueRootAlias(1, alias, [], true, currentRootId)).resolves.toBeNull()
-      expect(rootExistsSpy).toHaveBeenCalledWith(1, alias, currentRootId)
+      await expect(spacesManager.uniqueRootAlias('1', alias, [], true, currentRootId)).resolves.toBeNull()
+      expect(rootExistsSpy).toHaveBeenCalledWith('1', alias, currentRootId)
       rootExistsSpy.mockRestore()
     })
 
@@ -408,7 +408,7 @@ describe(SpacesManager.name, () => {
     })
 
     it('should remove accents before resolving database collisions with a suffix before the extension', async () => {
-      const rootExistsSpy = vi.spyOn(spacesQueries, 'spaceRootExistsForAlias').mockResolvedValueOnce({ id: 1 }).mockResolvedValueOnce(undefined)
+      const rootExistsSpy = vi.spyOn(spacesQueries, 'spaceRootExistsForAlias').mockResolvedValueOnce({ id: '1' }).mockResolvedValueOnce(undefined)
       const aliasesAndNames = ['Rapport été.PDF', 'rapport-été.pdf']
 
       await expect(spacesManager.uniqueRootAlias(currentSpaceId, 'Rapport été-2.PDF', aliasesAndNames, true, currentRootId, true)).resolves.toBe(

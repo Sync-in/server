@@ -45,11 +45,13 @@ import { users } from '../../users/schemas/users.schema.js'
 export const shares = mysqlTable(
   'shares',
   {
-    id: bigint('id', { mode: 'number', unsigned: true }).autoincrement().primaryKey(),
+    id: bigIntColumn('id', { mode: 'string', unsigned: true }).autoincrement().primaryKey(),
     ownerId: bigint('ownerId', { mode: 'number', unsigned: true }).references(() => users.id, { onDelete: 'cascade' }),
-    parentId: bigint('parentId', { mode: 'number', unsigned: true }).references((): AnyMySqlColumn => shares.id, { onDelete: 'cascade' }),
-    spaceId: bigint('spaceId', { mode: 'number', unsigned: true }).references(() => spaces.id, { onDelete: 'cascade' }),
-    spaceRootId: bigint('spaceRootId', { mode: 'number', unsigned: true }).references((): AnyMySqlColumn => spacesRoots.id, { onDelete: 'cascade' }),
+    parentId: bigIntColumn('parentId', { mode: 'string', unsigned: true }).references((): AnyMySqlColumn => shares.id, { onDelete: 'cascade' }),
+    spaceId: bigIntColumn('spaceId', { mode: 'string', unsigned: true }).references(() => spaces.id, { onDelete: 'cascade' }),
+    spaceRootId: bigIntColumn('spaceRootId', { mode: 'string', unsigned: true }).references((): AnyMySqlColumn => spacesRoots.id, {
+      onDelete: 'cascade'
+    }),
     fileId: bigIntColumn('fileId', { mode: 'string', unsigned: true }).references((): AnyMySqlColumn => files.id, { onDelete: 'cascade' }),
     externalPath: collatedVarchar('externalPath', { length: 4096, collation: DB_PATH_COLLATION }),
     type: tinyint('type', { unsigned: true }).default(0).notNull(),

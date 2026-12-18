@@ -6,7 +6,7 @@ describe('createOrUpdateSpaceSchema', () => {
   const largeInteger = 2 ** 53
 
   it.each([
-    { name: 'space', managers: [manager] },
+    { id: '', name: 'space', managers: [manager] },
     { name: 'space', managers: [manager], members: null, links: null }
   ])('normalizes missing or null member collections', (input) => {
     expect(createOrUpdateSpaceSchema.parse(input)).toEqual(expect.objectContaining({ members: [], links: [], storageQuota: null }))
@@ -27,7 +27,7 @@ describe('createOrUpdateSpaceSchema', () => {
   it('accepts large space, member and link ids and storage quotas', () => {
     const member = { id: largeInteger, type: MEMBER_TYPE.USER, linkId: largeInteger }
     const result = createOrUpdateSpaceSchema.parse({
-      id: largeInteger,
+      id: '18446744073709551615',
       name: 'space',
       storageQuota: largeInteger,
       managers: [member],
@@ -36,7 +36,7 @@ describe('createOrUpdateSpaceSchema', () => {
     })
 
     expect(result).toMatchObject({
-      id: largeInteger,
+      id: '18446744073709551615',
       storageQuota: largeInteger,
       managers: [member],
       members: [member],
@@ -44,8 +44,12 @@ describe('createOrUpdateSpaceSchema', () => {
     })
   })
 
-  it.each(['id', 'storageQuota'])('still rejects a fractional %s', (field) => {
-    expect(createOrUpdateSpaceSchema.safeParse({ name: 'space', managers: [manager], [field]: 1.5 }).success).toBe(false)
+  it.each([1, 0, '0', '01', '-1', '1.5', '18446744073709551616'])('rejects invalid space id %s', (id) => {
+    expect(createOrUpdateSpaceSchema.safeParse({ id, name: 'space', managers: [manager] }).success).toBe(false)
+  })
+
+  it('still rejects a fractional storage quota', () => {
+    expect(createOrUpdateSpaceSchema.safeParse({ name: 'space', managers: [manager], storageQuota: 1.5 }).success).toBe(false)
   })
 
   it.each(['id', 'linkId'])('still rejects a fractional member %s', (field) => {

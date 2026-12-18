@@ -275,7 +275,7 @@ export class SpacesBrowserComponent implements OnInit, AfterViewInit, OnDestroy 
     name: [{ prop: 'name', type: 'string' }],
     isDir: [{ prop: 'isDir', type: 'number' }],
     anchored: [
-      { prop: 'root.id', type: 'number' },
+      { prop: 'root.id', type: 'decimalId' },
       { prop: 'root.owner.fullName', type: 'string' }
     ],
     size: [{ prop: 'size', type: 'number' }],

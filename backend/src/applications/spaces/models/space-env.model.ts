@@ -13,7 +13,7 @@ import { getEnvPermissions, removePermissions } from '../utils/permissions.js'
 
 export class SpaceEnv implements Pick<Space, 'id' | 'alias' | 'name' | 'enabled' | 'versionsEnabled'> {
   /* the space environment determines the context of access, permissions and the targeted resource */
-  id!: number
+  id!: Space['id']
   alias!: string
   name!: string
   enabled: boolean = true
@@ -24,9 +24,8 @@ export class SpaceEnv implements Pick<Space, 'id' | 'alias' | 'name' | 'enabled'
   repository!: SPACE_REPOSITORY
   // in share case the root is the file of the share
   root?: {
-    // if the id equal to 0, the root is located inside the space (not in the user files)
-    // in share case, the id is equal to the file id
-    id: number | File['id']
+    // A native root has an empty id. For a share, this is the shared file id.
+    id: string | null
     alias: string
     name: string
     // root space permissions
@@ -36,14 +35,14 @@ export class SpaceEnv implements Pick<Space, 'id' | 'alias' | 'name' | 'enabled'
     // root.externalPath or share.externalPath
     externalPath?: string
     // in share case, if defined, it's an external child share and this is its highest parent share id
-    externalParentShareId?: number
+    externalParentShareId?: string
     file?: {
       // space and root are only used when the space is a share
       id: File['id'] | null
       path: string
       inTrash: boolean
-      space?: { id: number; alias: string }
-      root?: { id: number; externalPath: string }
+      space?: { id: string; alias: string }
+      root?: { id: string; externalPath: string }
     }
   }
   paths!: string[]
@@ -76,10 +75,14 @@ export class SpaceEnv implements Pick<Space, 'id' | 'alias' | 'name' | 'enabled'
   constructor(props: Partial<SpaceEnv>, rootAlias: string | null = '', mustHaveRoot = true) {
     Object.assign(this, props)
     if (mustHaveRoot && (this.root?.id === null || this.root?.id === undefined)) {
-      /* The root is a resource located inside the space but not anchored, this is why we set the id to 0 and the permissions are inherited */
-      this.root = { id: 0, alias: rootAlias as string, name: rootAlias as string, permissions: this.permissions }
+      /* A native root inherits the space permissions. */
+      this.root = { id: '', alias: rootAlias as string, name: rootAlias as string, permissions: this.permissions }
     }
     this.quotaIsExceeded = !!this.storageQuota && this.storageUsage >= this.storageQuota
+  }
+
+  getSpaceRootId(): string | null {
+    return this.inSharesRepository ? null : this.root?.id || null
   }
 
   setup(
@@ -110,7 +113,7 @@ export class SpaceEnv implements Pick<Space, 'id' | 'alias' | 'name' | 'enabled'
       this.permissions = SPACE_ALL_OPERATIONS
     }
     /* If no root was anchored inherits from space permissions */
-    if (this.root?.id === 0) {
+    if (this.root?.id === '') {
       this.root.permissions = this.permissions
     }
     /* If we are in a root space, we have to intersect the space & the root permissions */
@@ -170,7 +173,7 @@ export class SpaceEnv implements Pick<Space, 'id' | 'alias' | 'name' | 'enabled'
     this.inFilesRepository = repository === SPACE_REPOSITORY.FILES
     this.inTrashRepository = repository === SPACE_REPOSITORY.TRASH
     this.inSharesRepository = repository === SPACE_REPOSITORY.SHARES
-    this.inSharesList = this.inSharesRepository && this.id === 0
+    this.inSharesList = this.inSharesRepository && this.id === ''
     this.inPersonalSpace = this.alias === SPACE_ALIAS.PERSONAL
   }
 

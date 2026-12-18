@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm'
 import { bigint, datetime, index, mysqlTable, unique, varchar } from 'drizzle-orm/mysql-core'
+import { bigIntColumn } from '../../../infrastructure/database/columns.js'
 import { links } from '../../links/schemas/links.schema.js'
 import { groups } from '../../users/schemas/groups.schema.js'
 import { users } from '../../users/schemas/users.schema.js'
@@ -13,7 +14,7 @@ export const sharesMembers = mysqlTable(
   'shares_members',
   {
     id: bigint('id', { mode: 'number', unsigned: true }).autoincrement().primaryKey(),
-    shareId: bigint('shareId', { mode: 'number', unsigned: true })
+    shareId: bigIntColumn('shareId', { mode: 'string', unsigned: true })
       .references(() => shares.id, { onDelete: 'cascade' })
       .notNull(),
     userId: bigint('userId', { mode: 'number', unsigned: true }).references(() => users.id, { onDelete: 'cascade' }),

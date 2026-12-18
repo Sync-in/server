@@ -34,7 +34,7 @@ export class LinksQueries {
     private readonly cache: Cache
   ) {}
 
-  async linkFromShare(owner: UserModel, linkId: number, shareId: number): Promise<LinkGuest> {
+  async linkFromShare(owner: UserModel, linkId: number, shareId: string): Promise<LinkGuest> {
     const [r] = await this.db
       .select({
         ...getTableColumns(links),
@@ -51,7 +51,7 @@ export class LinksQueries {
     return r as LinkGuest
   }
 
-  async linkFromSpace(manager: UserModel, linkId: number, spaceId: number): Promise<LinkGuest> {
+  async linkFromSpace(manager: UserModel, linkId: number, spaceId: string): Promise<LinkGuest> {
     const linkMember: any = alias(spacesMembers, 'linkMember')
     const managerMember: any = alias(spacesMembers, 'managerMember')
     const [r] = await this.db
@@ -75,7 +75,7 @@ export class LinksQueries {
 
   async updateLinkFromSpaceOrShare(
     link: LinkGuest,
-    shareId: number,
+    shareId: string,
     diffUser: Partial<User>,
     diffLink: Partial<Link>,
     diffShare: Partial<Share>,
@@ -100,7 +100,7 @@ export class LinksQueries {
 
   async createLinkToSpaceOrShare(
     guestId: number,
-    spaceOrShareId: number,
+    spaceOrShareId: string,
     type: LINK_TYPE,
     link: CreateOrUpdateLinkDto & Pick<Link, 'uuid' | 'userId'>
   ): Promise<number> {
@@ -124,7 +124,7 @@ export class LinksQueries {
     return linkId
   }
 
-  allLinksFromSpaceOrShare(spaceOrShareId: number, type: LINK_TYPE): Promise<{ id: number; linkId: number }[]> {
+  allLinksFromSpaceOrShare(spaceOrShareId: string, type: LINK_TYPE): Promise<{ id: number; linkId: number }[]> {
     const members: any = alias(type == 'share' ? sharesMembers : spacesMembers, 'members')
     return this.db
       .select({ id: users.id, linkId: members.linkId })

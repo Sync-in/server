@@ -181,17 +181,17 @@ describe('File versioning (e2e)', () => {
     const relativePath = path.join('documents', fileName)
     const filePath = path.join(externalPath, relativePath)
     const rootShare = new SpaceEnv({
-      id: 21,
+      id: '21',
       alias: 'external',
       permissions: 'a:m',
-      root: { id: 21, alias: 'external', name: 'External share', permissions: 'a:m', externalPath }
+      root: { id: '21', alias: 'external', name: 'External share', permissions: 'a:m', externalPath }
     })
     const childShare = new SpaceEnv({
-      id: 22,
+      id: '22',
       alias: 'child',
       permissions: 'm',
       root: {
-        id: 23,
+        id: '23',
         alias: 'child',
         name: 'Child share',
         permissions: 'm',
@@ -265,11 +265,11 @@ describe('File versioning (e2e)', () => {
       const [revision] = await listRevisions()
       const segments = ['shares', 'personal-file-share']
       const share = new SpaceEnv({
-        id: 32,
+        id: '32',
         alias: segments[1],
         permissions: SPACE_OPERATION.MODIFY,
         root: {
-          id: 5,
+          id: '5',
           alias: segments[1],
           name: 'Personal file share',
           permissions: SPACE_OPERATION.MODIFY,
@@ -374,10 +374,10 @@ describe('File versioning (e2e)', () => {
     it('replaces a file with the incoming history and preserves the overwritten history in trash', async () => {
       const externalPath = await fs.mkdtemp(path.join(storageRoot, 'move-source-'))
       const source = new SpaceEnv({
-        id: 24,
+        id: '24',
         alias: 'move-source',
         permissions: 'a:d:m',
-        root: { id: 24, alias: 'move-source', name: 'Move source', permissions: 'a:d:m', externalPath }
+        root: { id: '24', alias: 'move-source', name: 'Move source', permissions: 'a:d:m', externalPath }
       })
       source.setup(user, SPACE_REPOSITORY.SHARES, 'incoming.txt', [], ['shares', source.alias, 'incoming.txt'])
       destinations.set(source.url, source)
@@ -546,8 +546,8 @@ describe('File versioning (e2e)', () => {
       }
 
       for (const [id, alias, permissions] of [
-        [11, 'read-only', ''],
-        [12, 'editable', SPACE_OPERATION.MODIFY]
+        ['11', 'read-only', ''],
+        ['12', 'editable', SPACE_OPERATION.MODIFY]
       ] as const) {
         const space = new SpaceEnv({ id, alias, permissions, root: { id, alias, name: alias, permissions, externalPath } })
         space.setup(user, SPACE_REPOSITORY.SHARES, FILE_NAME, [], ['shares', alias, FILE_NAME])
@@ -615,7 +615,7 @@ describe('File versioning (e2e)', () => {
       const permissions = SPACE_OPERATION.ADD
       for (const name of [null, FILE_NAME, copyName]) {
         const segments = name === null ? ['shares', alias] : ['shares', alias, name]
-        const space = new SpaceEnv({ id: 21, alias, permissions, root: { id: 21, alias, name: alias, permissions, externalPath } })
+        const space = new SpaceEnv({ id: '21', alias, permissions, root: { id: '21', alias, name: alias, permissions, externalPath } })
         space.setup(user, SPACE_REPOSITORY.SHARES, name, [], segments)
         destinations.set(space.url, space)
       }
@@ -673,16 +673,16 @@ describe('File versioning (e2e)', () => {
       const alias = 'single-file'
       const permissions = SPACE_OPERATION.ADD
       const share = new SpaceEnv({
-        id: 22,
+        id: '22',
         alias,
         permissions,
         root: {
-          id: 22,
+          id: '22',
           alias,
           name: alias,
           permissions,
           externalPath: path.dirname(filePath),
-          externalParentShareId: 11,
+          externalParentShareId: '11',
           file: { id: '22', path: FILE_NAME, inTrash: false }
         }
       })
@@ -750,15 +750,15 @@ describe('File versioning (e2e)', () => {
     })
 
     it('uses the backing space role through a share on an external space root', async () => {
-      const source = { id: 42, alias: 'team' }
+      const source = { id: '42', alias: 'team' }
       const destination = new SpaceEnv({
         ...destinations.get(editable),
         root: {
-          id: 13,
+          id: '13',
           alias: 'team-share',
           name: 'Team share',
           permissions: SPACE_OPERATION.MODIFY,
-          file: { id: '21', path: FILE_NAME, inTrash: false, space: source, root: { id: 3, externalPath: path.dirname(filePath) } }
+          file: { id: '21', path: FILE_NAME, inTrash: false, space: source, root: { id: '3', externalPath: path.dirname(filePath) } }
         }
       })
       destination.setup(user, SPACE_REPOSITORY.SHARES, null, [], ['shares', 'team-share'])
@@ -861,7 +861,7 @@ describe('File versioning (e2e)', () => {
         const spacesQueries = createMock<SpacesQueries>({ spacesQuotaPaths: async () => [] })
         const sharesQueries = createMock<SharesQueries>({
           sharesQuotaExternalPaths: async () => [
-            { id: 12, alias: 'editable', externalPath: path.dirname(filePath), storageUsage: 0, storageQuota: 0 }
+            { id: '12', alias: 'editable', externalPath: path.dirname(filePath), storageUsage: 0, storageQuota: 0 }
           ]
         })
         const scheduler = new FilesScheduler(

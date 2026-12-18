@@ -6,6 +6,7 @@ import path from 'node:path'
 import { toErrorMessage } from '../../../../common/errors.js'
 import { configuration } from '../../../../configuration/config.environment.js'
 import { Cache } from '../../../../infrastructure/cache/cache.service.js'
+import { isValidUnsignedBigIntId } from '../../../../infrastructure/database/identifiers.js'
 import { SpaceModel } from '../../../spaces/models/space.model.js'
 import type { SpaceEnv } from '../../../spaces/models/space-env.model.js'
 import { temporaryRootFromSpace } from '../../../spaces/utils/paths.js'
@@ -73,13 +74,16 @@ export class FilesVersionStore {
   resolveTarget(location: FileVersionLocation, allowRepositoryRoot = false): FileVersionTarget | undefined {
     // Rebuild derived paths from the repository resolved when the write was authorized.
     if (!location || typeof location.relativePath !== 'string') return
-    if (location.type !== 'external' && (!Number.isSafeInteger(location.id) || location.id <= 0)) return
     switch (location.type) {
       case 'user':
-        if (isSafePathSegment(location.login)) return this.buildTarget(location, UserModel.getHomePath(location.login), allowRepositoryRoot)
+        if (Number.isSafeInteger(location.id) && location.id > 0 && isSafePathSegment(location.login)) {
+          return this.buildTarget(location, UserModel.getHomePath(location.login), allowRepositoryRoot)
+        }
         return
       case 'space':
-        if (isSafePathSegment(location.alias)) return this.buildTarget(location, SpaceModel.getHomePath(location.alias), allowRepositoryRoot)
+        if (isValidUnsignedBigIntId(location.id) && isSafePathSegment(location.alias)) {
+          return this.buildTarget(location, SpaceModel.getHomePath(location.alias), allowRepositoryRoot)
+        }
         return
       case 'external':
         if (

@@ -108,8 +108,8 @@ describe(FilesLockManager.name, () => {
   })
 
   it('should isolate exact states by storage scope and path', async () => {
-    const baseFile = { path: 'same/file.txt', spaceId: 1, inTrash: false } as FileDBProps
-    const externalFile = { path: 'same/file.txt', spaceId: 1, spaceExternalRootId: 2, inTrash: false } as FileDBProps
+    const baseFile = { path: 'same/file.txt', spaceId: '1', inTrash: false } as FileDBProps
+    const externalFile = { path: 'same/file.txt', spaceId: '1', spaceExternalRootId: '2', inTrash: false } as FileDBProps
     const externalStateKey = `${CACHE_LOCK_PREFIX}|spaceId:1|spaceExternalRootId:2|path:same/file.txt`
     const baseStateKey = `${CACHE_LOCK_PREFIX}|spaceId:1|${CACHE_LOCK_NATIVE_SCOPE_SEGMENT}|path:same/file.txt`
 
@@ -124,7 +124,7 @@ describe(FilesLockManager.name, () => {
   it('should compare the complete lock resource identity', () => {
     expect(filesLockManager.isSameLockResource(dbFile, { ...dbFile, path: 'DOCS/FILE.TXT', inTrash: true })).toBe(true)
     expect(filesLockManager.isSameLockResource(dbFile, { ...dbFile, ownerId: 11 })).toBe(false)
-    expect(filesLockManager.isSameLockResource(dbFile, { ...dbFile, spaceExternalRootId: 2 })).toBe(false)
+    expect(filesLockManager.isSameLockResource(dbFile, { ...dbFile, spaceExternalRootId: '2' })).toBe(false)
   })
 
   it('should coordinate ASCII case and canonical Unicode path variants in one state', async () => {

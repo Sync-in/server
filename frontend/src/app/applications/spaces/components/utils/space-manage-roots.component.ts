@@ -93,7 +93,7 @@ export class SpaceManageRootsComponent {
 
   addRoot(file: FileTreeEvent | ExternalFilePathEvent | any) {
     const root: Partial<SpaceRootModel> = {
-      id: 0,
+      id: '',
       alias: uniqueNameFromCollection(file.name, 'alias', this.space().roots).toLowerCase(),
       name: uniqueNameFromCollection(file.name, 'name', this.space().roots),
       permissions: '',
@@ -131,16 +131,9 @@ export class SpaceManageRootsComponent {
       }
       throw e
     }
-    spaceRoot.alias = uniqueNameFromCollection(
-      alias,
-      'alias',
-      this.space().roots.filter((r: SpaceRootModel) => r.id !== spaceRoot.id)
-    ).toLowerCase()
-    spaceRoot.name = uniqueNameFromCollection(
-      ev.name.replace(regExpNumberSuffix, ''),
-      'name',
-      this.space().roots.filter((r: SpaceRootModel) => r.id !== spaceRoot.id)
-    )
+    const otherRoots = this.space().roots.filter((root) => root !== spaceRoot)
+    spaceRoot.alias = uniqueNameFromCollection(alias, 'alias', otherRoots).toLowerCase()
+    spaceRoot.name = uniqueNameFromCollection(ev.name.replace(regExpNumberSuffix, ''), 'name', otherRoots)
     this.publishRoots()
   }
 

@@ -134,11 +134,12 @@ describe(SyncPathsManager.name, () => {
         space: {
           realPath: '/real/path',
           quotaIsExceeded: false,
-          root: { id: 1, alias: 'alias' },
+          root: { id: '1', alias: 'alias' },
+          getSpaceRootId: () => '1',
           inFilesRepository: true,
           paths: ['sub'],
           dbFile: { ownerId: 1, path: '.' },
-          id: 10
+          id: '10'
         }
       }) as any
 
@@ -569,22 +570,24 @@ describe(SyncPathsManager.name, () => {
     it('should return spaceId and rootId for files repository root selection', async () => {
       const res = await (service as any).getDBProps({
         inFilesRepository: true,
-        id: 5,
-        root: { id: 3, alias: 'x' },
+        id: '5',
+        root: { id: '3', alias: 'x' },
+        getSpaceRootId: () => '3',
         paths: []
       } as any)
-      expect(res).toEqual({ spaceId: 5, spaceRootId: 3 })
+      expect(res).toEqual({ spaceId: '5', spaceRootId: '3' })
     })
 
     it('should return spaceId, rootId and fileId for files repository subdir or null root', async () => {
       const getOrCreateFileIdSpy = vi.spyOn<any, any>(service as any, 'getOrCreateFileId').mockResolvedValue('88')
       const res = await (service as any).getDBProps({
         inFilesRepository: true,
-        id: 5,
-        root: { id: 3, alias: 'x' },
+        id: '5',
+        root: { id: '3', alias: 'x' },
+        getSpaceRootId: () => '3',
         paths: ['sub']
       } as any)
-      expect(res).toEqual({ spaceId: 5, spaceRootId: 3, fileId: '88' })
+      expect(res).toEqual({ spaceId: '5', spaceRootId: '3', fileId: '88' })
       getOrCreateFileIdSpy.mockRestore()
     })
 
@@ -592,11 +595,12 @@ describe(SyncPathsManager.name, () => {
       const getOrCreateFileIdSpy = vi.spyOn<any, any>(service as any, 'getOrCreateFileId').mockResolvedValue('90')
       const res = await (service as any).getDBProps({
         inFilesRepository: true,
-        id: 6,
-        root: { id: undefined, alias: 'x' },
+        id: '6',
+        root: { id: '', alias: 'x' },
+        getSpaceRootId: () => null,
         paths: []
       } as any)
-      expect(res).toEqual({ spaceId: 6, spaceRootId: null, fileId: '90' })
+      expect(res).toEqual({ spaceId: '6', spaceRootId: null, fileId: '90' })
       getOrCreateFileIdSpy.mockRestore()
     })
 
@@ -606,10 +610,10 @@ describe(SyncPathsManager.name, () => {
         inPersonalSpace: false,
         inFilesRepository: false,
         inSharesRepository: true,
-        id: 9,
+        id: '9',
         paths: []
       } as any)
-      expect(res).toEqual({ shareId: 9 })
+      expect(res).toEqual({ shareId: '9' })
     })
 
     it('should return shareId and fileId for shares repository subdir', async () => {
@@ -619,10 +623,10 @@ describe(SyncPathsManager.name, () => {
         inPersonalSpace: false,
         inFilesRepository: false,
         inSharesRepository: true,
-        id: 9,
+        id: '9',
         paths: ['sub']
       } as any)
-      expect(res).toEqual({ shareId: 9, fileId: '55' })
+      expect(res).toEqual({ shareId: '9', fileId: '55' })
       getOrCreateFileIdSpy.mockRestore()
     })
 

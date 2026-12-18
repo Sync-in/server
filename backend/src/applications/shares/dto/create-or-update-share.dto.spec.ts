@@ -35,7 +35,7 @@ describe('createOrUpdateShareSchema', () => {
       space: { alias: 'team', name: 'Team', root: { alias: 'external-root', name: 'External root' } }
     }
 
-    expect(createOrUpdateShareSchema.parse({ id: 843, name: 'renamed share', externalPath: null, file }).file).toEqual(file)
+    expect(createOrUpdateShareSchema.parse({ id: '843', name: 'renamed share', externalPath: null, file }).file).toEqual(file)
   })
 
   it.each([null, '42'])('normalizes file properties before conditional validation for id %s', (id) => {
@@ -81,14 +81,14 @@ describe('createOrUpdateShareSchema', () => {
   it('accepts large share, member and link ids and storage quotas', () => {
     const member = { id: largeInteger, type: MEMBER_TYPE.USER, linkId: largeInteger }
     const result = createOrUpdateShareSchema.parse({
-      id: largeInteger,
+      id: '18446744073709551615',
       name: 'share',
       storageQuota: largeInteger,
       members: [member],
       links: [member]
     })
 
-    expect(result).toMatchObject({ id: largeInteger, storageQuota: largeInteger, members: [member], links: [member] })
+    expect(result).toMatchObject({ id: '18446744073709551615', storageQuota: largeInteger, members: [member], links: [member] })
   })
 
   it('accepts a large negative inode as a file reference', () => {
@@ -100,7 +100,7 @@ describe('createOrUpdateShareSchema', () => {
   it('accepts a large persisted file id when updating a share', () => {
     const file = { id: '9007199254740993', ownerId: null, path: 'folder//file.txt' }
 
-    expect(createOrUpdateShareSchema.parse({ id: 42, name: 'renamed share', file }).file).toEqual({
+    expect(createOrUpdateShareSchema.parse({ id: '42', name: 'renamed share', file }).file).toEqual({
       ...file,
       path: 'folder/file.txt'
     })

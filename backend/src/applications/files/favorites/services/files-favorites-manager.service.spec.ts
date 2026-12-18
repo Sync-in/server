@@ -99,8 +99,8 @@ describe(FilesFavoritesManager.name, () => {
       },
       { fileId: '2', id: '2', name: 'missing.txt', path: 'missing', targetPath: null, isDisabled: true }
     ])
-    spacesQueries.spaceIdentities.mockResolvedValueOnce([{ id: 10 }])
-    sharesQueries.shareIdentities.mockResolvedValueOnce([{ id: 20 }])
+    spacesQueries.spaceIdentities.mockResolvedValueOnce([{ id: '10' }])
+    sharesQueries.shareIdentities.mockResolvedValueOnce([{ id: '20' }])
     filesFavoritesQueries.getFavoriteLocationsFromSpaces.mockResolvedValueOnce([
       {
         fileId: '2',
@@ -109,8 +109,8 @@ describe(FilesFavoritesManager.name, () => {
         name: 'space.txt',
         displayRootName: 'Project',
         targetPath: 'files/project/docs/space.txt',
-        contextId: 10,
-        rootId: 0
+        contextId: '10',
+        rootId: '0'
       }
     ])
     filesFavoritesQueries.getFavoriteLocationsFromShares.mockResolvedValueOnce([
@@ -120,8 +120,8 @@ describe(FilesFavoritesManager.name, () => {
         path: 'shares/public/docs',
         name: 'share.txt',
         targetPath: 'shares/public/docs/share.txt',
-        contextId: 20,
-        rootId: 0
+        contextId: '20',
+        rootId: '0'
       }
     ])
 
@@ -132,8 +132,8 @@ describe(FilesFavoritesManager.name, () => {
     expect(spacesQueries.spaceIdentities).toHaveBeenCalledWith(7)
     expect(sharesQueries.shareIdentities).toHaveBeenCalledWith(7, 1)
     expect(filesFavoritesQueries.getFavoritesFromUser).toHaveBeenCalledWith(7, true, true)
-    expect(filesFavoritesQueries.getFavoriteLocationsFromSpaces).toHaveBeenCalledWith(7, [10], true)
-    expect(filesFavoritesQueries.getFavoriteLocationsFromShares).toHaveBeenCalledWith(7, [20])
+    expect(filesFavoritesQueries.getFavoriteLocationsFromSpaces).toHaveBeenCalledWith(7, ['10'], true)
+    expect(filesFavoritesQueries.getFavoriteLocationsFromShares).toHaveBeenCalledWith(7, ['20'])
     expect(result[0]).toMatchObject({
       fileId: '1',
       repository: SPACE_ALIAS.PERSONAL,

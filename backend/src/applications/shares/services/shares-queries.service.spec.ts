@@ -29,12 +29,12 @@ describe(SharesQueries.name, () => {
   it('uses the external root selected by the permissions query without another lookup', async () => {
     execute.mockResolvedValue([
       {
-        id: 30,
+        id: '30',
         alias: 'grandchild',
         permissions: 'd:r',
         root: {
           externalPath: '/mnt/archive',
-          externalParentShareId: 10
+          externalParentShareId: '10'
         }
       }
     ])
@@ -43,7 +43,7 @@ describe(SharesQueries.name, () => {
     const result = await service.permissions(7, 'grandchild')
 
     expect(findHighestParentShare).not.toHaveBeenCalled()
-    expect(result!.root!.externalParentShareId).toBe(10)
+    expect(result!.root!.externalParentShareId).toBe('10')
     expect(result!.permissions).toBe('d:r')
   })
 

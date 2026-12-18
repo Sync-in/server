@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { integerNumberSchema } from '../../../configuration/config.schema.js'
+import { BIGINT_ID_DIGITS_PATTERN, unsignedBigIntIdSchema } from '../../../infrastructure/database/identifiers.js'
 import { fileReferenceIdSchema } from '../../files/core/schemas/files-validation.schema.js'
 import { sanitizeName, sanitizePath } from '../../files/core/utils/files.js'
 import { SPACE_ALIAS, SPACE_REPOSITORY } from '../constants/spaces.js'
@@ -57,7 +58,7 @@ const transformSpaceRootFile = (value: unknown): unknown => {
 }
 
 const spaceRootBaseSchema = z.object({
-  id: integerNumberSchema,
+  id: z.union([unsignedBigIntIdSchema, z.literal(''), z.string().refine((id) => id.startsWith('-') && BIGINT_ID_DIGITS_PATTERN.test(id.slice(1)))]),
   alias: sanitizedRootNameSchema,
   name: sanitizedRootNameSchema,
   permissions: z.string(),

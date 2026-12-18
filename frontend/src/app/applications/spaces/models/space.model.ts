@@ -19,7 +19,7 @@ export interface SpaceRootModel extends SpaceRootProps {
 }
 
 export class SpaceModel implements Partial<SpaceProps> {
-  id: number
+  id: SpaceProps['id']
   alias: string
   type: number
   name: string

@@ -47,9 +47,9 @@ describe('temporary path resolution', () => {
   })
 
   it('places native and external share artifacts with their physical storage', () => {
-    const nativeShare = { root: { file: { space: { id: 1, alias: 'project' } } } } as any
+    const nativeShare = { root: { file: { space: { id: '1', alias: 'project' } } } } as any
     const externalShare = {
-      root: { file: { path: 'shared', space: { id: 1, alias: 'project' }, root: { id: 2, externalPath: '/mnt/archive' } } }
+      root: { file: { path: 'shared', space: { id: '1', alias: 'project' }, root: { id: '2', externalPath: '/mnt/archive' } } }
     } as any
 
     expect(temporaryRootFromSpace(user, nativeShare)).toBe('/data/spaces/project/tmp')
@@ -73,38 +73,38 @@ describe('temporary path resolution', () => {
       path: '/data/users/alice/trash',
       temporaryRoot: '/data/users/alice/tmp'
     })
-    expect(trashTargetFromSpace(user, { id: 1, alias: 'project' } as any)).toEqual({
-      dbScope: { ...emptyTrashDbScope, spaceId: 1 },
+    expect(trashTargetFromSpace(user, { id: '1', alias: 'project' } as any)).toEqual({
+      dbScope: { ...emptyTrashDbScope, spaceId: '1' },
       mode: 'trash',
       path: '/data/spaces/project/trash',
       temporaryRoot: '/data/spaces/project/tmp'
     })
     expect(
       trashTargetFromSpace(user, {
-        id: 1,
+        id: '1',
         alias: 'project',
         root: { externalPath: '/mnt/archive' },
         inFilesRepository: true
       } as any)
     ).toEqual({
-      dbScope: { ...emptyTrashDbScope, spaceId: 1 },
+      dbScope: { ...emptyTrashDbScope, spaceId: '1' },
       mode: 'trash',
       path: '/data/spaces/project/trash',
       temporaryRoot: '/data/spaces/project/tmp'
     })
-    expect(trashTargetFromSpace(user, { root: { file: { space: { id: 1, alias: 'project' } } } } as any)).toEqual({
-      dbScope: { ...emptyTrashDbScope, spaceId: 1 },
+    expect(trashTargetFromSpace(user, { root: { file: { space: { id: '1', alias: 'project' } } } } as any)).toEqual({
+      dbScope: { ...emptyTrashDbScope, spaceId: '1' },
       mode: 'trash',
       path: '/data/spaces/project/trash',
       temporaryRoot: '/data/spaces/project/tmp'
     })
     expect(
       trashTargetFromSpace(user, {
-        root: { externalPath: '/mnt/archive', file: { space: { id: 1, alias: 'project' } } },
+        root: { externalPath: '/mnt/archive', file: { space: { id: '1', alias: 'project' } } },
         inSharesRepository: true
       } as any)
     ).toEqual({
-      dbScope: { ...emptyTrashDbScope, spaceId: 1 },
+      dbScope: { ...emptyTrashDbScope, spaceId: '1' },
       mode: 'trash',
       path: '/data/spaces/project/trash',
       temporaryRoot: '/data/spaces/project/tmp'

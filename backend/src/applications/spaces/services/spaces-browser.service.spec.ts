@@ -133,7 +133,7 @@ describe(SpacesBrowser.name, () => {
           id: null,
           path: null,
           root: {
-            id: 1,
+            id: '1',
             alias: 'downloads',
             name: 'Downloads',
             externalPath: '/storage/downloads',
@@ -153,7 +153,7 @@ describe(SpacesBrowser.name, () => {
     expect(getLocksByPath).not.toHaveBeenCalled()
     expect(result).toMatchObject({
       name: 'Downloads',
-      root: { id: 1, alias: 'downloads', enabled: true }
+      root: { id: '1', alias: 'downloads', enabled: true }
     })
   })
 
@@ -175,7 +175,7 @@ describe(SpacesBrowser.name, () => {
             shareExternalId: null
           },
           root: {
-            id: 1,
+            id: '1',
             alias: 'downloads',
             name: 'Downloads',
             permissions: 'a:d:m',
@@ -208,19 +208,19 @@ describe(SpacesBrowser.name, () => {
             shareExternalId: null
           },
           root: {
-            id: 1,
+            id: '1',
             alias: 'downloads',
             name: 'Downloads',
             permissions: 'a:d:m',
             owner: { id: 42, login: 'share-owner', email: null, fullName: null }
           }
         },
-        dbFile: { spaceId: 7, spaceExternalRootId: 11, path: '.', inTrash: false }
+        dbFile: { spaceId: '7', spaceExternalRootId: '11', path: '.', inTrash: false }
       },
       { syncs: false, favorites: false }
     )
 
-    expect(getLocksByPath).toHaveBeenCalledWith({ spaceId: 7, spaceExternalRootId: 11, path: '.', inTrash: false })
+    expect(getLocksByPath).toHaveBeenCalledWith({ spaceId: '7', spaceExternalRootId: '11', path: '.', inTrash: false })
   })
 
   it('hides active temporary storage but keeps former Sync temporary files visible', async () => {

@@ -288,7 +288,7 @@ describe('Sync (e2e)', () => {
     return {
       dbFile: { path: 'upload-session-e2e.bin' },
       envPermissions: 'a:m',
-      id: 1,
+      id: '1',
       alias: 'external',
       inFilesRepository: true,
       inPersonalSpace: false,
@@ -297,7 +297,7 @@ describe('Sync (e2e)', () => {
       inTrashRepository: false,
       realBasePath: root,
       realPath: path.join(root, 'upload-session-e2e.bin'),
-      root: { externalPath: root },
+      root: { id: '2', externalPath: root },
       url: UPLOAD_DESTINATION,
       willExceedQuota: vi.fn().mockReturnValue(false)
     } as unknown as SpaceEnv

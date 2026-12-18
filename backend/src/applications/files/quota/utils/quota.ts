@@ -3,7 +3,7 @@ import { CACHE_QUOTA_EVENT_UPDATE_PREFIX, CACHE_QUOTA_PREFIX } from '../../core/
 import { FILE_REPOSITORY } from '../../core/constants/operations.js'
 import { SpaceToFileRepository } from '../../core/events/files-events.utils.js'
 
-export function genQuotaCacheKey(id: number, type: FILE_REPOSITORY, isEventUpdate = false): string {
+export function genQuotaCacheKey(id: number | string, type: FILE_REPOSITORY, isEventUpdate = false): string {
   return `${isEventUpdate ? CACHE_QUOTA_EVENT_UPDATE_PREFIX : CACHE_QUOTA_PREFIX}-${type}-${id}`
 }
 

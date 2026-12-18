@@ -9,7 +9,7 @@ import { SPACES_PERMISSIONS_TEXT } from '../../spaces/spaces.constants'
 import { setTextIconPermissions } from '../../spaces/spaces.functions'
 
 export class ShareLinkModel implements ShareLink {
-  id: number
+  id: ShareLink['id']
   ownerId: number
   name: string
   alias: string

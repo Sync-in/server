@@ -11,7 +11,7 @@ import { MemberModel } from '../../users/models/member.model'
 import { setMimeUrl } from '../shares.functions'
 
 export class ShareModel implements ShareProps {
-  id: number
+  id: ShareProps['id']
   ownerId: number
   alias: string
   name: string
@@ -25,7 +25,7 @@ export class ShareModel implements ShareProps {
   createdAt: Date
   modifiedAt: Date
   disabledAt: Date
-  parent: { id: number; ownerId: number; alias: string; name: string }
+  parent: ShareProps['parent']
   file: FileSpace
 
   // extra properties

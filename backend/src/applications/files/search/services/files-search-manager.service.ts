@@ -46,7 +46,7 @@ export class FilesSearchManager {
     return this.setDisplayRootNames(fileContents, userSpaces, userShares)
   }
 
-  private async searchFullText(userId: number, spaceIds: number[], shareIds: number[], search: string, limit: number): Promise<FileContent[]> {
+  private async searchFullText(userId: number, spaceIds: string[], shareIds: string[], search: string, limit: number): Promise<FileContent[]> {
     const indexNames = await this.filesIndexer.existingIndexes([
       genIndexingKey(userId, FILE_REPOSITORY.USER),
       ...spaceIds.map((id) => genIndexingKey(id, FILE_REPOSITORY.SPACE)),
@@ -70,7 +70,7 @@ export class FilesSearchManager {
     }
   }
 
-  private async searchFileNames(userId: number, spaceIds: number[], shareIds: number[], search: string, limit: number): Promise<FileContent[]> {
+  private async searchFileNames(userId: number, spaceIds: string[], shareIds: string[], search: string, limit: number): Promise<FileContent[]> {
     const fileContents: FileContent[] = []
     const regexpTerms = genRegexPositiveAndNegativeTerms(search)
     for (const { paths } of await this.filesParser.allPaths([userId], spaceIds, shareIds)) {

@@ -1407,14 +1407,14 @@ describe(FilesManager.name, () => {
   describe('copyMove', () => {
     it('should copy file and emit add event', async () => {
       const src = makeSpace({
-        id: 10,
+        id: '',
         url: 'files/personal/src.txt',
         realPath: '/data/users/john/files/src.txt',
         realBasePath: '/data/users/john/files',
         dbFile: { ownerId: 7, path: 'src.txt', inTrash: false }
       })
       const dst = makeSpace({
-        id: 11,
+        id: '',
         url: 'files/personal/dst.txt',
         realPath: '/data/users/john/files/dst.txt',
         realBasePath: '/data/users/john/files',
@@ -1629,11 +1629,11 @@ describe(FilesManager.name, () => {
         dbFile: { ownerId: 7, path: 'src.txt', inTrash: false }
       })
       const dst = makeSpace({
-        id: 22,
+        id: '22',
         url: 'files/project/dst.txt',
         realPath: '/dst-base/dst.txt',
         realBasePath: '/dst-base',
-        dbFile: { ownerId: null, spaceId: 22, path: 'dst.txt', inTrash: false },
+        dbFile: { ownerId: null, spaceId: '22', path: 'dst.txt', inTrash: false },
         storageQuota: null
       })
       setPathExists(
@@ -1730,7 +1730,7 @@ describe(FilesManager.name, () => {
         const dst = makeSpace({
           url: 'files/project/report.txt',
           realPath: '/data/roots/report.txt',
-          dbFile: { ownerId: null, spaceId: 22, path: 'report.txt', inTrash: false }
+          dbFile: { ownerId: null, spaceId: '22', path: 'report.txt', inTrash: false }
         })
         const sourceLockCleanup = makeLockCleanup()
         prepareFileTransfer(src.realPath, dst.realPath, true)
@@ -1751,9 +1751,9 @@ describe(FilesManager.name, () => {
 
     describe('trash restoration', () => {
       const prepareExternalRootOverwriteRestore = (task?: Record<string, any>, destinationName = 'report.txt') => {
-        const trashDbScope = { ownerId: null, spaceId: 11, spaceExternalRootId: null, shareExternalId: null, inTrash: true }
+        const trashDbScope = { ownerId: null, spaceId: '11', spaceExternalRootId: null, shareExternalId: null, inTrash: true }
         const src = makeSpace({
-          id: 11,
+          id: '11',
           repository: 'trash',
           url: 'trash/project/documents/report.txt',
           inTrashRepository: true,
@@ -1764,15 +1764,15 @@ describe(FilesManager.name, () => {
           task
         })
         const dst = makeSpace({
-          id: 11,
+          id: '11',
           url: `files/project/archive/documents/${destinationName}`,
           inPersonalSpace: false,
           realPath: `/mnt/archive/documents/${destinationName}`,
           realBasePath: '/mnt/archive',
           dbFile: {
             ownerId: null,
-            spaceId: 11,
-            spaceExternalRootId: 22,
+            spaceId: '11',
+            spaceExternalRootId: '22',
             shareExternalId: null,
             path: `documents/${destinationName}`,
             inTrash: false
@@ -1827,7 +1827,7 @@ describe(FilesManager.name, () => {
 
       it('should restore a space-trash entry into an external root with the destination db scope', async () => {
         const src = makeSpace({
-          id: 11,
+          id: '11',
           repository: 'trash',
           url: 'trash/project/documents/report.txt',
           inTrashRepository: true,
@@ -1836,7 +1836,7 @@ describe(FilesManager.name, () => {
           realBasePath: '/data/spaces/project/trash',
           dbFile: {
             ownerId: null,
-            spaceId: 11,
+            spaceId: '11',
             spaceExternalRootId: null,
             shareExternalId: null,
             path: 'documents/report.txt',
@@ -1844,15 +1844,15 @@ describe(FilesManager.name, () => {
           }
         })
         const dst = makeSpace({
-          id: 11,
+          id: '11',
           url: 'files/project/archive/restored/report.txt',
           inPersonalSpace: false,
           realPath: '/mnt/archive/restored/report.txt',
           realBasePath: '/mnt/archive',
           dbFile: {
             ownerId: null,
-            spaceId: 11,
-            spaceExternalRootId: 22,
+            spaceId: '11',
+            spaceExternalRootId: '22',
             shareExternalId: null,
             path: 'restored/report.txt',
             inTrash: false
@@ -2280,7 +2280,7 @@ describe(FilesManager.name, () => {
     it('should permanently delete an external share without resolving a trash path', async () => {
       const space = makeSpace({
         realPath: '/mnt/share/document.txt',
-        dbFile: { shareExternalId: 12, path: 'document.txt', inTrash: false }
+        dbFile: { shareExternalId: '12', path: 'document.txt', inTrash: false }
       })
       vi.mocked(filesUtils.isPathExists).mockResolvedValueOnce(true)
       vi.mocked(filesUtils.isPathIsDir).mockResolvedValueOnce(false)
@@ -2337,21 +2337,21 @@ describe(FilesManager.name, () => {
     it('should namespace an external-root entry in the space trash and preserve a collision', async () => {
       const sourceDb = {
         ownerId: null,
-        spaceId: 11,
-        spaceExternalRootId: 22,
+        spaceId: '11',
+        spaceExternalRootId: '22',
         shareExternalId: null,
         path: 'documents/report.txt',
         inTrash: false
       }
-      const trashDbScope = { ownerId: null, spaceId: 11, spaceExternalRootId: null, shareExternalId: null, inTrash: true }
+      const trashDbScope = { ownerId: null, spaceId: '11', spaceExternalRootId: null, shareExternalId: null, inTrash: true }
       const trashDb = { ...trashDbScope, path: 'archive/documents/report.txt' }
       const space = makeSpace({
-        id: 11,
+        id: '11',
         alias: 'project',
         inFilesRepository: true,
         inPersonalSpace: false,
         realPath: '/mnt/archive/documents/report.txt',
-        root: { id: 22, alias: 'archive', externalPath: '/mnt/archive' },
+        root: { id: '22', alias: 'archive', externalPath: '/mnt/archive' },
         dbFile: sourceDb
       })
       const trashFile = '/data/spaces/project/trash/archive/documents/report.txt'

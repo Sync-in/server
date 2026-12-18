@@ -25,18 +25,18 @@ describe('Shares queries (e2e)', () => {
   let spacesQueries: SpacesQueries
   let actorId: number
   let ownerId: number
-  let externalRootId: number
-  let childId: number
-  let grandchildId: number
-  let internalRootId: number
-  let pathSpaceId: number
-  let externalSpaceRootId: number
-  let spaceFileShareId: number
-  let movedSpaceFileShareId: number
-  let parentFileShareId: number
-  let childFileShareId: number
-  let movedChildFileShareId: number
-  let sameFileChildShareId: number
+  let externalRootId: string
+  let childId: string
+  let grandchildId: string
+  let internalRootId: string
+  let pathSpaceId: string
+  let externalSpaceRootId: string
+  let spaceFileShareId: string
+  let movedSpaceFileShareId: string
+  let parentFileShareId: string
+  let childFileShareId: string
+  let movedChildFileShareId: string
+  let sameFileChildShareId: string
 
   const suffix = randomUUID().replaceAll('-', '').slice(0, 12)
   const aliases = {
@@ -87,8 +87,10 @@ describe('Shares queries (e2e)', () => {
       })
     )
 
-    externalRootId = dbGetInsertedId(await db.insert(shares).values({ alias: aliases.root, name: 'External root', ownerId: null, externalPath }))
-    childId = dbGetInsertedId(
+    externalRootId = dbGetInsertedUnsignedId(
+      await db.insert(shares).values({ alias: aliases.root, name: 'External root', ownerId: null, externalPath })
+    )
+    childId = dbGetInsertedUnsignedId(
       await db.insert(shares).values({
         alias: aliases.child,
         name: 'External child',
@@ -97,7 +99,7 @@ describe('Shares queries (e2e)', () => {
         externalPath
       })
     )
-    grandchildId = dbGetInsertedId(
+    grandchildId = dbGetInsertedUnsignedId(
       await db.insert(shares).values({
         alias: aliases.grandchild,
         name: 'External grandchild',
@@ -114,10 +116,10 @@ describe('Shares queries (e2e)', () => {
       externalPath
     })
 
-    internalRootId = dbGetInsertedId(
+    internalRootId = dbGetInsertedUnsignedId(
       await db.insert(shares).values({ alias: aliases.internalRoot, name: 'Internal root', ownerId, externalPath: null })
     )
-    const malformedChildId = dbGetInsertedId(
+    const malformedChildId = dbGetInsertedUnsignedId(
       await db.insert(shares).values({
         alias: aliases.malformedChild,
         name: 'Malformed external child',
@@ -141,14 +143,14 @@ describe('Shares queries (e2e)', () => {
     const movedSpaceTargetFileId = dbGetInsertedUnsignedId(
       await db.insert(files).values({ ownerId, path: `${pathRootName}/before-move`, name: 'space-moved.txt', isDir: false })
     )
-    pathSpaceId = dbGetInsertedId(await db.insert(spaces).values({ alias: `e2e-share-path-space-${suffix}`, name: 'Share path space' }))
-    const pathSpaceRootId = dbGetInsertedId(
+    pathSpaceId = dbGetInsertedUnsignedId(await db.insert(spaces).values({ alias: `e2e-share-path-space-${suffix}`, name: 'Share path space' }))
+    const pathSpaceRootId = dbGetInsertedUnsignedId(
       await db.insert(spacesRoots).values({ spaceId: pathSpaceId, fileId: pathRootFileId, alias: 'anchor', name: 'Anchor' })
     )
-    externalSpaceRootId = dbGetInsertedId(
+    externalSpaceRootId = dbGetInsertedUnsignedId(
       await db.insert(spacesRoots).values({ spaceId: pathSpaceId, alias: 'external', name: 'External', externalPath: `${externalPath}/space-root` })
     )
-    const externalSpaceRootShareId = dbGetInsertedId(
+    const externalSpaceRootShareId = dbGetInsertedUnsignedId(
       await db.insert(shares).values({
         ownerId,
         spaceId: pathSpaceId,
@@ -158,7 +160,7 @@ describe('Shares queries (e2e)', () => {
       })
     )
     await db.insert(sharesMembers).values({ shareId: externalSpaceRootShareId, userId: actorId, permissions: 'a:d:m' })
-    spaceFileShareId = dbGetInsertedId(
+    spaceFileShareId = dbGetInsertedUnsignedId(
       await db.insert(shares).values({
         ownerId,
         spaceId: pathSpaceId,
@@ -168,7 +170,7 @@ describe('Shares queries (e2e)', () => {
         name: 'Space file share'
       })
     )
-    movedSpaceFileShareId = dbGetInsertedId(
+    movedSpaceFileShareId = dbGetInsertedUnsignedId(
       await db.insert(shares).values({
         ownerId,
         spaceId: pathSpaceId,
@@ -194,10 +196,10 @@ describe('Shares queries (e2e)', () => {
     const movedChildFileId = dbGetInsertedUnsignedId(
       await db.insert(files).values({ ownerId, path: `${pathRootName}/${parentDirectoryName}/before-move`, name: 'child-moved.txt', isDir: false })
     )
-    parentFileShareId = dbGetInsertedId(
+    parentFileShareId = dbGetInsertedUnsignedId(
       await db.insert(shares).values({ ownerId, fileId: parentFileId, alias: aliases.parentFile, name: 'Parent file share' })
     )
-    childFileShareId = dbGetInsertedId(
+    childFileShareId = dbGetInsertedUnsignedId(
       await db.insert(shares).values({
         ownerId,
         parentId: parentFileShareId,
@@ -206,7 +208,7 @@ describe('Shares queries (e2e)', () => {
         name: 'Child file share'
       })
     )
-    movedChildFileShareId = dbGetInsertedId(
+    movedChildFileShareId = dbGetInsertedUnsignedId(
       await db.insert(shares).values({
         ownerId,
         parentId: parentFileShareId,
@@ -219,7 +221,7 @@ describe('Shares queries (e2e)', () => {
       .update(files)
       .set({ path: `${pathRootName}/${movedParentDirectoryName}` })
       .where(eq(files.id, movedChildFileId))
-    sameFileChildShareId = dbGetInsertedId(
+    sameFileChildShareId = dbGetInsertedUnsignedId(
       await db.insert(shares).values({
         ownerId,
         parentId: parentFileShareId,
@@ -232,7 +234,7 @@ describe('Shares queries (e2e)', () => {
 
   afterAll(async () => {
     try {
-      const rootIds = [externalRootId, internalRootId].filter((id): id is number => Number.isInteger(id))
+      const rootIds = [externalRootId, internalRootId].filter(Boolean)
       if (rootIds.length) {
         await db.delete(shares).where(inArray(shares.id, rootIds))
       }
@@ -339,9 +341,11 @@ describe('Shares queries (e2e)', () => {
     const listedShares = await sharesQueries.listShares({ id: ownerId, isAdmin: false } as UserModel)
 
     expect(listedShares.find(({ id }) => id === spaceFileShareId)).toMatchObject({
+      parent: null,
       file: { id: expect.any(String), path: `${pathRootName}/space-target.txt` }
     })
     expect(listedShares.find(({ id }) => id === childFileShareId)).toMatchObject({
+      parent: { id: parentFileShareId },
       file: { path: 'notes[/child.txt' }
     })
     expect(listedShares.find(({ id }) => id === movedSpaceFileShareId)).toMatchObject({

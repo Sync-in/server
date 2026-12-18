@@ -25,9 +25,9 @@ export const syncPaths = mysqlTable(
       .references(() => syncClients.id, { onDelete: 'cascade' })
       .notNull(),
     ownerId: bigint('ownerId', { mode: 'number', unsigned: true }).references(() => users.id, { onDelete: 'cascade' }),
-    spaceId: bigint('spaceId', { mode: 'number', unsigned: true }).references(() => spaces.id, { onDelete: 'cascade' }),
-    spaceRootId: bigint('spaceRootId', { mode: 'number', unsigned: true }).references(() => spacesRoots.id, { onDelete: 'cascade' }),
-    shareId: bigint('shareId', { mode: 'number', unsigned: true }).references(() => shares.id, { onDelete: 'cascade' }),
+    spaceId: bigIntColumn('spaceId', { mode: 'string', unsigned: true }).references(() => spaces.id, { onDelete: 'cascade' }),
+    spaceRootId: bigIntColumn('spaceRootId', { mode: 'string', unsigned: true }).references(() => spacesRoots.id, { onDelete: 'cascade' }),
+    shareId: bigIntColumn('shareId', { mode: 'string', unsigned: true }).references(() => shares.id, { onDelete: 'cascade' }),
     fileId: bigIntColumn('fileId', { mode: 'string', unsigned: true }).references(() => files.id, { onDelete: 'cascade' }),
     settings: jsonColumn<SyncPathSettings>()('settings').notNull(),
     createdAt: datetime('createdAt', { mode: 'date' })

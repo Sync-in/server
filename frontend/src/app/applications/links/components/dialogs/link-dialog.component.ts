@@ -26,6 +26,7 @@ import { FileModel } from '../../../files/models/file.model'
 import { ShareRepositoryComponent } from '../../../shares/components/utils/share-repository.component'
 import type { ShareModel } from '../../../shares/models/share.model'
 import { SharesService } from '../../../shares/services/shares.service'
+import type { SpaceModel } from '../../../spaces/models/space.model'
 import { SpacesService } from '../../../spaces/services/spaces.service'
 import { SPACES_ICON, SPACES_PERMISSIONS_TEXT } from '../../../spaces/spaces.constants'
 import { setAllowedBooleanPermissions, setStringPermission } from '../../../spaces/spaces.functions'
@@ -56,7 +57,7 @@ export class LinkDialogComponent implements OnInit {
   readonly layout = inject(LayoutService)
   // from links component or children dialog component
   @Input() share: ShareLinkModel | (Partial<ShareModel> & { link: LinkGuest })
-  @Input() parentSpaceId: number = null
+  @Input() parentSpaceId: SpaceModel['id'] | null = null
   // from space or share dialog component
   @Input() link: LinkGuest & { linkId: number }
   // from spaces browser component

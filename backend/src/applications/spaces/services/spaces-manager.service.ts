@@ -200,7 +200,7 @@ export class SpacesManager {
   async listTrashes(user: UserModel): Promise<SpaceTrash[]> {
     const trashes: SpaceTrash[] = []
     const personalTrash: SpaceTrash = {
-      id: 0,
+      id: '',
       name: SPACE_PERSONAL_TITLE,
       alias: SPACE_ALIAS.PERSONAL,
       nb: 0,
@@ -244,7 +244,7 @@ export class SpacesManager {
     return trashes
   }
 
-  async getSpace(user: UserModel, spaceId: number): Promise<SpaceProps> {
+  async getSpace(user: UserModel, spaceId: string): Promise<SpaceProps> {
     const space: SpaceProps = await this.userCanAccessSpace(user, spaceId, true)
     if (space.roots?.length && !user.isAdmin) {
       // remove external path if the current user is not an administrator
@@ -290,7 +290,7 @@ export class SpacesManager {
     return createdSpace
   }
 
-  async updateSpace(user: UserModel, spaceId: number, createOrUpdateSpaceDto: ValidatedCreateOrUpdateSpaceDto): Promise<SpaceProps | null> {
+  async updateSpace(user: UserModel, spaceId: string, createOrUpdateSpaceDto: ValidatedCreateOrUpdateSpaceDto): Promise<SpaceProps | null> {
     /* only managers of the space can update it */
     const space: SpaceProps = await this.userCanAccessSpace(user, spaceId, true)
     await this.validateManagers(createOrUpdateSpaceDto.managers)
@@ -366,7 +366,7 @@ export class SpacesManager {
     }
   }
 
-  async deleteSpace(user: UserModel, spaceId: number, deleteSpaceDto?: DeleteSpaceDto) {
+  async deleteSpace(user: UserModel, spaceId: string, deleteSpaceDto?: DeleteSpaceDto) {
     /* only managers of the space can disable it */
     const space: SpaceProps = await this.userCanAccessSpace(user, spaceId, true)
     // only admin can delete the space data, managers can only disable the space for 30 days
@@ -386,12 +386,12 @@ export class SpacesManager {
     }
   }
 
-  async getUserRoots(user: UserModel, spaceId: number): Promise<SpaceRootProps[]> {
+  async getUserRoots(user: UserModel, spaceId: string): Promise<SpaceRootProps[]> {
     /* if user has no permissions on the space an empty array will be returned  */
     return this.spacesQueries.getSpaceRoots(spaceId, user.id)
   }
 
-  async updateUserRoots(user: UserModel, spaceId: number, userRoots: SpaceRootProps[], addOnly: boolean = false): Promise<SpaceRootProps[]> {
+  async updateUserRoots(user: UserModel, spaceId: string, userRoots: SpaceRootProps[], addOnly: boolean = false): Promise<SpaceRootProps[]> {
     const space = await this.userCanAccessSpace(user, spaceId)
     if (space.role !== SPACE_ROLE.IS_MANAGER && !haveSpacePermission(space, SPACE_OPERATION.SHARE_INSIDE)) {
       this.logger.warn({ tag: this.updateUserRoots.name, msg: `is not allowed to share inside on this space : *${space.alias}* (${space.id})` })
@@ -428,16 +428,16 @@ export class SpacesManager {
   }
 
   // Check one declared alias without loading all the space roots.
-  async hasRootAlias(spaceId: number, alias: string): Promise<boolean> {
+  async hasRootAlias(spaceId: string, alias: string): Promise<boolean> {
     return !!(await this.spacesQueries.spaceRootExistsForAlias(spaceId, alias))
   }
 
   async uniqueRootAlias(
-    spaceId: number,
+    spaceId: string,
     alias: string,
     aliasesAndNames: string[],
     replaceCount = false,
-    excludedRootId?: number,
+    excludedRootId?: string,
     normalize = false
   ): Promise<string | null> {
     // Resolves a stored space-root alias without renaming filesystem entries.
@@ -502,32 +502,32 @@ export class SpacesManager {
     }
   }
 
-  async listSpaceShares(user: UserModel, spaceId: number): Promise<ShareChild[]> {
+  async listSpaceShares(user: UserModel, spaceId: string): Promise<ShareChild[]> {
     await this.userIsAdminOrSpaceManager(user, spaceId)
     return this.sharesManager.listSpaceShares(spaceId)
   }
 
-  async getSpaceShare(user: UserModel, spaceId: number, shareId: number): Promise<ShareProps> {
+  async getSpaceShare(user: UserModel, spaceId: string, shareId: string): Promise<ShareProps> {
     await this.userIsAdminOrSpaceManager(user, spaceId, shareId)
     return this.sharesManager.getShareWithMembers(user, shareId, true)
   }
 
   async updateSpaceShare(
     user: UserModel,
-    spaceId: number,
-    shareId: number,
+    spaceId: string,
+    shareId: string,
     createOrUpdateShareDto: ValidatedCreateOrUpdateShareDto
   ): Promise<ShareProps> {
     await this.userIsAdminOrSpaceManager(user, spaceId, shareId)
     return this.sharesManager.updateShare(user, shareId, createOrUpdateShareDto, true)
   }
 
-  async deleteSpaceShare(user: UserModel, spaceId: number, shareId: number): Promise<void> {
+  async deleteSpaceShare(user: UserModel, spaceId: string, shareId: string): Promise<void> {
     await this.userIsAdminOrSpaceManager(user, spaceId, shareId)
     return this.sharesManager.deleteShare(user, shareId, true)
   }
 
-  async getSpaceShareLink(user: UserModel, spaceId: number, shareId: number): Promise<ShareLink> {
+  async getSpaceShareLink(user: UserModel, spaceId: string, shareId: string): Promise<ShareLink> {
     await this.userIsAdminOrSpaceManager(user, spaceId, shareId)
     return this.sharesManager.getShareLink(user, shareId, true)
   }
@@ -779,7 +779,7 @@ export class SpacesManager {
       // update names list for next roots
       names.push(r.name)
       // reset id
-      r.id = 0
+      r.id = ''
       toAdd.push(r)
     }
     return toAdd
@@ -843,7 +843,7 @@ export class SpacesManager {
     }
   }
 
-  private async uniqueSpaceAlias(name: string, excludedSpaceId?: number): Promise<string> {
+  private async uniqueSpaceAlias(name: string, excludedSpaceId?: string): Promise<string> {
     const base = this.createAliasSlug(name).replace(regExpNumberSuffix, '')
     const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(base)
     for (let count = 0; ; count += 1) {
@@ -875,9 +875,9 @@ export class SpacesManager {
     }
   }
 
-  private async userCanAccessSpace(user: UserModel, spaceId: number, asManager: true): Promise<SpaceProps>
-  private async userCanAccessSpace(user: UserModel, spaceId: number, asManager?: false): Promise<SpaceIdentity>
-  private async userCanAccessSpace(user: UserModel, spaceId: number, asManager: boolean = false): Promise<SpaceIdentity> {
+  private async userCanAccessSpace(user: UserModel, spaceId: string, asManager: true): Promise<SpaceProps>
+  private async userCanAccessSpace(user: UserModel, spaceId: string, asManager?: false): Promise<SpaceIdentity>
+  private async userCanAccessSpace(user: UserModel, spaceId: string, asManager: boolean = false): Promise<SpaceIdentity> {
     if (asManager) {
       // Get all space details if user is a manager
       const space = await this.spacesQueries.getSpaceAsAdminOrManager(user, spaceId)
@@ -896,7 +896,7 @@ export class SpacesManager {
     }
   }
 
-  private async userIsAdminOrSpaceManager(user: UserModel, spaceId: number, shareId?: number): Promise<void> {
+  private async userIsAdminOrSpaceManager(user: UserModel, spaceId: string, shareId?: string): Promise<void> {
     if (!(await this.spacesQueries.userIsAdminOrSpaceManager(user, spaceId, shareId))) {
       this.logger.warn({ tag: this.userIsAdminOrSpaceManager.name, msg: `space (${spaceId}) not found or not authorized for user (${user.id})` })
       throw new HttpException('Unauthorized', HttpStatus.FORBIDDEN)

@@ -77,11 +77,10 @@ describe(FilesContentIndexer.name, () => {
     ...overrides
   })
 
-  const parseContentPath = (overrides: Partial<FileParseContentPath> = {}): FileParseContentPath => ({
-    id: 1,
+  const parseContentPath = (id = 1, paths = [parsePath({ realPath: '/u/john' })]): FileParseContentPath => ({
+    id,
     type: FILE_REPOSITORY.USER,
-    paths: [parsePath({ realPath: '/u/john' })],
-    ...overrides
+    paths
   })
 
   const contentContext = (overrides: Partial<FileContentIndexContext> = {}): FileContentIndexContext => ({
@@ -261,20 +260,22 @@ describe(FilesContentIndexer.name, () => {
   })
 
   it('should aggregate indexing event keys, parse matching entries and clean cache keys', async () => {
+    const spaceId = '9007199254740993'
+    const shareId = '18446744073709551615'
     cache.keys.mockResolvedValueOnce([
       `${CACHE_INDEXING_EVENT_PREFIX}-user-1`,
-      `${CACHE_INDEXING_EVENT_PREFIX}-space-2`,
-      `${CACHE_INDEXING_EVENT_PREFIX}-share-3`,
+      `${CACHE_INDEXING_EVENT_PREFIX}-space-${spaceId}`,
+      `${CACHE_INDEXING_EVENT_PREFIX}-share-${shareId}`,
       `${CACHE_INDEXING_EVENT_PREFIX}-unknown-9`
     ])
     const parseSpy = vi.spyOn(service as any, 'parseAndIndexAllFiles').mockResolvedValueOnce(undefined)
 
     await service.processIndexingQueue()
 
-    expect(parseSpy).toHaveBeenCalledWith([1], [2], [3])
+    expect(parseSpy).toHaveBeenCalledWith([1], [spaceId], [shareId])
     expect(cache.del).toHaveBeenCalledWith(`${CACHE_INDEXING_EVENT_PREFIX}-user-1`)
-    expect(cache.del).toHaveBeenCalledWith(`${CACHE_INDEXING_EVENT_PREFIX}-space-2`)
-    expect(cache.del).toHaveBeenCalledWith(`${CACHE_INDEXING_EVENT_PREFIX}-share-3`)
+    expect(cache.del).toHaveBeenCalledWith(`${CACHE_INDEXING_EVENT_PREFIX}-space-${spaceId}`)
+    expect(cache.del).toHaveBeenCalledWith(`${CACHE_INDEXING_EVENT_PREFIX}-share-${shareId}`)
     expect(cache.del).toHaveBeenCalledWith(`${CACHE_INDEXING_EVENT_PREFIX}-unknown-9`)
   })
 
@@ -291,14 +292,20 @@ describe(FilesContentIndexer.name, () => {
     expect(cache.del).not.toHaveBeenCalledWith(`${CACHE_INDEXING_EVENT_PREFIX}-user-1`)
   })
 
-  it('should only clean keys when no valid indexing repository type is found', async () => {
-    cache.keys.mockResolvedValueOnce([`${CACHE_INDEXING_EVENT_PREFIX}-unknown-10`])
+  it('should only clean keys when no valid indexing repository identity is found', async () => {
+    const invalidKeys = [
+      `${CACHE_INDEXING_EVENT_PREFIX}-unknown-10`,
+      `${CACHE_INDEXING_EVENT_PREFIX}-user-9007199254740993`,
+      `${CACHE_INDEXING_EVENT_PREFIX}-space-001`,
+      `${CACHE_INDEXING_EVENT_PREFIX}-share-18446744073709551616`
+    ]
+    cache.keys.mockResolvedValueOnce(invalidKeys)
     const parseSpy = vi.spyOn(service as any, 'parseAndIndexAllFiles').mockResolvedValueOnce(undefined)
 
     await service.processIndexingQueue()
 
     expect(parseSpy).not.toHaveBeenCalled()
-    expect(cache.del).toHaveBeenCalledWith(`${CACHE_INDEXING_EVENT_PREFIX}-unknown-10`)
+    for (const key of invalidKeys) expect(cache.del).toHaveBeenCalledWith(key)
   })
 
   it('should start and stop OCR manager, index all parser paths and clean stale indexes on full reindex', async () => {
@@ -306,7 +313,7 @@ describe(FilesContentIndexer.name, () => {
     vi.spyOn(OCRManager, 'getInstance').mockReturnValue(manager as any)
     filesParser.allPaths.mockResolvedValue([
       parseContentPath(),
-      parseContentPath({ id: 5, type: FILE_REPOSITORY.SPACE, paths: [parsePath({ realPath: '/s/project', pathPrefix: 'files/project' })] })
+      { id: '5', type: FILE_REPOSITORY.SPACE, paths: [parsePath({ realPath: '/s/project', pathPrefix: 'files/project' })] }
     ] as FileParseContentPath[])
     const indexSpy = vi.spyOn(service as any, 'indexFiles').mockResolvedValue(undefined)
 
@@ -339,7 +346,7 @@ describe(FilesContentIndexer.name, () => {
   it('should continue parseAndIndexAllFiles when OCR startup fails and skip cleanIndexes for incremental runs', async () => {
     const manager = ocrManager({ start: vi.fn().mockRejectedValue(new Error('ocr init failed')) })
     vi.spyOn(OCRManager, 'getInstance').mockReturnValue(manager as any)
-    filesParser.allPaths.mockResolvedValue([parseContentPath({ id: 9, paths: [parsePath({ realPath: '/u/jane' })] })] as FileParseContentPath[])
+    filesParser.allPaths.mockResolvedValue([parseContentPath(9, [parsePath({ realPath: '/u/jane' })])])
     vi.spyOn(service as any, 'indexFiles').mockResolvedValue(undefined)
 
     await (service as any).parseAndIndexAllFiles([9], [], [])

@@ -3,7 +3,7 @@ import { CACHE_INDEXING_EVENT_PREFIX } from '../constants/indexing.js'
 import { SpaceEnv } from '../../../spaces/models/space-env.model.js'
 import { SpaceToFileRepository } from '../../core/events/files-events.utils.js'
 
-export function genIndexingKey(id: number, type: FILE_REPOSITORY, sep = '_'): string {
+export function genIndexingKey(id: number | string, type: FILE_REPOSITORY, sep = '_'): string {
   return `${type}${sep}${id}`
 }
 

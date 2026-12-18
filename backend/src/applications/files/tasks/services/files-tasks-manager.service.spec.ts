@@ -409,7 +409,7 @@ describe(FilesTasksManager.name, () => {
     filesMethods.doWork.mockReturnValueOnce(new Promise<void>(() => undefined))
     const user = { id: 7 } as any
     const space = {
-      dbFile: { path: 'documents/report.png', shareExternalId: 33 },
+      dbFile: { path: 'documents/report.png', shareExternalId: '33' },
       inFilesRepository: false,
       inSharesRepository: true,
       inTrashRepository: false,

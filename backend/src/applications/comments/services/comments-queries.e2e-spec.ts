@@ -26,8 +26,8 @@ describe('Comments queries (e2e)', () => {
   let commentsQueries: CommentsQueries
   let ownerId: number
   let memberId: number
-  let spaceId: number
-  let shareId: number
+  let spaceId: string
+  let shareId: string
   let anchoredCommentId: string
 
   const suffix = randomUUID().replaceAll('-', '').slice(0, 12)
@@ -76,14 +76,14 @@ describe('Comments queries (e2e)', () => {
     const siblingFileId = dbGetInsertedUnsignedId(
       await db.insert(files).values({ ownerId, path: `${siblingRootName}/${nestedName}`, name: 'outside.txt', isDir: false, mime: 'text/plain' })
     )
-    spaceId = dbGetInsertedId(await db.insert(spaces).values({ alias: spaceAlias, name: 'Comments space' }))
+    spaceId = dbGetInsertedUnsignedId(await db.insert(spaces).values({ alias: spaceAlias, name: 'Comments space' }))
     const nativeFileId = dbGetInsertedUnsignedId(
       await db.insert(files).values({ spaceId, path: 'native-folder', name: 'native.txt', isDir: false, mime: 'text/plain' })
     )
     await db.insert(spacesRoots).values({ spaceId, fileId: rootFileId, alias: 'anchor', name: 'Anchor' })
     await db.insert(spacesMembers).values({ spaceId, userId: memberId, permissions: 'a:d:m:so' })
 
-    shareId = dbGetInsertedId(await db.insert(shares).values({ ownerId, fileId: rootFileId, alias: shareAlias, name: 'Comments share' }))
+    shareId = dbGetInsertedUnsignedId(await db.insert(shares).values({ ownerId, fileId: rootFileId, alias: shareAlias, name: 'Comments share' }))
     await db.insert(sharesMembers).values({ shareId, userId: memberId, permissions: 'd:m' })
     anchoredCommentId = await commentsQueries.createComment(ownerId, anchoredFileId, 'Anchored comment')
     await db.insert(comments).values([

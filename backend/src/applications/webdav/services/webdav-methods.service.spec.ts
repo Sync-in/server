@@ -98,12 +98,12 @@ describe('WebDAVMethods', () => {
         ifHeaders: []
       },
       space: {
-        id: 1,
+        id: '1',
         alias: 'test-space',
         url: '/webdav/test/file.txt',
         realPath: '/real/path/to/file.txt',
         inSharesList: false,
-        dbFile: { path: 'file.txt', spaceId: 1, inTrash: false }
+        dbFile: { path: 'file.txt', spaceId: '1', inTrash: false }
       },
       ...overrides
     }) as any
@@ -630,7 +630,7 @@ describe('WebDAVMethods', () => {
           },
           space: {
             ...createBaseRequest().space,
-            dbFile: { path: 'folder', spaceId: 1, inTrash: false }
+            dbFile: { path: 'folder', spaceId: '1', inTrash: false }
           }
         })
         const res = createMockResponse()
@@ -1310,7 +1310,7 @@ describe('WebDAVMethods', () => {
           ...createBaseRequest().space,
           url: '/webdav/test/copy.txt',
           realPath: '/real/path/to/copy.txt',
-          dbFile: { path: 'copy.txt', spaceId: 1, inTrash: false }
+          dbFile: { path: 'copy.txt', spaceId: '1', inTrash: false }
         }
         webDAVSpaces.spaceEnv.mockResolvedValue(dstSpace)
         vi.mocked(isPathExists).mockResolvedValue(false)
@@ -1347,7 +1347,7 @@ describe('WebDAVMethods', () => {
           ...createBaseRequest().space,
           url: '/webdav/test/existing.txt',
           realPath: '/real/path/to/existing.txt',
-          dbFile: { path: 'existing.txt', spaceId: 1, inTrash: false }
+          dbFile: { path: 'existing.txt', spaceId: '1', inTrash: false }
         }
         webDAVSpaces.spaceEnv.mockResolvedValue(dstSpace)
         vi.mocked(isPathExists).mockResolvedValue(true)
@@ -1374,7 +1374,7 @@ describe('WebDAVMethods', () => {
           ...createBaseRequest().space,
           url: '/webdav/test/moved.txt',
           realPath: '/real/path/to/moved.txt',
-          dbFile: { path: 'moved.txt', spaceId: 1, inTrash: false }
+          dbFile: { path: 'moved.txt', spaceId: '1', inTrash: false }
         }
         webDAVSpaces.spaceEnv.mockResolvedValue(dstSpace)
         vi.mocked(isPathExists).mockResolvedValue(false)
@@ -1400,7 +1400,7 @@ describe('WebDAVMethods', () => {
           ...createBaseRequest().space,
           url: '/webdav/test/existing.txt',
           realPath: '/real/path/to/existing.txt',
-          dbFile: { path: 'existing.txt', spaceId: 1, inTrash: false }
+          dbFile: { path: 'existing.txt', spaceId: '1', inTrash: false }
         }
         webDAVSpaces.spaceEnv.mockResolvedValue(dstSpace)
         vi.mocked(isPathExists).mockResolvedValue(true)
@@ -1427,7 +1427,7 @@ describe('WebDAVMethods', () => {
           ...createBaseRequest().space,
           url: '/webdav/test/dest.txt',
           realPath: '/real/path/to/dest.txt',
-          dbFile: { path: 'dest.txt', spaceId: 1, inTrash: false }
+          dbFile: { path: 'dest.txt', spaceId: '1', inTrash: false }
         }
         webDAVSpaces.spaceEnv.mockResolvedValueOnce(dstSpace)
         const sourceEtag = 'W/"source-etag"'
@@ -1454,7 +1454,7 @@ describe('WebDAVMethods', () => {
           ...createBaseRequest().space,
           url: '/webdav/test/dest.txt',
           realPath: '/real/path/to/dest.txt',
-          dbFile: { path: 'dest.txt', spaceId: 1, inTrash: false }
+          dbFile: { path: 'dest.txt', spaceId: '1', inTrash: false }
         }
         webDAVSpaces.spaceEnv.mockResolvedValue(dstSpace)
         vi.mocked(isPathExists).mockResolvedValue(true)
@@ -1483,7 +1483,7 @@ describe('WebDAVMethods', () => {
           ...createBaseRequest().space,
           url: '/webdav/test/dest.txt',
           realPath: '/real/path/to/dest.txt',
-          dbFile: { path: 'dest.txt', spaceId: 1, inTrash: false }
+          dbFile: { path: 'dest.txt', spaceId: '1', inTrash: false }
         }
         webDAVSpaces.spaceEnv.mockResolvedValue(dstSpace)
         vi.spyOn<any, any>(service, 'evaluateIfHeaders').mockResolvedValue(true)
@@ -1514,7 +1514,7 @@ describe('WebDAVMethods', () => {
           ...createBaseRequest().space,
           url: '/webdav/test/dest.txt',
           realPath: '/real/path/to/dest.txt',
-          dbFile: { path: 'dest.txt', spaceId: 1, inTrash: false }
+          dbFile: { path: 'dest.txt', spaceId: '1', inTrash: false }
         }
         webDAVSpaces.spaceEnv.mockResolvedValue(dstSpace)
         vi.spyOn<any, any>(service, 'evaluateIfHeaders').mockResolvedValue(true)
@@ -1539,7 +1539,7 @@ describe('WebDAVMethods', () => {
           ...createBaseRequest().space,
           url: '/webdav/test/dest.txt',
           realPath: '/real/path/to/dest.txt',
-          dbFile: { path: 'dest.txt', spaceId: 1, inTrash: false }
+          dbFile: { path: 'dest.txt', spaceId: '1', inTrash: false }
         }
         webDAVSpaces.spaceEnv.mockResolvedValue(dstSpace)
         vi.spyOn<any, any>(service, 'evaluateIfHeaders').mockResolvedValue(true)
@@ -1565,7 +1565,7 @@ describe('WebDAVMethods', () => {
           ...createBaseRequest().space,
           url: '/webdav/test/dest.txt',
           realPath: '/real/path/to/dest.txt',
-          dbFile: { path: 'dest.txt', spaceId: 1, inTrash: false }
+          dbFile: { path: 'dest.txt', spaceId: '1', inTrash: false }
         }
         webDAVSpaces.spaceEnv.mockResolvedValue(dstSpace)
         vi.spyOn<any, any>(service, 'evaluateIfHeaders').mockResolvedValue(true)
@@ -1588,7 +1588,7 @@ describe('WebDAVMethods', () => {
           ...createBaseRequest().space,
           url: '/webdav/test/dest.txt',
           realPath: '/real/path/to/dest.txt',
-          dbFile: { path: 'dest.txt', spaceId: 1, inTrash: false }
+          dbFile: { path: 'dest.txt', spaceId: '1', inTrash: false }
         }
         webDAVSpaces.spaceEnv.mockResolvedValue(dstSpace)
         vi.spyOn<any, any>(service, 'evaluateIfHeaders').mockResolvedValue(true)
@@ -1869,7 +1869,7 @@ describe('WebDAVMethods', () => {
           ...createBaseRequest().space,
           url: '/webdav/explicit/path.txt',
           realPath: '/real/path/to/explicit.txt',
-          dbFile: { path: 'explicit/path.txt', spaceId: 1, inTrash: false }
+          dbFile: { path: 'explicit/path.txt', spaceId: '1', inTrash: false }
         }
         webDAVSpaces.spaceEnv.mockResolvedValue(explicitSpace)
         filesLockManager.getLockByToken.mockResolvedValue({
@@ -1983,7 +1983,7 @@ describe('WebDAVMethods', () => {
           ...createBaseRequest().space,
           url: '/webdav/test/other.txt',
           realPath: '/real/path/to/other.txt',
-          dbFile: { path: 'other.txt', spaceId: 1, inTrash: false }
+          dbFile: { path: 'other.txt', spaceId: '1', inTrash: false }
         }
 
         beforeEach(() => {
@@ -2032,7 +2032,7 @@ describe('WebDAVMethods', () => {
     describe('Multiple conditions', () => {
       it('should evaluate multiple conditions and return true if any matches', async () => {
         vi.mocked(isPathExists).mockResolvedValue(true)
-        vi.mocked(PathsUtils.dbFileFromSpace).mockReturnValue({ path: 'file.txt', spaceId: 1, inTrash: false })
+        vi.mocked(PathsUtils.dbFileFromSpace).mockReturnValue({ path: 'file.txt', spaceId: '1', inTrash: false })
         filesLockManager.getLockByToken.mockResolvedValue(null)
         const req = createBaseRequest({
           dav: {

@@ -20,7 +20,7 @@ import { syncPaths } from '../../../sync/schemas/sync-paths.schema.js'
 import { FILES_RECENTS_MAX_LIMIT } from '../../recents/constants/recents.js'
 import { FileDBProps } from '../interfaces/file-db-props.interface.js'
 import { FileProps } from '../interfaces/file-props.interface.js'
-import type { FileRecent, FileRecentLocation, FileRecentUpdate } from '../../recents/schemas/file-recent.interface.js'
+import type { FileRecent, FileRecentLocation, FileRecentUpdate, StoredFileRecent } from '../../recents/schemas/file-recent.interface.js'
 import type { File } from '../schemas/file.interface.js'
 import { filesFavorites } from '../../favorites/schemas/files-favorites.schema.js'
 import { filesRecents } from '../../recents/schemas/files-recents.schema.js'
@@ -45,10 +45,12 @@ export class FilesQueries {
         size: files.size,
         mtime: files.mtime,
         ctime: files.ctime,
-        ...(withSpaces && { spaces: concatDistinctObjectsInArray(spaces.id, { id: spaces.id, alias: spaces.alias, name: spaces.name }) }),
+        ...(withSpaces && {
+          spaces: concatDistinctObjectsInArray(spaces.id, { id: sql`CAST(${spaces.id} AS CHAR)`, alias: spaces.alias, name: spaces.name })
+        }),
         ...(!!details && {
           shares: concatDistinctObjectsInArray(shares.id, {
-            id: shares.id,
+            id: sql`CAST(${shares.id} AS CHAR)`,
             alias: shares.alias,
             name: shares.name,
             type: shares.type
@@ -298,8 +300,8 @@ export class FilesQueries {
 
   getRecentsFromUser(
     userId: number | undefined,
-    spaceIds: number[],
-    shareIds: number[],
+    spaceIds: string[],
+    shareIds: string[],
     limit: number,
     showHiddenFiles: boolean
   ): Promise<FileRecent[]> {
@@ -339,12 +341,12 @@ export class FilesQueries {
       .limit(recentsLimit) as Promise<FileRecent[]>
   }
 
-  getRecentsFromLocation(location: FileRecentLocation): Promise<FileRecent[]> {
+  getRecentsFromLocation(location: FileRecentLocation): Promise<StoredFileRecent[]> {
     const where: SQL[] = convertToWhere(filesRecents, location)
     return this.db
       .select(getTableColumns(filesRecents))
       .from(filesRecents)
-      .where(and(isNotNull(filesRecents.id), ...where)) as Promise<FileRecent[]>
+      .where(and(isNotNull(filesRecents.id), ...where)) as Promise<StoredFileRecent[]>
   }
 
   async deleteRecents(locations: FileRecentLocation[]): Promise<void> {
@@ -379,7 +381,7 @@ export class FilesQueries {
     }
   }
 
-  async replaceRecents(location: FileRecentLocation, recents: FileRecent[]): Promise<void> {
+  async replaceRecents(location: FileRecentLocation, recents: StoredFileRecent[]): Promise<void> {
     const where: SQL[] = convertToWhere(filesRecents, location)
     await this.db.transaction(async (tx) => {
       await tx.delete(filesRecents).where(and(...where))
@@ -387,7 +389,7 @@ export class FilesQueries {
     })
   }
 
-  async upsertRecent(location: FileRecentLocation, recent: FileRecent): Promise<void> {
+  async upsertRecent(location: FileRecentLocation, recent: StoredFileRecent): Promise<void> {
     const where: SQL[] = convertToWhere(filesRecents, location)
     await this.db.transaction(async (tx) => {
       // The table has no unique key: replacing by logical location also removes a stale inode identity.
@@ -396,7 +398,7 @@ export class FilesQueries {
     })
   }
 
-  async updateRecents(location: FileRecentLocation, add: FileRecent[], update: FileRecentUpdate[], remove: FileRecent['id'][]): Promise<void> {
+  async updateRecents(location: FileRecentLocation, add: StoredFileRecent[], update: FileRecentUpdate[], remove: FileRecent['id'][]): Promise<void> {
     const where: SQL[] = convertToWhere(filesRecents, location)
     // add
     if (add.length) {

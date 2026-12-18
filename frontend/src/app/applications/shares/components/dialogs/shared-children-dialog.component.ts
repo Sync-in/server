@@ -145,22 +145,19 @@ export class SharedChildrenDialogComponent implements OnInit {
   }
 
   private setShares(shares: ShareChildModel[]) {
-    const root = { id: this.share?.id || 0, children: [] }
-    this.recurseChildrenShares(shares, root as ShareChildModel)
-    this.childShares.set(root.children)
-  }
-
-  private recurseChildrenShares(shares: ShareChildModel[], parent: ShareChildModel) {
-    for (const s of shares) {
-      if (s.parentId === parent.id) {
-        parent.children = parent.children ?? []
-        parent.children.push(s)
-        this.recurseChildrenShares(shares, s)
-      } else if (parent.id === 0 && !s.parentId) {
-        parent.children = parent.children ?? []
-        parent.children.push(s)
-        this.recurseChildrenShares(shares, s)
+    const childrenByParentId = new Map<ShareChild['id'], ShareChildModel[]>()
+    for (const share of shares) {
+      const parentId = share.parentId ?? ''
+      const children = childrenByParentId.get(parentId)
+      if (children) {
+        children.push(share)
+      } else {
+        childrenByParentId.set(parentId, [share])
       }
     }
+    for (const share of shares) {
+      share.children = childrenByParentId.get(share.id)
+    }
+    this.childShares.set(childrenByParentId.get(this.share?.id ?? '') ?? [])
   }
 }

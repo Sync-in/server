@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { integerNumberSchema } from '../../../configuration/config.schema.js'
+import { unsignedBigIntIdSchema } from '../../../infrastructure/database/identifiers.js'
 import { sanitizeName } from '../../files/core/utils/files.js'
 import { createOrUpdateLinkSchema } from '../../links/dto/create-or-update-link.dto.js'
 import { MEMBER_TYPE, MEMBER_TYPE_REVERSE } from '../../users/constants/member.js'
@@ -37,7 +38,7 @@ const membersWithRoleSchema = (spaceRole: SPACE_ROLE, minimum = 0) =>
   )
 
 export const createOrUpdateSpaceSchema = z.object({
-  id: integerNumberSchema.nullish(),
+  id: unsignedBigIntIdSchema.or(z.literal('')).nullish(),
   name: sanitizedSpaceNameSchema.min(1),
   alias: nullableSanitizedSpaceNameSchema.optional(),
   description: z.string().nullish(),

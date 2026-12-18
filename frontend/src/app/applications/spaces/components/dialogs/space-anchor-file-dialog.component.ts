@@ -44,7 +44,7 @@ export class SpaceAnchorFileDialogComponent implements OnInit {
       roots: this.files.map((f, index): SpaceRootModel => {
         const file = { ...f, path: resolveFileLocation(f.path)?.relativePath ?? f.path }
         return {
-          id: -(index + 1),
+          id: `-${index + 1}`,
           name: f.name,
           alias: f.name,
           permissions: '',

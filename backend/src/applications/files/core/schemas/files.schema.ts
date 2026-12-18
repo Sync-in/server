@@ -19,12 +19,12 @@ export const files = mysqlTable(
   {
     id: bigIntColumn('id', { mode: 'string', unsigned: true }).autoincrement().primaryKey(),
     ownerId: bigint('ownerId', { mode: 'number', unsigned: true }).references(() => users.id, { onDelete: 'cascade' }),
-    spaceId: bigint('spaceId', { mode: 'number', unsigned: true }).references(() => spaces.id, { onDelete: 'cascade' }),
-    spaceExternalRootId: bigint('spaceExternalRootId', {
-      mode: 'number',
+    spaceId: bigIntColumn('spaceId', { mode: 'string', unsigned: true }).references(() => spaces.id, { onDelete: 'cascade' }),
+    spaceExternalRootId: bigIntColumn('spaceExternalRootId', {
+      mode: 'string',
       unsigned: true
     }).references((): AnyMySqlColumn => spacesRoots.id, { onDelete: 'cascade' }),
-    shareExternalId: bigint('shareExternalId', { mode: 'number', unsigned: true }).references(() => shares.id, { onDelete: 'cascade' }),
+    shareExternalId: bigIntColumn('shareExternalId', { mode: 'string', unsigned: true }).references(() => shares.id, { onDelete: 'cascade' }),
     path: collatedVarchar('path', { length: 4096, collation: DB_PATH_COLLATION }).notNull(),
     name: collatedVarchar('name', { length: 255, collation: DB_PATH_COLLATION }).notNull(),
     isDir: boolean('isDir').notNull(),

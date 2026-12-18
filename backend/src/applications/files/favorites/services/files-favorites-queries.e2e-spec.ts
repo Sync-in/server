@@ -42,8 +42,8 @@ describe('Files favorites queries (e2e)', () => {
   let sharesQueries: SharesQueries
   let ownerId: number
   let memberId: number
-  let spaceId: number
-  let shareId: number
+  let spaceId: string
+  let shareId: string
   let rootFileId: string
   let trashedRootFileId: string
   let activeFileId: string
@@ -106,7 +106,7 @@ describe('Files favorites queries (e2e)', () => {
     trashedFileId = dbGetInsertedUnsignedId(
       await db.insert(files).values({ ownerId, path: rootName, name: 'trashed.txt', isDir: false, inTrash: true })
     )
-    spaceId = dbGetInsertedId(await db.insert(spaces).values({ alias: spaceAlias, name: 'Favorite space' }))
+    spaceId = dbGetInsertedUnsignedId(await db.insert(spaces).values({ alias: spaceAlias, name: 'Favorite space' }))
     directTrashedFileId = dbGetInsertedUnsignedId(
       await db.insert(files).values({ spaceId, path: '.', name: 'space-trash.txt', isDir: false, inTrash: true })
     )
@@ -116,7 +116,7 @@ describe('Files favorites queries (e2e)', () => {
     ])
     await db.insert(spacesMembers).values({ spaceId, userId: memberId, permissions: 'a:d:m:so' })
 
-    shareId = dbGetInsertedId(await db.insert(shares).values({ ownerId, fileId: rootFileId, alias: shareAlias, name: 'Favorite share' }))
+    shareId = dbGetInsertedUnsignedId(await db.insert(shares).values({ ownerId, fileId: rootFileId, alias: shareAlias, name: 'Favorite share' }))
     await db.insert(sharesMembers).values({ shareId, userId: memberId, permissions: 'd:m' })
     await db.insert(syncClients).values({
       id: syncClientId,

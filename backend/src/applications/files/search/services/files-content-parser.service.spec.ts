@@ -53,9 +53,9 @@ describe(FilesContentParser.name, () => {
   it('should return all repository paths when no filter is provided', async () => {
     const userPaths = [{ id: 1, type: FILE_REPOSITORY.USER, paths: [{ realPath: '/users/john/files', pathPrefix: 'files/personal', isDir: true }] }]
     const spacePaths = [
-      { id: 2, type: FILE_REPOSITORY.SPACE, paths: [{ realPath: '/spaces/project/files', pathPrefix: 'files/project', isDir: true }] }
+      { id: '2', type: FILE_REPOSITORY.SPACE, paths: [{ realPath: '/spaces/project/files', pathPrefix: 'files/project', isDir: true }] }
     ]
-    const sharePaths = [{ id: 3, type: FILE_REPOSITORY.SHARE, paths: [{ realPath: '/shares/docs', pathPrefix: 'shares/docs', isDir: true }] }]
+    const sharePaths = [{ id: '3', type: FILE_REPOSITORY.SHARE, paths: [{ realPath: '/shares/docs', pathPrefix: 'shares/docs', isDir: true }] }]
     const userPathsSpy = vi.spyOn(service as any, 'userPaths').mockResolvedValue(userPaths)
     const spacePathsSpy = vi.spyOn(service as any, 'spacePaths').mockResolvedValue(spacePaths)
     const sharePathsSpy = vi.spyOn(service as any, 'sharePaths').mockResolvedValue(sharePaths as any)
@@ -108,16 +108,11 @@ describe(FilesContentParser.name, () => {
     expect(isPathExistsSpy).toHaveBeenCalledWith(UserModel.getFilesPath('jane'))
   })
 
-  it('should not query users when user filter is empty', async () => {
-    await expect((service as any).userPaths([])).resolves.toEqual([])
-    expect(db.select).not.toHaveBeenCalled()
-  })
-
   it('should build space file paths with internal and external roots', async () => {
     mockQuery(
       [
         {
-          id: 7,
+          id: '9007199254740993',
           alias: 'project',
           roots: [
             { alias: 'external-docs', externalPath: '/mnt/docs', isDir: true },
@@ -128,9 +123,9 @@ describe(FilesContentParser.name, () => {
       { groupBy: true }
     )
 
-    await expect((service as any).spacePaths([7])).resolves.toEqual([
+    await expect((service as any).spacePaths(['9007199254740993'])).resolves.toEqual([
       {
-        id: 7,
+        id: '9007199254740993',
         type: FILE_REPOSITORY.SPACE,
         paths: [
           {
@@ -155,39 +150,34 @@ describe(FilesContentParser.name, () => {
     expect(isPathExistsSpy).toHaveBeenCalledWith(SpaceModel.getFilesPath('project'))
   })
 
-  it('should not query spaces when space filter is empty', async () => {
-    await expect((service as any).spacePaths([])).resolves.toEqual([])
-    expect(db.select).not.toHaveBeenCalled()
-  })
-
   it('should build share file paths from external, user, and space sources', async () => {
     mockQuery(
       [
-        { id: 10, alias: 'external-share', externalPath: '/mnt/share', isDir: true, file: { path: 'docs', fromOwner: null, fromSpace: null } },
-        { id: 11, alias: 'user-share', externalPath: null, isDir: false, file: { path: 'notes/a.txt', fromOwner: 'john', fromSpace: null } },
-        { id: 12, alias: 'space-share', externalPath: null, isDir: true, file: { path: 'folder', fromOwner: null, fromSpace: 'project' } },
-        { id: 13, alias: 'orphan-share', externalPath: null, isDir: true, file: { path: '.', fromOwner: null, fromSpace: null } },
-        { id: 14, alias: 'missing-share', externalPath: '/missing', isDir: true, file: { path: 'docs', fromOwner: null, fromSpace: null } }
+        { id: '10', alias: 'external-share', externalPath: '/mnt/share', isDir: true, file: { path: 'docs', fromOwner: null, fromSpace: null } },
+        { id: '11', alias: 'user-share', externalPath: null, isDir: false, file: { path: 'notes/a.txt', fromOwner: 'john', fromSpace: null } },
+        { id: '12', alias: 'space-share', externalPath: null, isDir: true, file: { path: 'folder', fromOwner: null, fromSpace: 'project' } },
+        { id: '13', alias: 'orphan-share', externalPath: null, isDir: true, file: { path: '.', fromOwner: null, fromSpace: null } },
+        { id: '14', alias: 'missing-share', externalPath: '/missing', isDir: true, file: { path: 'docs', fromOwner: null, fromSpace: null } }
       ],
       { groupBy: true }
     )
     isPathExistsSpy.mockImplementation(async (p: string) => p !== path.join('/missing', 'docs'))
 
-    await expect((service as any).sharePaths([10, 11, 12, 13, 14])).resolves.toEqual([
+    await expect((service as any).sharePaths(['10', '11', '12', '13', '14'])).resolves.toEqual([
       {
-        id: 10,
+        id: '10',
         type: FILE_REPOSITORY.SHARE,
         paths: [{ realPath: path.join('/mnt/share', 'docs'), pathPrefix: `${SPACE_REPOSITORY.SHARES}/external-share`, isDir: true }]
       },
       {
-        id: 11,
+        id: '11',
         type: FILE_REPOSITORY.SHARE,
         paths: [
           { realPath: path.join(UserModel.getFilesPath('john'), 'notes/a.txt'), pathPrefix: `${SPACE_REPOSITORY.SHARES}/user-share`, isDir: false }
         ]
       },
       {
-        id: 12,
+        id: '12',
         type: FILE_REPOSITORY.SHARE,
         paths: [
           { realPath: path.join(SpaceModel.getFilesPath('project'), 'folder'), pathPrefix: `${SPACE_REPOSITORY.SHARES}/space-share`, isDir: true }
@@ -196,10 +186,5 @@ describe(FilesContentParser.name, () => {
     ])
     expect(db.select).toHaveBeenCalledTimes(1)
     expect(isPathExistsSpy).toHaveBeenCalledWith(path.join('/missing', 'docs'))
-  })
-
-  it('should not query shares when share filter is empty', async () => {
-    await expect((service as any).sharePaths([])).resolves.toEqual([])
-    expect(db.select).not.toHaveBeenCalled()
   })
 })

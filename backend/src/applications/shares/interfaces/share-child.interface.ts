@@ -1,8 +1,6 @@
 import type { Share } from '../schemas/share.interface.js'
 
 export interface ShareChildQuery extends Pick<Share, 'id' | 'parentId' | 'type' | 'alias' | 'name'> {
-  id: number
-  parentId: number
   type: number
   alias: string
   name: string
@@ -16,7 +14,7 @@ export interface ShareChildMember {
   id: number
   userId: number
   userPermissions: string
-  shareId: number
+  shareId: Share['id']
   shareAlias: string
   shareName: string
 }

@@ -100,7 +100,7 @@ export function trashTargetFromSpace(user: UserModel, space: SpaceEnv): TrashTar
     path: UserModel.getTrashPath(login),
     temporaryRoot
   })
-  const spaceTarget = (spaceId: number, alias: string): TrashTarget => ({
+  const spaceTarget = (spaceId: string, alias: string): TrashTarget => ({
     dbScope: { ...baseDbScope, spaceId },
     mode: 'trash',
     path: SpaceModel.getTrashPath(alias),
@@ -254,7 +254,7 @@ export function dbFileFromSpace(userId: number, space: SpaceEnv): FileDBProps {
   } else if (space.root?.externalPath) {
     // external path from space or share
     dbFile.spaceId = space.inSharesRepository ? null : space.id
-    dbFile.spaceExternalRootId = !space.inSharesRepository && typeof space.root.id === 'number' ? space.root.id : null
+    dbFile.spaceExternalRootId = space.getSpaceRootId()
     if (space.inSharesRepository) {
       // in this case space.id is the share.id
       // if the `externalParentShareId` property is defined, the external child share must use its highest parent share id

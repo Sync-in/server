@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { integerNumberSchema } from '../../../configuration/config.schema.js'
+import { unsignedBigIntIdSchema } from '../../../infrastructure/database/identifiers.js'
 import { fileReferenceIdSchema } from '../../files/core/schemas/files-validation.schema.js'
 import { sanitizeName, sanitizePath } from '../../files/core/utils/files.js'
 import { createOrUpdateLinkSchema } from '../../links/dto/create-or-update-link.dto.js'
@@ -84,7 +85,7 @@ const transformShareFile = (value: unknown): unknown => {
 }
 
 const createOrUpdateShareBaseSchema = z.object({
-  id: integerNumberSchema.nullish(),
+  id: unsignedBigIntIdSchema.or(z.literal('')).nullish(),
   name: sanitizedShareNameSchema.min(1),
   alias: nullableSanitizedShareNameSchema.optional(),
   type: z.enum(SHARE_TYPE).nullish(),

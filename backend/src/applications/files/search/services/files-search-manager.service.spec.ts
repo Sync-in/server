@@ -89,37 +89,37 @@ describe(FilesSearchManager.name, () => {
   it('should route to full-text search with space and share ids', async () => {
     configuration.applications.files.contentIndexing.enabled = true
     spacesQueries.spaceIdentities.mockResolvedValueOnce([
-      { id: 1, alias: 'first', name: 'First' },
-      { id: 2, alias: 'second', name: 'Second' }
+      { id: '1', alias: 'first', name: 'First' },
+      { id: '9007199254740993', alias: 'second', name: 'Second' }
     ])
-    sharesQueries.shareIdentities.mockResolvedValueOnce([{ id: 4, alias: 'shared', name: 'Shared' }])
+    sharesQueries.shareIdentities.mockResolvedValueOnce([{ id: '4', alias: 'shared', name: 'Shared' }])
     const fullTextSpy = vi.spyOn(service as any, 'searchFullText').mockResolvedValueOnce([fileContent('match.md')])
 
     const result = await service.search({ id: 10, isAdmin: true } as any, { content: 'match', fullText: true, limit: 5 } as any)
 
     expect(spacesQueries.spaceIdentities).toHaveBeenCalledWith(10)
     expect(sharesQueries.shareIdentities).toHaveBeenCalledWith(10, 1)
-    expect(fullTextSpy).toHaveBeenCalledWith(10, [1, 2], [4], 'match', 5)
+    expect(fullTextSpy).toHaveBeenCalledWith(10, ['1', '9007199254740993'], ['4'], 'match', 5)
     expect(result).toEqual([fileContent('match.md')])
   })
 
   it('should route to filename search when fullText is false', async () => {
-    spacesQueries.spaceIdentities.mockResolvedValueOnce([{ id: 6, alias: 'reports', name: 'Reports' }])
+    spacesQueries.spaceIdentities.mockResolvedValueOnce([{ id: '6', alias: 'reports', name: 'Reports' }])
     sharesQueries.shareIdentities.mockResolvedValueOnce([
-      { id: 8, alias: 'first-share', name: 'First share' },
-      { id: 9, alias: 'second-share', name: 'Second share' }
+      { id: '8', alias: 'first-share', name: 'First share' },
+      { id: '9', alias: 'second-share', name: 'Second share' }
     ])
     const nameSearchSpy = vi.spyOn(service as any, 'searchFileNames').mockResolvedValueOnce([fileContent('report.pdf')])
 
     const result = await service.search({ id: 3, isAdmin: false } as any, { content: 'report', fullText: false, limit: 2 } as any)
 
-    expect(nameSearchSpy).toHaveBeenCalledWith(3, [6], [8, 9], 'report', 2)
+    expect(nameSearchSpy).toHaveBeenCalledWith(3, ['6'], ['8', '9'], 'report', 2)
     expect(result).toEqual([fileContent('report.pdf')])
   })
 
   it('adds current space and share names to search results', async () => {
-    spacesQueries.spaceIdentities.mockResolvedValueOnce([{ id: 6, alias: 'communication', name: 'Communication' }])
-    sharesQueries.shareIdentities.mockResolvedValueOnce([{ id: 8, alias: 'public-access', name: 'Public access' }])
+    spacesQueries.spaceIdentities.mockResolvedValueOnce([{ id: '6', alias: 'communication', name: 'Communication' }])
+    sharesQueries.shareIdentities.mockResolvedValueOnce([{ id: '8', alias: 'public-access', name: 'Public access' }])
     vi.spyOn(service as any, 'searchFileNames').mockResolvedValueOnce([
       { ...fileContent('space.md'), path: 'files/communication/docs' },
       { ...fileContent('share.md'), path: 'shares/public-access/docs' },
@@ -144,9 +144,13 @@ describe(FilesSearchManager.name, () => {
   it('should return empty results when no full-text index exists', async () => {
     filesIndexer.existingIndexes.mockResolvedValueOnce([])
 
-    const result = await (service as any).searchFullText(5, [1], [7], 'invoice', 10)
+    const result = await (service as any).searchFullText(5, ['1'], ['9007199254740993'], 'invoice', 10)
 
-    expect(filesIndexer.existingIndexes).toHaveBeenCalledWith([`user_${5}`, `${FILE_REPOSITORY.SPACE}_1`, `${FILE_REPOSITORY.SHARE}_7`])
+    expect(filesIndexer.existingIndexes).toHaveBeenCalledWith([
+      `user_${5}`,
+      `${FILE_REPOSITORY.SPACE}_1`,
+      `${FILE_REPOSITORY.SHARE}_9007199254740993`
+    ])
     expect(filesIndexer.searchRecords).not.toHaveBeenCalled()
     expect(result).toEqual([])
   })

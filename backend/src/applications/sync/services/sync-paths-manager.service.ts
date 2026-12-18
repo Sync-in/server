@@ -221,7 +221,7 @@ export class SyncPathsManager {
         // The synchronization direction should be adapted for each root depending on the permissions, this is not yet supported
         throw new HttpException('Syncing the entire space is not yet supported. Please select a subdirectory', HttpStatus.BAD_REQUEST)
       }
-      const spaceRootId = typeof space.root.id === 'number' ? space.root.id || null : null
+      const spaceRootId = space.getSpaceRootId()
       if (spaceRootId && !space.paths.length) {
         return { spaceId: space.id, spaceRootId }
       } else {

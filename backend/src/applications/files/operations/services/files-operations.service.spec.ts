@@ -33,7 +33,7 @@ describe(FilesOperations.name, () => {
   const getFileProps = vi.fn<SpaceEnv['getFileProps']>()
   const spaceEnv = new SpaceEnv(
     {
-      id: 1,
+      id: '1',
       alias: 'project',
       name: 'project',
       repository: SPACE_REPOSITORY.FILES,

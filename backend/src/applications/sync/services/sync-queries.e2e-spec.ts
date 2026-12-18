@@ -23,8 +23,8 @@ describe('Sync queries (e2e)', () => {
   let db: DBSchema
   let syncQueries: SyncQueries
   let ownerId: number
-  let spaceId: number
-  let shareId: number
+  let spaceId: string
+  let shareId: string
 
   const suffix = randomUUID().replaceAll('-', '').slice(0, 12)
   const rootName = `sync-root-[${suffix}`
@@ -65,9 +65,9 @@ describe('Sync queries (e2e)', () => {
     const movedFileId = dbGetInsertedUnsignedId(
       await db.insert(files).values({ ownerId, path: movedParentPath, name: 'moved', isDir: true, mime: 'inode/directory' })
     )
-    spaceId = dbGetInsertedId(await db.insert(spaces).values({ alias: spaceAlias, name: 'Sync space' }))
-    const spaceRootId = dbGetInsertedId(await db.insert(spacesRoots).values({ spaceId, fileId: rootFileId, alias: 'anchor', name: 'Anchor' }))
-    shareId = dbGetInsertedId(await db.insert(shares).values({ ownerId, fileId: rootFileId, alias: shareAlias, name: 'Sync share' }))
+    spaceId = dbGetInsertedUnsignedId(await db.insert(spaces).values({ alias: spaceAlias, name: 'Sync space' }))
+    const spaceRootId = dbGetInsertedUnsignedId(await db.insert(spacesRoots).values({ spaceId, fileId: rootFileId, alias: 'anchor', name: 'Anchor' }))
+    shareId = dbGetInsertedUnsignedId(await db.insert(shares).values({ ownerId, fileId: rootFileId, alias: shareAlias, name: 'Sync share' }))
 
     await db.insert(syncClients).values({
       id: syncClientId,

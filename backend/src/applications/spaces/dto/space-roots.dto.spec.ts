@@ -1,7 +1,7 @@
 import { spaceRootFileSchema, spaceRootSchema } from './space-roots.dto.js'
 
 describe('spaceRootSchema', () => {
-  const root = { id: 0, alias: 'docs', name: 'Docs', permissions: '' }
+  const root = { id: '', alias: 'docs', name: 'Docs', permissions: '' }
 
   it.each(['../../foo/bar', 'files/personal/../../../foo/bar'])('normalizes the path %s', (path) => {
     expect(spaceRootFileSchema.parse({ id: '-1', path })).toEqual({ id: '-1', path: 'foo/bar' })
@@ -14,18 +14,18 @@ describe('spaceRootSchema', () => {
   it('accepts a large negative inode as a file reference for a new root', () => {
     const input = {
       ...root,
-      id: -1,
+      id: '-1',
       file: { id: '-9007199254740993', path: 'files/personal/folder//file.txt' }
     }
 
     expect(spaceRootSchema.parse(input)).toMatchObject({
-      id: -1,
+      id: '-1',
       file: { id: '-9007199254740993', path: 'folder/file.txt' }
     })
   })
 
-  it('accepts large persisted root, owner and file ids', () => {
-    const input = { ...root, id: 12, owner: { id: 13, login: 'owner' }, file: { id: '9007199254740993', path: 'folder' } }
+  it('accepts persisted root and file ids beyond the safe integer limit', () => {
+    const input = { ...root, id: '18446744073709551615', owner: { id: 13, login: 'owner' }, file: { id: '9007199254740993', path: 'folder' } }
 
     expect(spaceRootSchema.parse(input)).toEqual(input)
   })
@@ -39,8 +39,8 @@ describe('spaceRootSchema', () => {
     }
   })
 
-  it('still rejects a fractional root id', () => {
-    expect(spaceRootSchema.safeParse({ ...root, id: 1.5 }).success).toBe(false)
+  it.each([1, 0, '0', '01', '-0', '1.5', '18446744073709551616'])('rejects invalid root id %s', (id) => {
+    expect(spaceRootSchema.safeParse({ ...root, id }).success).toBe(false)
   })
 
   it('still rejects a fractional owner id', () => {

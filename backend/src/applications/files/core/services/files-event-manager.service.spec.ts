@@ -24,7 +24,7 @@ describe(FilesEventManager.name, () => {
     ({
       user: { id: 7, login: 'john' } as any,
       space: {
-        id: 13,
+        id: '13',
         alias: 'project',
         url: 'files/project/document.bin',
         inTrashRepository: false,
@@ -90,7 +90,7 @@ describe(FilesEventManager.name, () => {
     await (service as any).processEvents([first, buildEvent({ action: ACTION.UPDATE }), buildEvent({ action: ACTION.DELETE }), latest])
 
     expect(deleteRecentsMock).toHaveBeenCalledWith([
-      { userId: 7, spaceId: 13, inPersonalSpace: false, inSharesRepository: false, path: 'files/project/document.bin' }
+      { userId: 7, spaceId: '13', inPersonalSpace: false, inSharesRepository: false, path: 'files/project/document.bin' }
     ])
     expect(updateRecentFromEditorMock).toHaveBeenCalledOnce()
     expect(updateRecentFromEditorMock).toHaveBeenCalledWith(latest.user, latest.space, latest.rPath)

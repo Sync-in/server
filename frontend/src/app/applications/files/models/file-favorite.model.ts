@@ -11,9 +11,9 @@ export class FileFavoriteModel extends FileLocationModel<string> implements File
   ctime: number
   createdAt: Date
   hasComments: boolean
-  shares: { id: number; alias: string; name: string; type: number }[] = []
-  links: { id: number; alias: string; name: string; type: number }[] = []
-  spaces: { id: number; alias: string; name: string }[] = []
+  shares: FileFavorite['shares'] = []
+  links: FileFavorite['shares'] = []
+  spaces: FileFavorite['spaces'] = []
   syncs: { clientId: string; clientName: string; id: number }[] = []
   isDisabled: boolean
   hTimeAgo: string
@@ -40,7 +40,7 @@ export class FileFavoriteModel extends FileLocationModel<string> implements File
     this.nbBadges = this.galleryBadges.length
   }
 
-  private setShares(shares: { id: number; alias: string; name: string; type: number }[]) {
+  private setShares(shares: FileFavorite['shares']) {
     for (const share of shares || []) {
       if (share.type === 0) {
         this.shares.push(share)

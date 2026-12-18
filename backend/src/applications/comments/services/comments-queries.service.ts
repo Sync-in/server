@@ -2,6 +2,7 @@ import { Inject, Injectable } from '@nestjs/common'
 import { and, desc, eq, getTableColumns, inArray, isNotNull, isNull, ne, or, SQL, sql } from 'drizzle-orm'
 import { alias, union } from 'drizzle-orm/mysql-core'
 import { DB_TOKEN_PROVIDER } from '../../../infrastructure/database/constants.js'
+import { compareBigIntIds } from '../../../infrastructure/database/identifiers.js'
 import type { DBSchema } from '../../../infrastructure/database/interfaces/database.interface.js'
 import { dbCheckAffectedRows, dbGetInsertedUnsignedId } from '../../../infrastructure/database/utils.js'
 import { childPathMatch, filePathSQL, files, replacePathPrefix } from '../../files/core/schemas/files.schema.js'
@@ -100,7 +101,7 @@ export class CommentsQueries {
     return union(fromComments, fromFile) as any
   }
 
-  getRecentsFromShares(userId: number, shareIds: number[], limit: number) {
+  getRecentsFromShares(userId: number, shareIds: string[], limit: number) {
     const shareFile: any = alias(files, 'shareFile')
     const shareFilePath = filePathSQL(shareFile)
     const externalShareTargets = this.db
@@ -196,7 +197,7 @@ export class CommentsQueries {
       .limit(limit)
   }
 
-  getRecentsFromSpaces(userId: number, spaceIds: number[], limit: number) {
+  getRecentsFromSpaces(userId: number, spaceIds: string[], limit: number) {
     const spaceRootFile: any = alias(files, 'spaceRootFile')
     const spaceRootFilePath = filePathSQL(spaceRootFile)
     const fileFromSpaceRoot = or(
@@ -272,10 +273,7 @@ export class CommentsQueries {
       hasSpaces ? this.getRecentsFromSpaces(user.id, spaceIds, sourceLimit) : Promise.resolve([]),
       hasShares ? this.getRecentsFromShares(user.id, shareIds, sourceLimit) : Promise.resolve([])
     ])
-    const recents = sourceRecents.flat().sort((a, b) => {
-      if (a.id === b.id) return 0
-      return BigInt(a.id) < BigInt(b.id) ? 1 : -1
-    }) as CommentRecent[]
+    const recents = sourceRecents.flat().sort((a, b) => compareBigIntIds(b.id, a.id)) as CommentRecent[]
     return Array.from(new Map(recents.map((r) => [r.id, r])).values()).slice(0, recentsLimit)
   }
 }

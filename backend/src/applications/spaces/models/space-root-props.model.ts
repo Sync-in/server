@@ -2,7 +2,7 @@ import type { FileProps } from '../../files/core/interfaces/file-props.interface
 import type { Owner } from '../../users/interfaces/owner.interface.js'
 
 export interface SpaceRootProps {
-  id: number
+  id: string
   alias: string
   name: string
   permissions: string

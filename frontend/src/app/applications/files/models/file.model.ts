@@ -34,9 +34,6 @@ import type { FileRevisionPreview } from '../interfaces/file-viewer.interface'
 export class FileModel implements FileProps {
   id: string
   ownerId: number
-  spaceId: number
-  spaceExternalRootId: number
-  shareExternalId: number
   path: string
   name: string
   isDir: boolean
@@ -51,7 +48,7 @@ export class FileModel implements FileProps {
   hasComments: boolean
   isFavorite = false
   root?: {
-    id: number
+    id: NonNullable<FileProps['root']>['id']
     alias: string
     owner: OwnerType
     permissions: string
@@ -61,9 +58,9 @@ export class FileModel implements FileProps {
     description?: string
   }
   lock?: FileLockProps
-  shares: { id: number; alias: string; name: string; type: number }[] = []
-  links: { id: number; alias: string; name: string; type: number }[] = []
-  spaces: { id: number; alias: string; name: string }[] = []
+  shares: FileProps['shares'] = []
+  links: FileProps['shares'] = []
+  spaces: FileProps['spaces'] = []
   syncs: { clientId: string; clientName: string; id: number }[] = []
   comments: CommentModel[]
 
@@ -322,7 +319,7 @@ export class FileModel implements FileProps {
     this.hSize = this.isDir && this.size === 0 ? '●' : convertBytesToText(this.size, 0, true)
   }
 
-  private setShares(shares: { id: number; alias: string; name: string; type: number }[]) {
+  private setShares(shares: FileProps['shares']) {
     if (shares?.length) {
       for (const s of shares) {
         if (s.type === 0) {

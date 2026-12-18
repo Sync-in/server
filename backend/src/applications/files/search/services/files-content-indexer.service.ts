@@ -19,6 +19,7 @@ import { FileContent, FileContentMetadata } from '../schemas/file-content.interf
 import { docTextify } from '../utils/doc-textify/doc-textify.js'
 import { OCRManager } from '../utils/doc-textify/utils/ocr.js'
 import { getExtensionWithoutDot, getMimeType, isInternalStorageEntry } from '../../core/utils/files.js'
+import { parseFileRepositoryKey } from '../../core/events/files-events.utils.js'
 import { FilesContentParser } from './files-content-parser.service.js'
 import { genIndexingKey, genRunId } from '../utils/indexing.js'
 import { FILE_REPOSITORY } from '../../core/constants/operations.js'
@@ -117,21 +118,22 @@ export class FilesContentIndexer {
       }
 
       const cacheKeys: string[] = []
-      const [userIds, spaceIds, shareIds]: [number[], number[], number[]] = [[], [], []]
+      const [userIds, spaceIds, shareIds]: [number[], string[], string[]] = [[], [], []]
       for (const k of await this.cache.keys(`${CACHE_INDEXING_EVENT_PREFIX}-*`)) {
         cacheKeys.push(k)
-        const keySegments = k.split('-')
-        const [repository, idPart] = keySegments.slice(-2)
-        const id = Number.parseInt(idPart ?? '', 10)
-
-        if (repository === FILE_REPOSITORY.USER) {
-          userIds.push(id)
-        } else if (repository === FILE_REPOSITORY.SPACE) {
-          spaceIds.push(id)
-        } else if (repository === FILE_REPOSITORY.SHARE) {
-          shareIds.push(id)
-        } else {
-          this.logger.warn({ tag: this.processIndexingQueue.name, msg: `Unknown type: ${repository}` })
+        const repository = parseFileRepositoryKey(k)
+        switch (repository?.type) {
+          case FILE_REPOSITORY.USER:
+            userIds.push(repository.id)
+            break
+          case FILE_REPOSITORY.SPACE:
+            spaceIds.push(repository.id)
+            break
+          case FILE_REPOSITORY.SHARE:
+            shareIds.push(repository.id)
+            break
+          default:
+            this.logger.warn({ tag: this.processIndexingQueue.name, msg: `Invalid indexing key: ${k}` })
         }
       }
 
@@ -158,7 +160,7 @@ export class FilesContentIndexer {
     }
   }
 
-  private async parseAndIndexAllFiles(userIds?: number[], spaceIds?: number[], shareIds?: number[]): Promise<void> {
+  private async parseAndIndexAllFiles(userIds?: number[], spaceIds?: string[], shareIds?: string[]): Promise<void> {
     await this.setRunning(true)
     this.ocrManager = OCRManager.getInstance(this.logger)
     try {

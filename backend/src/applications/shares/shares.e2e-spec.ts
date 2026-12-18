@@ -25,9 +25,9 @@ describe('Shares (e2e)', () => {
   let sharesQueries: SharesQueries
   let childActorId: number
   let ownerId: number
-  let externalRootId: number
-  let childId: number
-  let grandchildId: number
+  let externalRootId: string
+  let childId: string
+  let grandchildId: string
   let externalFileId: string
 
   const suffix = randomUUID().replaceAll('-', '').slice(0, 12)
@@ -64,8 +64,10 @@ describe('Shares (e2e)', () => {
       })
     )
 
-    externalRootId = dbGetInsertedId(await db.insert(shares).values({ alias: aliases.root, name: 'External root', ownerId: null, externalPath }))
-    childId = dbGetInsertedId(
+    externalRootId = dbGetInsertedUnsignedId(
+      await db.insert(shares).values({ alias: aliases.root, name: 'External root', ownerId: null, externalPath })
+    )
+    childId = dbGetInsertedUnsignedId(
       await db.insert(shares).values({
         alias: aliases.child,
         name: 'External child',
@@ -74,7 +76,7 @@ describe('Shares (e2e)', () => {
         externalPath
       })
     )
-    grandchildId = dbGetInsertedId(
+    grandchildId = dbGetInsertedUnsignedId(
       await db.insert(shares).values({
         alias: aliases.grandchild,
         name: 'External grandchild',

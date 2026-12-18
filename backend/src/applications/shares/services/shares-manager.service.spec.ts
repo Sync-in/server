@@ -170,7 +170,7 @@ describe(SharesManager.name, () => {
   describe('createShare', () => {
     it('forbids creating a share from a space without the share outside permission', async () => {
       sharesQueriesMock.shareExistsForAlias.mockResolvedValueOnce(undefined)
-      spacesQueriesMock.permissions.mockResolvedValueOnce({ id: 7, alias: 'space-1' })
+      spacesQueriesMock.permissions.mockResolvedValueOnce({ id: '7', alias: 'space-1' })
       vi.mocked(permissionsUtils.havePermission).mockReturnValueOnce(false)
 
       const createShareDto: any = {
@@ -197,11 +197,11 @@ describe(SharesManager.name, () => {
 
   describe('getShareWithMembers', () => {
     it('returns the share and calls setAllowedPermissions', async () => {
-      const share: any = { id: 10, file: {} }
+      const share: any = { id: '10', file: {} }
       sharesQueriesMock.getShareWithMembers.mockResolvedValueOnce(share)
       const spy = vi.spyOn(service, 'setAllowedPermissions').mockResolvedValueOnce(void 0)
 
-      const result = await service.getShareWithMembers(user, 10, true)
+      const result = await service.getShareWithMembers(user, '10', true)
 
       expect(result).toBe(share)
       expect(spy).toHaveBeenCalledWith(user, share, true)
@@ -209,13 +209,13 @@ describe(SharesManager.name, () => {
 
     it('throws Forbidden when share is not found or not authorized', async () => {
       sharesQueriesMock.getShareWithMembers.mockResolvedValueOnce(null)
-      await expect(service.getShareWithMembers(user, 99, false)).rejects.toEqual(new HttpException('Unauthorized', HttpStatus.FORBIDDEN))
+      await expect(service.getShareWithMembers(user, '99', false)).rejects.toEqual(new HttpException('Unauthorized', HttpStatus.FORBIDDEN))
     })
   })
 
   describe('updateShare link permission delegation', () => {
     it('intersects new link permissions before creating the link', async () => {
-      const share = { id: 10, name: 'Share', file: { permissions: 'so' }, members: [] } as any
+      const share = { id: '10', name: 'Share', file: { permissions: 'so' }, members: [] } as any
       const link = { id: -1, permissions: 'a:m:d', linkSettings: { uuid: 'new-link' } } as any
       vi.spyOn(service, 'getShareWithMembers').mockResolvedValue(share)
       sharesQueriesMock.updateShare.mockResolvedValueOnce(true)
@@ -247,11 +247,11 @@ describe(SharesManager.name, () => {
 
   describe('getShareLink', () => {
     it('returns the share link and trims unsupported permissions', async () => {
-      const shareLink: any = { id: 5, file: { permissions: 'ORIG' } }
+      const shareLink: any = { id: '5', file: { permissions: 'ORIG' } }
       sharesQueriesMock.listShareLinks.mockResolvedValueOnce(shareLink)
       const spy = vi.spyOn(service, 'setAllowedPermissions').mockResolvedValueOnce(void 0)
 
-      const result = await service.getShareLink(user, 5)
+      const result = await service.getShareLink(user, '5')
 
       expect(spy).toHaveBeenCalledWith(user, shareLink, false)
       expect(result).toBe(shareLink)
@@ -261,7 +261,7 @@ describe(SharesManager.name, () => {
 
     it('throws Forbidden when link is not found', async () => {
       sharesQueriesMock.listShareLinks.mockResolvedValueOnce(null)
-      await expect(service.getShareLink(user, 123)).rejects.toEqual(new HttpException('Unauthorized', HttpStatus.FORBIDDEN))
+      await expect(service.getShareLink(user, '123')).rejects.toEqual(new HttpException('Unauthorized', HttpStatus.FORBIDDEN))
     })
   })
 
@@ -289,7 +289,7 @@ describe(SharesManager.name, () => {
         isActive: false
       }
 
-      const result = await service.updateLinkFromSpaceOrShare(user, 7, 55, LINK_TYPE.SHARE, dto, true)
+      const result = await service.updateLinkFromSpaceOrShare(user, 7, '55', LINK_TYPE.SHARE, dto, true)
 
       expect(linksQueriesMock.updateLinkFromSpaceOrShare).toHaveBeenCalled()
       expect(result.permissions).toBe('INTERSECTED')
@@ -334,10 +334,10 @@ describe(SharesManager.name, () => {
       const lg = { id: 1 }
       linksQueriesMock.linkFromSpace.mockResolvedValueOnce(lg)
 
-      const res = await service.getLinkFromSpaceOrShare(user, 11, 22, LINK_TYPE.SPACE)
+      const res = await service.getLinkFromSpaceOrShare(user, 11, '22', LINK_TYPE.SPACE)
 
       expect(res).toBe(lg)
-      expect(linksQueriesMock.linkFromSpace).toHaveBeenCalledWith(user, 11, 22)
+      expect(linksQueriesMock.linkFromSpace).toHaveBeenCalledWith(user, 11, '22')
       expect(linksQueriesMock.linkFromShare).not.toHaveBeenCalled()
     })
 
@@ -345,17 +345,17 @@ describe(SharesManager.name, () => {
       const lg = { id: 2 }
       linksQueriesMock.linkFromShare.mockResolvedValueOnce(lg)
 
-      const res = await service.getLinkFromSpaceOrShare(user, 33, 44, LINK_TYPE.SHARE)
+      const res = await service.getLinkFromSpaceOrShare(user, 33, '44', LINK_TYPE.SHARE)
 
       expect(res).toBe(lg)
-      expect(linksQueriesMock.linkFromShare).toHaveBeenCalledWith(user, 33, 44)
+      expect(linksQueriesMock.linkFromShare).toHaveBeenCalledWith(user, 33, '44')
       expect(linksQueriesMock.linkFromSpace).not.toHaveBeenCalled()
     })
 
     it('throws when link not found', async () => {
       linksQueriesMock.linkFromSpace.mockResolvedValueOnce(null)
 
-      await expect(service.getLinkFromSpaceOrShare(user, 55, 66, LINK_TYPE.SPACE)).rejects.toEqual(
+      await expect(service.getLinkFromSpaceOrShare(user, 55, '66', LINK_TYPE.SPACE)).rejects.toEqual(
         new HttpException('Link not found', HttpStatus.NOT_FOUND)
       )
     })
@@ -366,7 +366,7 @@ describe(SharesManager.name, () => {
       const link: any = { id: 1, name: 'n', email: 'e', requireAuth: false, limitAccess: null, expiresAt: null }
       vi.spyOn(service, 'getLinkFromSpaceOrShare').mockResolvedValueOnce(link)
 
-      const result = await service.updateLinkFromSpaceOrShare(user, 1, 2, LINK_TYPE.SHARE, {}, false)
+      const result = await service.updateLinkFromSpaceOrShare(user, 1, '2', LINK_TYPE.SHARE, {}, false)
 
       expect(result).toBeNull()
       expect(linksQueriesMock.updateLinkFromSpaceOrShare).not.toHaveBeenCalled()
@@ -376,13 +376,13 @@ describe(SharesManager.name, () => {
       const link: any = { id: 1 }
       vi.spyOn(service, 'getLinkFromSpaceOrShare').mockResolvedValueOnce(link)
       vi.mocked(commonFunctions.hashPassword).mockResolvedValueOnce('HASHED')
-      vi.mocked(linksQueriesMock.updateLinkFromSpaceOrShare).mockImplementation(async (_link: any, _spaceOrShareId: number, updateUser: any) => {
+      vi.mocked(linksQueriesMock.updateLinkFromSpaceOrShare).mockImplementation(async (_link: any, _spaceOrShareId: string, updateUser: any) => {
         // Assert at call time before the service deletes the password
         expect(updateUser).toMatchObject({ password: 'HASHED' })
         return
       })
 
-      const result = await service.updateLinkFromSpaceOrShare(user, 1, 2, LINK_TYPE.SHARE, { password: 'secret' }, true)
+      const result = await service.updateLinkFromSpaceOrShare(user, 1, '2', LINK_TYPE.SHARE, { password: 'secret' }, true)
 
       expect(linksQueriesMock.updateLinkFromSpaceOrShare).toHaveBeenCalled()
       // The returned link must not leak password
@@ -410,7 +410,7 @@ describe(SharesManager.name, () => {
         expiresAt: { date: '2025-01-01' } // equal, should be ignored
       }
 
-      await service.updateLinkFromSpaceOrShare(user, 9, 99, LINK_TYPE.SHARE, dto as any, false)
+      await service.updateLinkFromSpaceOrShare(user, 9, '99', LINK_TYPE.SHARE, dto as any, false)
 
       const [, , , updateLink] = vi.mocked(linksQueriesMock.updateLinkFromSpaceOrShare).mock.calls[0].slice(0, 5)
       expect(updateLink).toMatchObject({
@@ -435,7 +435,7 @@ describe(SharesManager.name, () => {
       vi.spyOn(service, 'getLinkFromSpaceOrShare').mockResolvedValueOnce(link)
       const getShareLinkSpy = vi.spyOn(service, 'getShareLink')
 
-      const result = await service.updateLinkFromSpaceOrShare(user, 1, 2, LINK_TYPE.SPACE, { permissions: 'NEW' } as any, true)
+      const result = await service.updateLinkFromSpaceOrShare(user, 1, '2', LINK_TYPE.SPACE, { permissions: 'NEW' } as any, true)
 
       expect(getShareLinkSpy).not.toHaveBeenCalled()
       expect(linksQueriesMock.updateLinkFromSpaceOrShare).not.toHaveBeenCalled()
@@ -495,11 +495,11 @@ describe(SharesManager.name, () => {
 
   describe('getShareLink (additional branch)', () => {
     it('does not trim permissions if file.permissions is falsy', async () => {
-      const shareLink: any = { id: 7, file: {} }
+      const shareLink: any = { id: '7', file: {} }
       sharesQueriesMock.listShareLinks.mockResolvedValueOnce(shareLink)
       const spy = vi.spyOn(service, 'setAllowedPermissions').mockResolvedValueOnce(void 0)
 
-      const res = await service.getShareLink(user, 7)
+      const res = await service.getShareLink(user, '7')
 
       expect(spy).toHaveBeenCalledWith(user, shareLink, false)
       expect(res).toBe(shareLink)
@@ -511,7 +511,7 @@ describe(SharesManager.name, () => {
     it('throws Forbidden when user is not admin and not owner', async () => {
       sharesQueriesMock.shareExistsForOwner.mockResolvedValueOnce(false)
 
-      await expect(service.deleteShare({ id: 2, isAdmin: false } as any, 123)).rejects.toEqual(
+      await expect(service.deleteShare({ id: 2, isAdmin: false } as any, '123')).rejects.toEqual(
         new HttpException('Unauthorized', HttpStatus.FORBIDDEN)
       )
     })
@@ -520,10 +520,10 @@ describe(SharesManager.name, () => {
       const deleteLinksSpy = vi.spyOn(service, 'deleteAllLinkMembers').mockResolvedValue(void 0)
       const removeSpy = vi.spyOn<any, any>(service as any, 'removeShareFromOwners').mockResolvedValue(void 0)
 
-      await service.deleteShare(user, 456, true)
+      await service.deleteShare(user, '456', true)
 
-      expect(deleteLinksSpy).toHaveBeenCalledWith(456, expect.anything())
-      expect(removeSpy).toHaveBeenCalledWith(456, 'all', false, user.id)
+      expect(deleteLinksSpy).toHaveBeenCalledWith('456', expect.anything())
+      expect(removeSpy).toHaveBeenCalledWith('456', 'all', false, user.id)
     })
   })
 
@@ -554,38 +554,38 @@ describe(SharesManager.name, () => {
 
   describe('child share wrappers', () => {
     it('getChildShare returns share link when isLink = true', async () => {
-      sharesQueriesMock.childExistsForShareOwner.mockResolvedValueOnce(99)
-      const getShareLinkSpy = vi.spyOn(service, 'getShareLink').mockResolvedValueOnce({ id: 99 } as any)
+      sharesQueriesMock.childExistsForShareOwner.mockResolvedValueOnce(true)
+      const getShareLinkSpy = vi.spyOn(service, 'getShareLink').mockResolvedValueOnce({ id: '99' } as any)
 
-      const res = await service.getChildShare(user, 1, 99, true)
-      expect(res).toEqual({ id: 99 })
-      expect(getShareLinkSpy).toHaveBeenCalledWith(user, 99, true)
+      const res = await service.getChildShare(user, '1', '99', true)
+      expect(res).toEqual({ id: '99' })
+      expect(getShareLinkSpy).toHaveBeenCalledWith(user, '99', true)
     })
 
     it('getChildShare returns child share when isLink = false', async () => {
-      sharesQueriesMock.childExistsForShareOwner.mockResolvedValueOnce(100)
-      const getShareSpy = vi.spyOn(service, 'getShareWithMembers').mockResolvedValueOnce({ id: 100 } as any)
+      sharesQueriesMock.childExistsForShareOwner.mockResolvedValueOnce(true)
+      const getShareSpy = vi.spyOn(service, 'getShareWithMembers').mockResolvedValueOnce({ id: '100' } as any)
 
-      const res = await service.getChildShare(user, 1, 100, false)
-      expect(res).toEqual({ id: 100 })
-      expect(getShareSpy).toHaveBeenCalledWith(user, 100, true)
+      const res = await service.getChildShare(user, '1', '100', false)
+      expect(res).toEqual({ id: '100' })
+      expect(getShareSpy).toHaveBeenCalledWith(user, '100', true)
     })
 
     it('updateChildShare forwards update and deleteChildShare forwards delete', async () => {
-      sharesQueriesMock.childExistsForShareOwner.mockResolvedValue(200)
-      const updateSpy = vi.spyOn(service, 'updateShare').mockResolvedValueOnce({ id: 200 } as any)
+      sharesQueriesMock.childExistsForShareOwner.mockResolvedValue(true)
+      const updateSpy = vi.spyOn(service, 'updateShare').mockResolvedValueOnce({ id: '200' } as any)
       const deleteSpy = vi.spyOn(service, 'deleteShare').mockResolvedValueOnce(void 0)
 
-      await service.updateChildShare(user, 1, 200, {} as any)
-      expect(updateSpy).toHaveBeenCalledWith(user, 200, {} as any, true)
+      await service.updateChildShare(user, '1', '200', {} as any)
+      expect(updateSpy).toHaveBeenCalledWith(user, '200', {} as any, true)
 
-      await service.deleteChildShare(user, 1, 200)
-      expect(deleteSpy).toHaveBeenCalledWith(user, 200, true)
+      await service.deleteChildShare(user, '1', '200')
+      expect(deleteSpy).toHaveBeenCalledWith(user, '200', true)
     })
 
     it('throws Forbidden when not allowed to manage child share', async () => {
-      sharesQueriesMock.childExistsForShareOwner.mockResolvedValueOnce(null)
-      await expect(service.getChildShare(user, 1, 2, false)).rejects.toEqual(new HttpException('Unauthorized', HttpStatus.FORBIDDEN))
+      sharesQueriesMock.childExistsForShareOwner.mockResolvedValueOnce(false)
+      await expect(service.getChildShare(user, '1', '2', false)).rejects.toEqual(new HttpException('Unauthorized', HttpStatus.FORBIDDEN))
     })
   })
 
@@ -596,7 +596,7 @@ describe(SharesManager.name, () => {
 
       const links = [{ id: -1, linkSettings: { uuid: 'u', email: 'e', permissions: 'p' }, permissions: 'p' }] as any
 
-      const res = await service.createOrUpdateLinksAsMembers(user, { id: 1, name: 'S' } as any, LINK_TYPE.SHARE, links)
+      const res = await service.createOrUpdateLinksAsMembers(user, { id: '1', name: 'S' } as any, LINK_TYPE.SHARE, links)
 
       expect(res).toEqual([])
       expect(createLinkSpy).toHaveBeenCalled()
@@ -606,12 +606,12 @@ describe(SharesManager.name, () => {
     it('updates modified links and returns them along with unmodified ones', async () => {
       const updateLinkSpy = vi.spyOn(service, 'updateLinkFromSpaceOrShare').mockResolvedValue(void 0 as never)
 
-      const members = await service.createOrUpdateLinksAsMembers(user, { id: 1, name: 'S' } as any, LINK_TYPE.SHARE, [
+      const members = await service.createOrUpdateLinksAsMembers(user, { id: '1', name: 'S' } as any, LINK_TYPE.SHARE, [
         { id: 2, linkId: 2, permissions: 'p', linkSettings: { name: 'new' } },
         { id: 3, linkId: 3, permissions: 'q' } // unmodified
       ] as any)
 
-      expect(updateLinkSpy).toHaveBeenCalledWith(user, 2, 1, LINK_TYPE.SHARE, { name: 'new' })
+      expect(updateLinkSpy).toHaveBeenCalledWith(user, 2, '1', LINK_TYPE.SHARE, { name: 'new' })
       expect(members).toHaveLength(2)
       expect(members.map((m: any) => m.id)).toEqual([2, 3])
     })
@@ -631,11 +631,11 @@ describe(SharesManager.name, () => {
   })
 
   describe('alias generation', () => {
-    const currentShareId = 42
+    const currentShareId = '42'
     const uniqueShareAlias = (name: string): Promise<string> => (service as any).uniqueShareAlias(name, currentShareId)
 
     it('normalizes aliases and resolves collisions while excluding the current share', async () => {
-      sharesQueriesMock.shareExistsForAlias.mockResolvedValueOnce({ id: 30 }).mockResolvedValueOnce(undefined)
+      sharesQueriesMock.shareExistsForAlias.mockResolvedValueOnce({ id: '30' }).mockResolvedValueOnce(undefined)
 
       await expect(uniqueShareAlias('DócS-2')).resolves.toBe('docs-1')
       expect(sharesQueriesMock.shareExistsForAlias.mock.calls).toEqual([
@@ -645,7 +645,7 @@ describe(SharesManager.name, () => {
     })
 
     it('bounds long aliases before checking availability and adding a collision suffix', async () => {
-      sharesQueriesMock.shareExistsForAlias.mockResolvedValueOnce({ id: 30 }).mockResolvedValueOnce(undefined)
+      sharesQueriesMock.shareExistsForAlias.mockResolvedValueOnce({ id: '30' }).mockResolvedValueOnce(undefined)
 
       await expect(uniqueShareAlias('a'.repeat(256))).resolves.toBe(`${'a'.repeat(253)}-1`)
       expect(sharesQueriesMock.shareExistsForAlias.mock.calls).toEqual([

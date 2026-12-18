@@ -4,7 +4,7 @@ import type { UserModel } from '../../../users/models/user.model.js'
 import type { FileDBProps } from '../../core/interfaces/file-db-props.interface.js'
 
 export type FileVersionLocation = { relativePath: string; inTrash?: true } & (
-  { type: 'user'; id: number; login: string } | { type: 'space'; id: number; alias: string } | { type: 'external'; externalPath: string }
+  { type: 'user'; id: number; login: string } | { type: 'space'; id: string; alias: string } | { type: 'external'; externalPath: string }
 )
 
 export interface FileVersionTarget {

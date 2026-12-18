@@ -75,7 +75,7 @@ describe(WebDAVSpaces.name, () => {
 
   describe('spaceEnv', () => {
     it('returns space when manager resolves', async () => {
-      const fakeSpace = { alias: 'personal', id: 0 } as any
+      const fakeSpace = { alias: 'personal', id: '' } as any
       spacesManager.resolveAccessibleSpace.mockResolvedValue(fakeSpace)
 
       const res = await service.spaceEnv(user as any, '/webdav/personal')
@@ -142,8 +142,8 @@ describe(WebDAVSpaces.name, () => {
     it('yields spaces root then user spaces when depth=1', async () => {
       const now = new Date()
       vi.mocked(spacesManager.listSpaces).mockResolvedValue([
-        { id: 10, name: 'Team A', alias: 'team-a', createdAt: now.toISOString(), modifiedAt: now.toISOString() },
-        { id: 11, name: 'Team B', alias: 'team-b', createdAt: now.toISOString(), modifiedAt: now.toISOString() }
+        { id: '10', name: 'Team A', alias: 'team-a', createdAt: now.toISOString(), modifiedAt: now.toISOString() },
+        { id: '11', name: 'Team B', alias: 'team-b', createdAt: now.toISOString(), modifiedAt: now.toISOString() }
       ] as never)
 
       const req = { user, dav: { url: '/webdav/spaces', depth: DEPTH.MEMBERS } } as unknown as FastifyDAVRequest
@@ -162,8 +162,8 @@ describe(WebDAVSpaces.name, () => {
   describe('propfind - trashes listing', () => {
     it('yields trash root then each trash bucket when depth=1', async () => {
       vi.mocked(spacesManager.listTrashes).mockResolvedValue([
-        { id: 1, alias: 'personal', nb: 2, mtime: 3, ctime: 4, name: 'Personal files' },
-        { id: 2, alias: 'team-a', nb: 5, mtime: 6, ctime: 7, name: 'Team A' }
+        { id: '', alias: 'personal', nb: 2, mtime: 3, ctime: 4, name: 'Personal files' },
+        { id: '2', alias: 'team-a', nb: 5, mtime: 6, ctime: 7, name: 'Team A' }
       ] as never)
       const req = { user, dav: { url: '/webdav/trash', depth: DEPTH.MEMBERS } } as unknown as FastifyDAVRequest
       const items = await collectGenerator(service.propfind(req, WEBDAV_NS.TRASH as any))
