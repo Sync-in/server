@@ -36,7 +36,7 @@ import { FilesVersionStore } from './files-version-store.service.js'
 import { FilesVersions } from './files-versions.service.js'
 
 describe(FilesVersionStore.name, () => {
-  const user = { id: 1, login: 'alice', fullName: 'Alice', email: 'alice@example.test' } as UserModel
+  const user = { id: '1', login: 'alice', fullName: 'Alice', email: 'alice@example.test' } as UserModel
   const shareExternalId = '1'
   const { spacesPath } = configuration.applications.files
   const { enabled, minFreeSpace, retention } = configuration.applications.files.versions
@@ -485,7 +485,7 @@ describe(FilesVersionStore.name, () => {
 
   it('keeps the tracked author and write time after deleting the last revision and running daily cleanup', async () => {
     const [revisionId] = await createRevisions(historyPath, originalNode, 1)
-    const actor = new UserModel({ id: 2, login: 'bob', firstName: 'Bob', email: 'bob@example.test' })
+    const actor = new UserModel({ id: '2', login: 'bob', firstName: 'Bob', email: 'bob@example.test' })
     const nodePath = path.join(historyPath, 'node.json')
 
     await store.deleteRevision(actor, space, revisionId)

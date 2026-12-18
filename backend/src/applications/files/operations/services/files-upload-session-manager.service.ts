@@ -825,7 +825,7 @@ export class FilesUploadSessionManager {
     return directory
   }
 
-  private sessionDirectory(temporaryRoot: string, userId: number, uploadId: string): string {
+  private sessionDirectory(temporaryRoot: string, userId: string, uploadId: string): string {
     return path.join(temporaryRoot, fileUploadSessionDirectoryName(userId, uploadId))
   }
 

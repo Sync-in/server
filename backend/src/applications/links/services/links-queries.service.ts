@@ -99,7 +99,7 @@ export class LinksQueries {
   }
 
   async createLinkToSpaceOrShare(
-    guestId: number,
+    guestId: string,
     spaceOrShareId: string,
     type: LINK_TYPE,
     link: CreateOrUpdateLinkDto & Pick<Link, 'uuid' | 'userId'>
@@ -124,7 +124,7 @@ export class LinksQueries {
     return linkId
   }
 
-  allLinksFromSpaceOrShare(spaceOrShareId: string, type: LINK_TYPE): Promise<{ id: number; linkId: string }[]> {
+  allLinksFromSpaceOrShare(spaceOrShareId: string, type: LINK_TYPE): Promise<{ id: string; linkId: string }[]> {
     const members: any = alias(type == 'share' ? sharesMembers : spacesMembers, 'members')
     return this.db
       .select({ id: users.id, linkId: members.linkId })
@@ -209,7 +209,7 @@ export class LinksQueries {
     )
   }
 
-  async isUniqueUUID(userId: number, uuid: string) {
+  async isUniqueUUID(userId: string, uuid: string) {
     const [r] = await this.db.select({ check: links.uuid }).from(links).where(eq(links.uuid, uuid)).limit(1)
     if (!r) {
       // uuid does not exist in db
@@ -225,7 +225,7 @@ export class LinksQueries {
     return false
   }
 
-  async isReservedUUID(userId: number, uuid: string): Promise<boolean> {
+  async isReservedUUID(userId: string, uuid: string): Promise<boolean> {
     // Cache keys are case-folded, so also compare the reserved opaque value exactly.
     return (await this.cache.get(this.cache.genSlugKey(CACHE_LINK_UUID_PREFIX, userId, uuid))) === uuid
   }

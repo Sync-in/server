@@ -76,7 +76,7 @@ export class FilesVersionStore {
     if (!location || typeof location.relativePath !== 'string') return
     switch (location.type) {
       case 'user':
-        if (Number.isSafeInteger(location.id) && location.id > 0 && isSafePathSegment(location.login)) {
+        if (isValidUnsignedBigIntId(location.id) && isSafePathSegment(location.login)) {
           return this.buildTarget(location, UserModel.getHomePath(location.login), allowRepositoryRoot)
         }
         return

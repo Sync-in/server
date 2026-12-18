@@ -85,7 +85,7 @@ export class SpacesBrowser {
     return []
   }
 
-  private async parseDB(userId: number, space: SpaceEnv, details: SpaceBrowseDetails): Promise<FileProps[]> {
+  private async parseDB(userId: string, space: SpaceEnv, details: SpaceBrowseDetails): Promise<FileProps[]> {
     if (space.inSharesList) return []
     return this.filesQueries.browseFiles(userId, space, details)
   }

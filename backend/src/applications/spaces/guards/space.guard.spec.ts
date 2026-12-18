@@ -149,7 +149,7 @@ describe(SpaceGuard.name, () => {
         alias: 'root',
         name: 'Root',
         permissions: 'a:d:so',
-        owner: { id: -3, login: 'johaven' },
+        owner: { id: '-3', login: 'johaven' },
         file: { id: '4', path: 'code', inTrash: false },
         externalPath: null
       }
@@ -196,7 +196,7 @@ describe(SpaceGuard.name, () => {
         alias: 'root',
         name: 'Root',
         permissions: 'a:d:so',
-        owner: { id: -3, login: 'johaven' },
+        owner: { id: '-3', login: 'johaven' },
         file: { id: '4', path: 'code', inTrash: false },
         externalPath: null
       }

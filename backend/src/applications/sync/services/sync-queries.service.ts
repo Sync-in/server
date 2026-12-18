@@ -31,7 +31,7 @@ export class SyncQueries {
     private readonly cache: Cache
   ) {}
 
-  async clientExistsForOwner(ownerId: number, clientId: string): Promise<boolean> {
+  async clientExistsForOwner(ownerId: string, clientId: string): Promise<boolean> {
     const [client] = await this.db
       .select({ id: syncClients.id })
       .from(syncClients)
@@ -40,7 +40,7 @@ export class SyncQueries {
     return !!client?.id
   }
 
-  async getOrCreateClient(ownerId: number, clientId: string, info: SyncClientInfo, ip: string): Promise<string> {
+  async getOrCreateClient(ownerId: string, clientId: string, info: SyncClientInfo, ip: string): Promise<string> {
     const client = await this.getClient(clientId, ownerId)
     if (client) {
       if (currentTimeStamp() < client.tokenExpiration) {
@@ -79,7 +79,7 @@ export class SyncQueries {
     }
   }
 
-  async getClient(clientId: string, ownerId?: number, token?: string): Promise<SyncClient | undefined> {
+  async getClient(clientId: string, ownerId?: string, token?: string): Promise<SyncClient | undefined> {
     const where: SQL[] = [
       eq(syncClients.id, clientId),
       ...(ownerId ? [eq(syncClients.ownerId, ownerId)] : []),
@@ -132,7 +132,7 @@ export class SyncQueries {
       .orderBy(desc(syncClients.currentAccess))
   }
 
-  async deleteClient(ownerId: number, clientId: string) {
+  async deleteClient(ownerId: string, clientId: string) {
     dbCheckAffectedRows(
       await this.db
         .delete(syncClients)

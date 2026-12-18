@@ -54,7 +54,7 @@ import type {
 } from '@sync-in-server/backend/src/applications/files/versions/interfaces/file-version-access.interface'
 import { API_SPACES_TREE } from '@sync-in-server/backend/src/applications/spaces/constants/routes'
 import { SPACE_OPERATION, SPACE_REPOSITORY } from '@sync-in-server/backend/src/applications/spaces/constants/spaces'
-import { encodeUrl, forbiddenChars, isValidFileName, unicodeCaselessIdentity } from '@sync-in-server/backend/src/common/shared'
+import { encodeUrl, forbiddenChars, isProvisionalId, isValidFileName, unicodeCaselessIdentity } from '@sync-in-server/backend/src/common/shared'
 import { BsModalRef } from 'ngx-bootstrap/modal'
 import {
   BehaviorSubject,
@@ -379,7 +379,7 @@ export class FilesService {
     }
     return this.addFavorite(file).pipe(
       tap(({ fileId }) => {
-        if (file.id?.startsWith('-')) file.id = fileId
+        if (isProvisionalId(file.id)) file.id = fileId
         this.updateFavoriteState(file, true)
       }),
       map(() => true)

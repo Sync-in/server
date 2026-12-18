@@ -14,6 +14,7 @@ import {
   currentTimeStamp,
   FILE_NAME_MAX_BYTES,
   getFileNameNumbering,
+  isProvisionalId,
   isValidFileName,
   regExpPreventPathTraversal,
   unicodeCaselessIdentity
@@ -63,20 +64,16 @@ export function isInternalStoragePath(basePath: string, candidatePath: string): 
   return relativePath.split(path.sep).some(isInternalStorageEntry)
 }
 
-export function serverTemporaryEntryPrefix(userId: number): string {
-  if (!Number.isSafeInteger(userId) || userId <= 0) {
-    throw new Error('Temporary-file user id must be a positive safe integer')
+export function serverTemporaryEntryPrefix(userId: string): string {
+  if (!isValidUnsignedBigIntId(userId)) {
+    throw new Error('Invalid temporary-file user id')
   }
   return `${TEMPORARY_FILE_PREFIX}${userId}-`
 }
 
-export function serverTemporaryEntryUserId(value: string): number | undefined {
-  const match = /^server-user-(\d+)-/.exec(value)
-  if (!match) return undefined
-  const userId = Number(match[1])
-  // Keep one canonical namespace spelling per actor; leading zeros and unsafe ids must not alias a valid user.
-  if (!Number.isSafeInteger(userId) || userId <= 0 || String(userId) !== match[1]) return undefined
-  return userId
+export function serverTemporaryEntryUserId(value: string): string | undefined {
+  const userId = /^server-user-(\d+)-/.exec(value)?.[1]
+  return isValidUnsignedBigIntId(userId) ? userId : undefined
 }
 
 export function sanitizeName(name: string): string {
@@ -86,15 +83,8 @@ export function sanitizeName(name: string): string {
     .replace(/^\s+|[. ]+$/g, '') // trimStart + trimEnd + strip trailing dots
 }
 
-export function isProvisionalFileId(fileId: string | null | undefined): boolean {
-  // Provisional IDs encode the inode as a negative decimal string and are resolved by path.
-  return fileId?.startsWith('-') === true
-}
-
 export function isValidFileReferenceId(fileId: unknown): fileId is string {
-  return (
-    isValidUnsignedBigIntId(fileId) || (typeof fileId === 'string' && isProvisionalFileId(fileId) && BIGINT_ID_DIGITS_PATTERN.test(fileId.slice(1)))
-  )
+  return isValidUnsignedBigIntId(fileId) || (typeof fileId === 'string' && isProvisionalId(fileId) && BIGINT_ID_DIGITS_PATTERN.test(fileId.slice(1)))
 }
 
 export function assertValidFileReferenceId(fileId: string | null | undefined): asserts fileId is string {
@@ -240,11 +230,11 @@ function truncateTemporaryBasename(name: string, maxBytes: number): string {
   return truncateUtf8(name, maxBytes)
 }
 
-export function temporaryFilePrefix(userId: number, operation: string, executionId: string): string {
+export function temporaryFilePrefix(userId: string, operation: string, executionId: string): string {
   return `${serverTemporaryEntryPrefix(userId)}${temporaryNameSegment(operation, 'operation')}-${temporaryNameSegment(executionId, 'execution id')}-`
 }
 
-export function temporaryFileName(userId: number, targetPath: string, operation: string, executionId: string = crypto.randomUUID()): string {
+export function temporaryFileName(userId: string, targetPath: string, operation: string, executionId: string = crypto.randomUUID()): string {
   const prefix = temporaryFilePrefix(userId, operation, executionId)
   const basename = sanitizeName(fileName(targetPath)) || 'file'
   const basenameBytes = FILE_NAME_MAX_BYTES - Buffer.byteLength(prefix)
@@ -252,13 +242,13 @@ export function temporaryFileName(userId: number, targetPath: string, operation:
   return `${prefix}${truncateTemporaryBasename(basename, basenameBytes)}`
 }
 
-export function temporaryFilePath(parentPath: string, userId: number, targetPath: string, operation: string, executionId?: string): string {
+export function temporaryFilePath(parentPath: string, userId: string, targetPath: string, operation: string, executionId?: string): string {
   return path.join(parentPath, temporaryFileName(userId, targetPath, operation, executionId))
 }
 
 export async function makeTemporaryDirectory(
   parentPath: string,
-  userId: number,
+  userId: string,
   targetPath: string,
   operation: string,
   executionId?: string

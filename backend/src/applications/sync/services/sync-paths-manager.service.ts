@@ -241,7 +241,7 @@ export class SyncPathsManager {
     return this.filesQueries.getOrCreateSpaceFile(fileProps.id!, fileProps, space.dbFile)
   }
 
-  private async notify(userId: number, action: ACTION.DELETE, remotePath: string) {
+  private async notify(userId: string, action: ACTION.DELETE, remotePath: string) {
     const notification: NotificationContent = {
       app: NOTIFICATION_APP.SYNC,
       event: NOTIFICATION_APP_EVENT.SYNC[action],

@@ -40,7 +40,7 @@ describe(CommentsManager.name, () => {
   }
   let notificationsManager: { create: Mock }
 
-  const user = { id: 42, email: 'john@doe.tld' } as any
+  const user = { id: '42', email: 'john@doe.tld' } as any
 
   const makeSpace = (overrides: Partial<any> = {}) =>
     ({
@@ -48,7 +48,7 @@ describe(CommentsManager.name, () => {
       url: '/space/folder/file.txt',
       dbFile: {
         path: 'folder',
-        ownerId: 42,
+        ownerId: '42',
         spaceExternalRootId: null,
         shareExternalId: null
       },
@@ -122,7 +122,7 @@ describe(CommentsManager.name, () => {
       const res = await commentsManager.getComments(user, makeSpace())
 
       expect(filesQueries.getSpaceFileId).toHaveBeenCalled()
-      expect(commentQueries.getComments).toHaveBeenCalledWith(42, true, '123')
+      expect(commentQueries.getComments).toHaveBeenCalledWith('42', true, '123')
       expect(res).toBe(expected)
     })
 
@@ -137,14 +137,14 @@ describe(CommentsManager.name, () => {
   describe('createComment', () => {
     it("rejects on external root/share at path '.'", async () => {
       const space = makeSpace({
-        dbFile: { path: '.', ownerId: 42, spaceExternalRootId: 'ext', shareExternalId: null }
+        dbFile: { path: '.', ownerId: '42', spaceExternalRootId: 'ext', shareExternalId: null }
       })
       await expect(commentsManager.createComment(user, space, { fileId: '0', content: 'Hi' } as any)).rejects.toMatchObject({
         status: HttpStatus.BAD_REQUEST
       })
 
       const space2 = makeSpace({
-        dbFile: { path: '.', ownerId: 42, spaceExternalRootId: null, shareExternalId: 'shr' }
+        dbFile: { path: '.', ownerId: '42', spaceExternalRootId: null, shareExternalId: 'shr' }
       })
       await expect(commentsManager.createComment(user, space2, { fileId: '0', content: 'Hi' } as any)).rejects.toMatchObject({
         status: HttpStatus.BAD_REQUEST
@@ -171,7 +171,7 @@ describe(CommentsManager.name, () => {
 
       expect(filesQueries.getSpaceFileId).not.toHaveBeenCalled()
       expect(filesQueries.getOrCreateSpaceFile).toHaveBeenCalledWith('42', fileProps, space.dbFile, { rejectIdMismatch: true })
-      expect(commentQueries.createComment).toHaveBeenCalledWith(42, '77', 'hi')
+      expect(commentQueries.createComment).toHaveBeenCalledWith('42', '77', 'hi')
       expect(res).toMatchObject({ id: '1', fileId: '77', content: 'hi' })
     })
 
@@ -191,7 +191,7 @@ describe(CommentsManager.name, () => {
 
       expect(filesQueries.getOrCreateSpaceFile).toHaveBeenCalledWith('-1', fileProps, space.dbFile, { rejectIdMismatch: true })
       expect(filesQueries.getSpaceFileId).not.toHaveBeenCalled()
-      expect(commentQueries.createComment).toHaveBeenCalledWith(42, '555', 'hello')
+      expect(commentQueries.createComment).toHaveBeenCalledWith('42', '555', 'hello')
       expect(notificationsManager.create).not.toHaveBeenCalled()
       expect(res).toEqual({ id: '777', fileId: '555', content: 'hello' })
       // Verify that the catch of createComment logged the error
@@ -209,15 +209,15 @@ describe(CommentsManager.name, () => {
         response: 'Comment not found'
       })
 
-      expect(commentQueries.createComment).toHaveBeenCalledWith(42, '10', 'comment')
-      expect(commentQueries.getComments).toHaveBeenCalledWith(42, true, null, '1')
+      expect(commentQueries.createComment).toHaveBeenCalledWith('42', '10', 'comment')
+      expect(commentQueries.getComments).toHaveBeenCalledWith('42', true, null, '1')
     })
 
     it('notifies members when present', async () => {
       filesQueries.getOrCreateSpaceFile.mockResolvedValue('10')
       commentQueries.createComment.mockResolvedValue('1')
       commentQueries.getComments.mockResolvedValue([{ id: '1', fileId: '10', content: 'c' }])
-      commentQueries.membersToNotify.mockResolvedValue([{ id: 2, email: 'a@b.c' }])
+      commentQueries.membersToNotify.mockResolvedValue([{ id: '2', email: 'a@b.c' }])
       // Force rejection of notification creation to trigger the catch in notify()
       notificationsManager.create.mockRejectedValueOnce(new Error('notify failed'))
       const loggerSpy = vi.spyOn(commentsManager['logger'], 'error').mockImplementation(() => undefined as any)
@@ -234,10 +234,10 @@ describe(CommentsManager.name, () => {
       const space = makeSpace()
       await commentsManager.createComment(user, space, { fileId: '10', content: 'c' } as any)
 
-      expect(commentQueries.membersToNotify).toHaveBeenCalledWith(42, '10')
+      expect(commentQueries.membersToNotify).toHaveBeenCalledWith('42', '10')
       expect(notificationsManager.create).toHaveBeenCalledTimes(1)
       const [members, notification, data] = notificationsManager.create.mock.calls[0]
-      expect(members).toEqual([{ id: 2, email: 'a@b.c' }])
+      expect(members).toEqual([{ id: '2', email: 'a@b.c' }])
       expect(notification).toMatchObject({
         app: expect.anything(),
         event: expect.anything(),
@@ -256,7 +256,7 @@ describe(CommentsManager.name, () => {
       filesQueries.getOrCreateSpaceFile.mockResolvedValue('10')
       commentQueries.createComment.mockResolvedValue('1')
       commentQueries.getComments.mockResolvedValue([{ id: '1', fileId: '10', content: 'c' }])
-      commentQueries.membersToNotify.mockResolvedValue([{ id: 2, email: 'a@b.c' }])
+      commentQueries.membersToNotify.mockResolvedValue([{ id: '2', email: 'a@b.c' }])
       // Force rejection to trigger the catch in notify()
       notificationsManager.create.mockRejectedValueOnce(new Error('notify failed'))
       const loggerSpy = vi.spyOn(commentsManager['logger'], 'error').mockImplementation(() => undefined as any)
@@ -328,7 +328,7 @@ describe(CommentsManager.name, () => {
 
       const res = await commentsManager.updateComment(user, makeSpace(), { commentId: '50', fileId: '5', content: 'updated' } as any)
 
-      expect(commentQueries.updateComment).toHaveBeenCalledWith(42, '50', '5', 'updated')
+      expect(commentQueries.updateComment).toHaveBeenCalledWith('42', '50', '5', 'updated')
       // allow additional fields via toMatchObject
       expect(res).toMatchObject({ id: '50', fileId: '5', content: 'updated' })
     })
@@ -343,8 +343,8 @@ describe(CommentsManager.name, () => {
         response: 'Comment not found'
       })
 
-      expect(commentQueries.updateComment).toHaveBeenCalledWith(42, '50', '5', 'updated')
-      expect(commentQueries.getComments).toHaveBeenNthCalledWith(2, 42, true, null, '50')
+      expect(commentQueries.updateComment).toHaveBeenCalledWith('42', '50', '5', 'updated')
+      expect(commentQueries.getComments).toHaveBeenNthCalledWith(2, '42', true, null, '50')
     })
   })
 

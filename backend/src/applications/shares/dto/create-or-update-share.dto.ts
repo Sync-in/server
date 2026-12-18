@@ -11,7 +11,7 @@ import { SHARE_TYPE } from '../constants/shares.js'
 const shareMemberTypeSchema = z.enum(MEMBER_TYPE).overwrite((value) => MEMBER_TYPE_REVERSE[value])
 
 export const shareMemberSchema = z.object({
-  id: integerNumberSchema,
+  id: linkMemberIdSchema,
   type: shareMemberTypeSchema,
   permissions: z.string().nullish().default(''),
   linkId: linkMemberIdSchema.nullish(),
@@ -48,7 +48,7 @@ export type ShareParentDto = z.infer<typeof shareParentSchema>
 
 export const shareFileSchema = z.object({
   id: fileReferenceIdSchema.nullish(),
-  ownerId: z.number().nullish(),
+  ownerId: unsignedBigIntIdSchema.nullish(),
   path: z.string().min(1),
   permissions: z.string().nullish(),
   space: shareFileSpaceSchema.nullish()

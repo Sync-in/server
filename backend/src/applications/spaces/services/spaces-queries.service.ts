@@ -160,12 +160,12 @@ export class SpacesQueries {
             externalPath: spacesRoots.externalPath,
             permissions: spacesRoots.permissions,
             createdAt: dateTimeUTC(spacesRoots.createdAt),
-            owner: { id: rootOwner.id, login: rootOwner.login, fullName: userFullNameSQL(rootOwner), email: rootOwner.email },
+            owner: { id: sql`CAST(${rootOwner.id} AS CHAR)`, login: rootOwner.login, fullName: userFullNameSQL(rootOwner), email: rootOwner.email },
             // fileOwner: (hide if not owner), files: allow fields
             file: { id: sql`CAST(${fileOwner.id} AS CHAR)`, path: filePathSQL(fileOwner), mime: files.mime }
           }),
           users: concatDistinctObjectsInArray(users.id, {
-            id: users.id,
+            id: sql`CAST(${users.id} AS CHAR)`,
             login: users.login,
             name: userFullNameSQL(users),
             type: sql`IF (${users.role} = ${USER_ROLE.GUEST}, ${MEMBER_TYPE.GUEST}, ${MEMBER_TYPE.USER})`,
@@ -175,7 +175,7 @@ export class SpacesQueries {
             createdAt: dateTimeUTC(otherMembers.createdAt)
           }),
           groups: concatDistinctObjectsInArray(groups.id, {
-            id: groups.id,
+            id: sql`CAST(${groups.id} AS CHAR)`,
             name: groups.name,
             type: sql`IF (${groups.type} = ${GROUP_TYPE.PERSONAL}, ${MEMBER_TYPE.PGROUP}, ${MEMBER_TYPE.GROUP})`,
             spaceRole: sql`${SPACE_ROLE.IS_MEMBER}`,
@@ -184,7 +184,7 @@ export class SpacesQueries {
             createdAt: dateTimeUTC(otherMembers.createdAt)
           }),
           links: concatDistinctObjectsInArray(linkUsers.id, {
-            id: linkUsers.id,
+            id: sql`CAST(${linkUsers.id} AS CHAR)`,
             linkId: sql`CAST(${links.id} AS CHAR)`,
             name: links.name,
             type: sql`${MEMBER_TYPE.USER}`,
@@ -217,7 +217,7 @@ export class SpacesQueries {
         .limit(1)
         .prepare()
     }
-    const [space] = await this.spaceQuery.execute({ userId: user.id, spaceId: BigInt(spaceId), isAdmin: +user.isAdmin })
+    const [space] = await this.spaceQuery.execute({ userId: BigInt(user.id), spaceId: BigInt(spaceId), isAdmin: +user.isAdmin })
     if (!space) {
       return null
     }
@@ -254,7 +254,7 @@ export class SpacesQueries {
     }
   }
 
-  async spaceRootFiles(userId: number, spaceId: string, details: SpaceBrowseDetails): Promise<SpaceBrowserRootFile[]> {
+  async spaceRootFiles(userId: string, spaceId: string, details: SpaceBrowseDetails): Promise<SpaceBrowserRootFile[]> {
     const withDetails = !!details
     let query = withDetails ? this.spaceRootFilesWithDetailsQuery : this.spaceRootFilesQuery
     if (!query) {
@@ -316,7 +316,7 @@ export class SpacesQueries {
                             0)`.mapWith(Boolean)
           : sql<boolean>`0`.mapWith(Boolean),
         dbFile: {
-          ownerId: sql`${files.ownerId}`.as('dbOwnerId'),
+          ownerId: sql`${files.ownerId}`.mapWith(files.ownerId).as('dbOwnerId'),
           spaceId: sql`IF (${files.id} IS NULL, ${spacesRoots.spaceId}, ${files.spaceId})`.mapWith(spaces.id).as('dbSpaceId'),
           spaceExternalRootId: sql`IF (${files.id} IS NULL, ${spacesRoots.id}, ${files.spaceExternalRootId})`
             .mapWith(spacesRoots.id)
@@ -338,7 +338,7 @@ export class SpacesQueries {
       }
     }
     const roots = await query.execute({
-      userId,
+      userId: BigInt(userId),
       spaceId: BigInt(spaceId),
       withFavorites: +(details?.favorites ?? false),
       withSyncs: +(details?.syncs ?? false)
@@ -352,7 +352,7 @@ export class SpacesQueries {
     }))
   }
 
-  async getSpaceRoots(spaceId: string, userId?: number): Promise<SpaceRootProps[]> {
+  async getSpaceRoots(spaceId: string, userId?: string): Promise<SpaceRootProps[]> {
     const where: SQL<any>[] = [eq(spacesRoots.spaceId, spaceId)]
     if (userId) {
       where.push(eq(files.ownerId, userId))
@@ -376,8 +376,8 @@ export class SpacesQueries {
       .where(and(...where))) as SpaceRootProps[]
   }
 
-  async getSpaceMemberIds(spaceId: string): Promise<{ groupIds: number[]; userIds: number[] }> {
-    const members: { userIds: number[]; groupIds: number[] } = { userIds: [], groupIds: [] }
+  async getSpaceMemberIds(spaceId: string): Promise<{ groupIds: string[]; userIds: string[] }> {
+    const members: { userIds: string[]; groupIds: string[] } = { userIds: [], groupIds: [] }
     for (const m of await this.db
       .select({
         userId: spacesMembers.userId,
@@ -388,7 +388,7 @@ export class SpacesQueries {
       if (m.userId) {
         members.userIds.push(m.userId)
       } else {
-        members.groupIds.push(m.groupId as number)
+        members.groupIds.push(m.groupId!)
       }
     }
     return members
@@ -399,9 +399,9 @@ export class SpacesQueries {
     add: SpaceMemberDto[],
     update: SpaceMemberUpdate[],
     remove: SpaceMemberDto[]
-  ): Promise<Record<Exclude<ACTION, ACTION.DELETE_PERMANENTLY>, { userIds: number[]; groupIds: number[] }>> {
+  ): Promise<Record<Exclude<ACTION, ACTION.DELETE_PERMANENTLY>, { userIds: string[]; groupIds: string[] }>> {
     // store status
-    const status: Record<Exclude<ACTION, ACTION.DELETE_PERMANENTLY>, { userIds: number[]; groupIds: number[] }> = {
+    const status: Record<Exclude<ACTION, ACTION.DELETE_PERMANENTLY>, { userIds: string[]; groupIds: string[] }> = {
       [ACTION.ADD]: { userIds: [], groupIds: [] },
       [ACTION.UPDATE]: { userIds: [], groupIds: [] },
       [ACTION.DELETE]: { userIds: [], groupIds: [] }
@@ -484,7 +484,7 @@ export class SpacesQueries {
   }
 
   async updateSpaceRoots(
-    userId: number,
+    userId: string,
     spaceId: string,
     add: SpaceRootProps[],
     update: ConvertedDiffUpdate<SpaceRootProps, 'name' | 'alias' | 'permissions'>[],
@@ -515,7 +515,7 @@ export class SpacesQueries {
   }
 
   @CacheDecorator()
-  async spaceIdentities(userId: number): Promise<Pick<Space, 'id' | 'alias' | 'name'>[]> {
+  async spaceIdentities(userId: string): Promise<Pick<Space, 'id' | 'alias' | 'name'>[]> {
     if (!this.spaceIdentitiesQuery) {
       const unionAlias = this.fromUserAndGroups({ id: spaces.id, alias: spaces.alias, name: spaces.name })
       this.spaceIdentitiesQuery = this.db
@@ -525,11 +525,11 @@ export class SpacesQueries {
         .prepare()
     }
     // `userId` is used in `fromUserAndGroups` function
-    return this.spaceIdentitiesQuery.execute({ userId })
+    return this.spaceIdentitiesQuery.execute({ userId: BigInt(userId) })
   }
 
   @CacheDecorator()
-  async spaces(userId: number, withPermissions = false, fromId?: string): Promise<SpaceProps[]> {
+  async spaces(userId: string, withPermissions = false, fromId?: string): Promise<SpaceProps[]> {
     let pQuery: MySql2PreparedQuery<any> | null
     if (fromId) {
       pQuery = this.spaceFromIdWithPermissionsQuery
@@ -582,10 +582,12 @@ export class SpacesQueries {
     }
     // SpaceProps instance is required, if the user is a space manager, he must have all permissions
     // `userId` is used in `fromUserAndGroups` function
-    return (await pQuery.execute({ userId, fromId: fromId ? BigInt(fromId) : undefined })).map((s: Partial<SpaceProps>) => new SpaceProps(s))
+    return (await pQuery.execute({ userId: BigInt(userId), fromId: fromId ? BigInt(fromId) : undefined })).map(
+      (s: Partial<SpaceProps>) => new SpaceProps(s)
+    )
   }
 
-  async spacesWithDetails(userId: number): Promise<SpaceProps[]> {
+  async spacesWithDetails(userId: string): Promise<SpaceProps[]> {
     if (!this.spacesWithDetailsQuery) {
       const selectUnion = {
         id: spaces.id,
@@ -613,7 +615,7 @@ export class SpacesQueries {
         createdAt: unionAlias.createdAt,
         disabledAt: unionAlias.disabledAt,
         members: concatDistinctObjectsInArray(managers.id, {
-          id: managers.id,
+          id: sql`CAST(${managers.id} AS CHAR)`,
           login: managers.login,
           name: userFullNameSQL(managers),
           description: managers.email,
@@ -641,7 +643,7 @@ export class SpacesQueries {
         .groupBy(unionAlias.id)
         .prepare()
     }
-    const r: MySqlQueryResult = await this.spacesWithDetailsQuery.execute({ userId })
+    const r: MySqlQueryResult = await this.spacesWithDetailsQuery.execute({ userId: BigInt(userId) })
     return r.map((s: Partial<SpaceProps>) => new SpaceProps(s))
   }
 
@@ -659,7 +661,7 @@ export class SpacesQueries {
       createdAt: spaces.createdAt,
       disabledAt: spaces.disabledAt,
       members: concatDistinctObjectsInArray(managers.id, {
-        id: managers.id,
+        id: sql`CAST(${managers.id} AS CHAR)`,
         login: managers.login,
         name: userFullNameSQL(managers),
         description: managers.email,
@@ -686,7 +688,7 @@ export class SpacesQueries {
   }
 
   @CacheDecorator(300)
-  async permissions(userId: number, spaceAlias: string, rootAlias: string | null): Promise<Partial<SpaceEnv> | null> {
+  async permissions(userId: string, spaceAlias: string, rootAlias: string | null): Promise<Partial<SpaceEnv> | null> {
     if (spaceAlias === SPACE_ALIAS.PERSONAL) {
       // Cache the user's versioning setting with their personal space permissions.
       const [user] = await this.db.select({ versionsEnabled: users.versionsEnabled }).from(users).where(eq(users.id, userId)).limit(1)
@@ -695,7 +697,7 @@ export class SpacesQueries {
     return rootAlias ? this.spaceAndRootPermissions(userId, spaceAlias, rootAlias) : this.spacePermissions(userId, spaceAlias)
   }
 
-  async addRoot(userId: number, spaceId: string, root: SpaceRootProps): Promise<boolean> {
+  async addRoot(userId: string, spaceId: string, root: SpaceRootProps): Promise<boolean> {
     const r: Partial<SpaceRoot> = { name: root.name, alias: root.alias, permissions: root.permissions, spaceId: spaceId }
     if (root.externalPath) {
       r.externalPath = root.externalPath
@@ -737,11 +739,11 @@ export class SpacesQueries {
     }
   }
 
-  getUserFile(userId: number, fileId: string): Promise<Pick<File, 'id' | 'path'> | null> {
+  getUserFile(userId: string, fileId: string): Promise<Pick<File, 'id' | 'path'> | null> {
     return this.filesQueries.getUserFile(userId, fileId)
   }
 
-  getOrCreateUserFile(userId: number, file: FileProps): Promise<string> {
+  getOrCreateUserFile(userId: string, file: FileProps): Promise<string> {
     return this.filesQueries.getOrCreateUserFile(userId, file)
   }
 
@@ -749,7 +751,7 @@ export class SpacesQueries {
     return this.filesQueries.getOrCreateSpaceFile(fileId, file, dbFile, options)
   }
 
-  async clearPersonalSpacePermissions(userId: number): Promise<void> {
+  async clearPersonalSpacePermissions(userId: string): Promise<void> {
     try {
       await this.cache.mdel([this.cache.genSlugKey(this.constructor.name, this.permissions.name, userId, SPACE_ALIAS.PERSONAL, null)])
     } catch (e) {
@@ -764,7 +766,7 @@ export class SpacesQueries {
     return this.clearCachePattern(this.cache.genSlugKey(this.constructor.name, this.permissions.name, '*', spaceAlias, '*'))
   }
 
-  async clearCachePermissions(spaceAlias: string, rootAliases?: string[], userIds?: number[]) {
+  async clearCachePermissions(spaceAlias: string, rootAliases?: string[], userIds?: string[]) {
     const uIds = userIds ?? ['*']
     for (const uid of uIds) {
       const basePattern = [uid, spaceAlias] as const
@@ -812,7 +814,7 @@ export class SpacesQueries {
     }
   }
 
-  private async spacePermissions(userId: number, spaceAlias: string): Promise<Partial<SpaceEnv> | null> {
+  private async spacePermissions(userId: string, spaceAlias: string): Promise<Partial<SpaceEnv> | null> {
     if (!this.spacePermissionsQuery) {
       const selectUnion = {
         id: spaces.id,
@@ -837,11 +839,11 @@ export class SpacesQueries {
       this.spacePermissionsQuery = this.db.select(select).from(unionAlias).groupBy(unionAlias.id).limit(1).prepare()
     }
     // `userId` is used in `fromUserAndGroups` function
-    const r: MySqlQueryResult = await this.spacePermissionsQuery.execute({ userId, spaceAlias })
+    const r: MySqlQueryResult = await this.spacePermissionsQuery.execute({ userId: BigInt(userId), spaceAlias })
     return r.length ? r.at(0) : null
   }
 
-  private async spaceAndRootPermissions(userId: number, spaceAlias: string, rootAlias: string): Promise<Partial<SpaceEnv> | null> {
+  private async spaceAndRootPermissions(userId: string, spaceAlias: string, rootAlias: string): Promise<Partial<SpaceEnv> | null> {
     if (!this.spaceAndRootPermissionsQuery) {
       const selectUnion = {
         id: spaces.id,
@@ -892,7 +894,7 @@ export class SpacesQueries {
       this.spaceAndRootPermissionsQuery = this.db.select(select).from(unionAlias).groupBy(unionAlias.id).limit(1).prepare()
     }
     // `userId` is used in `fromUserQuery` and `fromGroupsQuery` function
-    const r: MySqlQueryResult = await this.spaceAndRootPermissionsQuery.execute({ userId, spaceAlias, rootAlias })
+    const r: MySqlQueryResult = await this.spaceAndRootPermissionsQuery.execute({ userId: BigInt(userId), spaceAlias, rootAlias })
     return r.length ? r.at(0) : null
   }
 

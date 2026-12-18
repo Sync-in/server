@@ -4,7 +4,7 @@ import type { MEMBER_TYPE } from '../constants/member.js'
 import type { USER_GROUP_ROLE } from '../constants/user.js'
 
 export interface Member {
-  id: number
+  id: string
   name: string // user full name or group name
   description: string | null // user email or group description
   type: MEMBER_TYPE

@@ -1,10 +1,10 @@
 import { z } from 'zod'
-import { currentDate } from '../../../common/shared.js'
+import { currentDate, isProvisionalId } from '../../../common/shared.js'
 import { isValidUnsignedBigIntId } from '../../../infrastructure/database/identifiers.js'
 import { USER_PASSWORD_MIN_LENGTH } from '../../users/constants/user.js'
 
 // Draft links use negative IDs until the server creates them.
-export const linkMemberIdSchema = z.string().refine((value) => isValidUnsignedBigIntId(value.startsWith('-') ? value.slice(1) : value), {
+export const linkMemberIdSchema = z.string().refine((value) => isValidUnsignedBigIntId(isProvisionalId(value) ? value.slice(1) : value), {
   message: 'Invalid link ID'
 })
 

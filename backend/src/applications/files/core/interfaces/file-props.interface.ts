@@ -24,7 +24,7 @@ export interface FileProps extends Omit<File, 'id' | 'ownerId' | 'spaceId' | 'sp
   inTrash?: boolean
   // used with shares
   origin?: {
-    ownerId: number
+    ownerId: string
     ownerLogin: string
     spaceId: File['spaceId']
     spaceAlias: string

@@ -5,7 +5,7 @@ import { FilesQueries } from './files-queries.service.js'
 
 describe(FilesQueries.name, () => {
   const file = { name: 'file.txt', path: 'docs', isDir: false } as FileProps
-  const dbFile = { ownerId: 7, inTrash: false, path: 'docs/file.txt' } satisfies FileDBProps
+  const dbFile = { ownerId: '7', inTrash: false, path: 'docs/file.txt' } satisfies FileDBProps
   let service: FilesQueries
   let select: ReturnType<typeof vi.fn>
 
@@ -42,7 +42,7 @@ describe(FilesQueries.name, () => {
   })
 
   it.each(['0', '18446744073709551616'])('rejects the invalid user file id %s', async (fileId) => {
-    await expect(service.getOrCreateUserFile(7, { ...file, id: fileId })).rejects.toMatchObject({
+    await expect(service.getOrCreateUserFile('7', { ...file, id: fileId })).rejects.toMatchObject({
       status: HttpStatus.BAD_REQUEST,
       response: 'Invalid file id'
     })

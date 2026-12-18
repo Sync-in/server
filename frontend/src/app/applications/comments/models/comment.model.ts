@@ -3,7 +3,7 @@ import { userAvatarUrl } from '../../users/user.functions'
 
 export class CommentModel implements Comment {
   id: Comment['id']
-  userId: number
+  userId: Comment['userId']
   fileId: string
   content: string
   createdAt: Date

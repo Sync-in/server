@@ -21,8 +21,8 @@ import { childPathMatch, filePathSQL, files, replacePathPrefix } from '../../cor
 export class FilesFavoritesQueries {
   constructor(@Inject(DB_TOKEN_PROVIDER) private readonly db: Pick<DBSchema, 'select' | 'insert' | 'delete'>) {}
 
-  getFavoritesFromUser(userId: number, withPersonal: boolean, withSyncs: boolean): Promise<FileFavorite[]> {
-    const isPersonal = sql`${+withPersonal} = 1 AND ${files.ownerId} <=> ${userId}`
+  getFavoritesFromUser(userId: string, withPersonal: boolean, withSyncs: boolean): Promise<FileFavorite[]> {
+    const isPersonal = sql`${+withPersonal} = 1 AND ${files.ownerId} <=> ${BigInt(userId)}`
     const q = this.db
       .select({
         fileId: filesFavorites.fileId,
@@ -89,7 +89,7 @@ export class FilesFavoritesQueries {
       .orderBy(desc(filesFavorites.createdAt), desc(filesFavorites.fileId)) as Promise<FileFavorite[]>
   }
 
-  getFavoriteLocationsFromSpaces(userId: number, spaceIds: string[], withTrash: boolean): Promise<FileFavoriteLocation[]> {
+  getFavoriteLocationsFromSpaces(userId: string, spaceIds: string[], withTrash: boolean): Promise<FileFavoriteLocation[]> {
     if (!spaceIds.length) return Promise.resolve([])
     const directSpaceRoot: any = alias(spacesRoots, 'favoriteDirectSpaceRoot')
     const anchoredSpaceRoot: any = alias(spacesRoots, 'favoriteAnchoredSpaceRoot')
@@ -174,7 +174,7 @@ export class FilesFavoritesQueries {
     return unionAll(directFiles, anchoredFiles)
   }
 
-  getFavoriteLocationsFromShares(userId: number, shareIds: string[]): Promise<FileFavoriteLocation[]> {
+  getFavoriteLocationsFromShares(userId: string, shareIds: string[]): Promise<FileFavoriteLocation[]> {
     if (!shareIds.length) return Promise.resolve([])
     const directShareRootFile: any = alias(files, 'favoriteDirectShareRootFile')
     const directShareSpaceRoot: any = alias(spacesRoots, 'favoriteDirectShareSpaceRoot')
@@ -302,11 +302,11 @@ export class FilesFavoritesQueries {
     return unionAll(directShareFiles, spaceRootShareFiles, externalShareFiles, externalSpaceRootFiles)
   }
 
-  async addFavorite(userId: number, fileId: string): Promise<void> {
+  async addFavorite(userId: string, fileId: string): Promise<void> {
     await this.db.insert(filesFavorites).values({ userId, fileId }).onDuplicateKeyUpdate({ set: { fileId } })
   }
 
-  async removeFavorite(userId: number, fileId: string): Promise<void> {
+  async removeFavorite(userId: string, fileId: string): Promise<void> {
     await this.db
       .delete(filesFavorites)
       .where(and(eq(filesFavorites.userId, userId), eq(filesFavorites.fileId, fileId)))

@@ -18,7 +18,7 @@ export const files = mysqlTable(
   'files',
   {
     id: bigIntColumn('id', { mode: 'string', unsigned: true }).autoincrement().primaryKey(),
-    ownerId: bigint('ownerId', { mode: 'number', unsigned: true }).references(() => users.id, { onDelete: 'cascade' }),
+    ownerId: bigIntColumn('ownerId', { mode: 'string', unsigned: true }).references(() => users.id, { onDelete: 'cascade' }),
     spaceId: bigIntColumn('spaceId', { mode: 'string', unsigned: true }).references(() => spaces.id, { onDelete: 'cascade' }),
     spaceExternalRootId: bigIntColumn('spaceExternalRootId', {
       mode: 'string',

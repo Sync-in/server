@@ -68,7 +68,7 @@ describe(FilesFavoritesManager.name, () => {
 
   const userWithPermissions = (applications: USER_PERMISSION[] = [], isAdmin = false, isUser = true) =>
     ({
-      id: 7,
+      id: '7',
       isAdmin,
       isUser,
       havePermission: (permission: USER_PERMISSION) => isAdmin || applications.includes(permission)
@@ -79,7 +79,7 @@ describe(FilesFavoritesManager.name, () => {
       realPath: '/storage/docs/file.txt',
       dbFile: {
         path: 'docs',
-        ownerId: 7,
+        ownerId: '7',
         spaceExternalRootId: null,
         shareExternalId: null,
         ...dbFile
@@ -129,11 +129,11 @@ describe(FilesFavoritesManager.name, () => {
       userWithPermissions([USER_PERMISSION.PERSONAL_SPACE, USER_PERMISSION.SPACES, USER_PERMISSION.SHARES], true)
     )
 
-    expect(spacesQueries.spaceIdentities).toHaveBeenCalledWith(7)
-    expect(sharesQueries.shareIdentities).toHaveBeenCalledWith(7, 1)
-    expect(filesFavoritesQueries.getFavoritesFromUser).toHaveBeenCalledWith(7, true, true)
-    expect(filesFavoritesQueries.getFavoriteLocationsFromSpaces).toHaveBeenCalledWith(7, ['10'], true)
-    expect(filesFavoritesQueries.getFavoriteLocationsFromShares).toHaveBeenCalledWith(7, ['20'])
+    expect(spacesQueries.spaceIdentities).toHaveBeenCalledWith('7')
+    expect(sharesQueries.shareIdentities).toHaveBeenCalledWith('7', 1)
+    expect(filesFavoritesQueries.getFavoritesFromUser).toHaveBeenCalledWith('7', true, true)
+    expect(filesFavoritesQueries.getFavoriteLocationsFromSpaces).toHaveBeenCalledWith('7', ['10'], true)
+    expect(filesFavoritesQueries.getFavoriteLocationsFromShares).toHaveBeenCalledWith('7', ['20'])
     expect(result[0]).toMatchObject({
       fileId: '1',
       repository: SPACE_ALIAS.PERSONAL,
@@ -164,7 +164,7 @@ describe(FilesFavoritesManager.name, () => {
 
     expect(spacesQueries.spaceIdentities).not.toHaveBeenCalled()
     expect(sharesQueries.shareIdentities).not.toHaveBeenCalled()
-    expect(filesFavoritesQueries.getFavoritesFromUser).toHaveBeenCalledWith(7, false, true)
+    expect(filesFavoritesQueries.getFavoritesFromUser).toHaveBeenCalledWith('7', false, true)
     expect(filesFavoritesQueries.getFavoriteLocationsFromSpaces).not.toHaveBeenCalled()
     expect(filesFavoritesQueries.getFavoriteLocationsFromShares).not.toHaveBeenCalled()
     expect(result).toEqual([{ fileId: '1', id: '1', name: 'stored.txt', path: 'stored', targetPath: null, isDisabled: true }])
@@ -173,18 +173,18 @@ describe(FilesFavoritesManager.name, () => {
   it('should skip sync details for guests', async () => {
     await service.getFavorites(userWithPermissions([], false, false))
 
-    expect(filesFavoritesQueries.getFavoritesFromUser).toHaveBeenCalledWith(7, false, false)
+    expect(filesFavoritesQueries.getFavoritesFromUser).toHaveBeenCalledWith('7', false, false)
   })
 
   it('should resolve guest space locations without trash', async () => {
     filesFavoritesQueries.getFavoritesFromUser.mockResolvedValueOnce([
       { fileId: '1', id: '1', name: 'stored.txt', path: 'stored', targetPath: null, isDisabled: true }
     ])
-    spacesQueries.spaceIdentities.mockResolvedValueOnce([{ id: 10 }])
+    spacesQueries.spaceIdentities.mockResolvedValueOnce([{ id: '10' }])
 
     await service.getFavorites(userWithPermissions([USER_PERMISSION.SPACES], false, false))
 
-    expect(filesFavoritesQueries.getFavoriteLocationsFromSpaces).toHaveBeenCalledWith(7, [10], false)
+    expect(filesFavoritesQueries.getFavoriteLocationsFromSpaces).toHaveBeenCalledWith('7', ['10'], false)
   })
 
   it('should add an already indexed favorite', async () => {
@@ -195,7 +195,7 @@ describe(FilesFavoritesManager.name, () => {
 
     const fileProps = { name: 'file.txt', path: 'docs', id: undefined }
     expect(filesQueries.getOrCreateSpaceFile).toHaveBeenCalledWith('42', fileProps, space.dbFile, { rejectIdMismatch: true })
-    expect(filesFavoritesQueries.addFavorite).toHaveBeenCalledWith(7, '42')
+    expect(filesFavoritesQueries.addFavorite).toHaveBeenCalledWith('7', '42')
   })
 
   it('should index an untracked file before adding it', async () => {
@@ -206,7 +206,7 @@ describe(FilesFavoritesManager.name, () => {
 
     const fileProps = { name: 'file.txt', path: 'docs', id: undefined }
     expect(filesQueries.getOrCreateSpaceFile).toHaveBeenCalledWith('-1', fileProps, space.dbFile, { rejectIdMismatch: true })
-    expect(filesFavoritesQueries.addFavorite).toHaveBeenCalledWith(7, '84')
+    expect(filesFavoritesQueries.addFavorite).toHaveBeenCalledWith('7', '84')
   })
 
   it('should reject a favorite when the provided file id does not match the indexed file', async () => {
@@ -229,6 +229,6 @@ describe(FilesFavoritesManager.name, () => {
   it('should remove only the current user favorite', async () => {
     await service.removeFavorite(userWithPermissions(), '42')
 
-    expect(filesFavoritesQueries.removeFavorite).toHaveBeenCalledWith(7, '42')
+    expect(filesFavoritesQueries.removeFavorite).toHaveBeenCalledWith('7', '42')
   })
 })

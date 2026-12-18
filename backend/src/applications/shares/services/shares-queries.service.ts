@@ -70,11 +70,11 @@ export class SharesQueries {
     public readonly cache: Cache
   ) {}
 
-  shareExistsForOwner(userId: number, shareId: string) {
+  shareExistsForOwner(userId: string, shareId: string) {
     return this.db.query.shares.findFirst({ columns: { id: true }, where: and(eq(shares.id, shareId), eq(shares.ownerId, userId)) })
   }
 
-  async childExistsForShareOwner(userId: number, shareId: string, childId: string, isAdmin: boolean = false): Promise<boolean> {
+  async childExistsForShareOwner(userId: string, shareId: string, childId: string, isAdmin: boolean = false): Promise<boolean> {
     const childShare: any = alias(shares, 'childShare')
     const withChildren = sql`
       WITH RECURSIVE child (id, parentId) AS
@@ -82,7 +82,7 @@ export class SharesQueries {
                                ${shares.parentId}
                         FROM ${shares}
                         WHERE ${shares.id} = ${BigInt(shareId)}
-                          AND (${shares.ownerId} = ${userId} OR (${shares.ownerId} IS NULL AND ${+isAdmin} = 1))
+                          AND (${shares.ownerId} = ${BigInt(userId)} OR (${shares.ownerId} IS NULL AND ${+isAdmin} = 1))
                         UNION
                         SELECT ${childShare.id},
                                ${childShare.parentId}
@@ -127,7 +127,7 @@ export class SharesQueries {
       .where(and(...where))
   }
 
-  selectParentSharesFromSpaceId(spaceId: string, ownerIds?: number[]): Promise<ShareOwnerIdentity[]> {
+  selectParentSharesFromSpaceId(spaceId: string, ownerIds?: string[]): Promise<ShareOwnerIdentity[]> {
     const where: SQL[] = [eq(shares.spaceId, spaceId), isNull(shares.spaceRootId), isNull(shares.parentId)]
     if (ownerIds && ownerIds.length) {
       where.push(inArray(shares.ownerId, ownerIds))
@@ -209,7 +209,7 @@ export class SharesQueries {
         .prepare()
     }
     const shareLinks: ShareLink[] = await this.shareLinksListQuery!.execute({
-      userId: user.id,
+      userId: BigInt(user.id),
       shareId: BigInt(shareId || '0'),
       isAdmin: +user.isAdmin,
       asAdmin: +asAdmin
@@ -248,7 +248,7 @@ export class SharesQueries {
         },
         file: selectFile,
         users: concatDistinctObjectsInArray(users.id, {
-          id: users.id,
+          id: sql`CAST(${users.id} AS CHAR)`,
           login: users.login,
           name: userFullNameSQL(users),
           type: sql`IF (${users.role} = ${USER_ROLE.GUEST}, ${MEMBER_TYPE.GUEST}, ${MEMBER_TYPE.USER})`,
@@ -257,7 +257,7 @@ export class SharesQueries {
           createdAt: dateTimeUTC(shareMembers.createdAt)
         }),
         groups: concatDistinctObjectsInArray(groups.id, {
-          id: groups.id,
+          id: sql`CAST(${groups.id} AS CHAR)`,
           name: groups.name,
           type: sql`IF (${groups.type} = ${GROUP_TYPE.PERSONAL}, ${MEMBER_TYPE.PGROUP}, ${MEMBER_TYPE.GROUP})`,
           description: groups.description,
@@ -265,7 +265,7 @@ export class SharesQueries {
           createdAt: dateTimeUTC(shareMembers.createdAt)
         }),
         links: concatDistinctObjectsInArray(linkUsers.id, {
-          id: linkUsers.id,
+          id: sql`CAST(${linkUsers.id} AS CHAR)`,
           linkId: sql`CAST(${links.id} AS CHAR)`,
           login: linkUsers.login,
           name: links.name,
@@ -295,7 +295,7 @@ export class SharesQueries {
         .prepare()
     }
     const [share] = await this.shareWithMembersQuery!.execute({
-      userId: user.id,
+      userId: BigInt(user.id),
       shareId: BigInt(shareId),
       isAdmin: +user.isAdmin,
       asAdmin: +asAdmin
@@ -352,9 +352,9 @@ export class SharesQueries {
     add: ShareMemberDto[],
     update: ConvertedDiffUpdate<ShareMemberDto, 'permissions'>[],
     remove: ShareMemberDto[]
-  ): Promise<Record<Exclude<ACTION, ACTION.DELETE_PERMANENTLY>, { userIds: number[]; groupIds: number[] }>> {
+  ): Promise<Record<Exclude<ACTION, ACTION.DELETE_PERMANENTLY>, { userIds: string[]; groupIds: string[] }>> {
     // store status
-    const status: Record<Exclude<ACTION, ACTION.DELETE_PERMANENTLY>, { userIds: number[]; groupIds: number[] }> = {
+    const status: Record<Exclude<ACTION, ACTION.DELETE_PERMANENTLY>, { userIds: string[]; groupIds: string[] }> = {
       [ACTION.ADD]: { userIds: [], groupIds: [] },
       [ACTION.UPDATE]: { userIds: [], groupIds: [] },
       [ACTION.DELETE]: { userIds: [], groupIds: [] }
@@ -486,7 +486,7 @@ export class SharesQueries {
   }
 
   @CacheDecorator()
-  async shareIdentities(userId: number, isAdmin: number): Promise<Pick<Share, 'id' | 'alias' | 'name'>[]> {
+  async shareIdentities(userId: string, isAdmin: number): Promise<Pick<Share, 'id' | 'alias' | 'name'>[]> {
     if (!this.shareIdentitiesQuery) {
       const select = { id: shares.id, alias: shares.alias, name: shares.name }
       const unionAlias = union(this.fromUserQuery(select), this.fromGroupsQuery(select), this.fromAdminSharesQuery(select)).as('unionAlias')
@@ -496,7 +496,7 @@ export class SharesQueries {
         .groupBy(unionAlias.id, unionAlias.alias, unionAlias.name)
         .prepare()
     }
-    return this.shareIdentitiesQuery.execute({ userId: userId, isAdmin: +isAdmin })
+    return this.shareIdentitiesQuery.execute({ userId: BigInt(userId), isAdmin: +isAdmin })
   }
 
   async listShares(user: UserModel): Promise<ShareFile[]> {
@@ -536,12 +536,12 @@ export class SharesQueries {
         .groupBy(shares.id)
         .prepare()
     }
-    const r: ShareFile[] = await this.sharesListQuery!.execute({ userId: user.id, shareType: SHARE_TYPE.COMMON, isAdmin: +user.isAdmin })
+    const r: ShareFile[] = await this.sharesListQuery!.execute({ userId: BigInt(user.id), shareType: SHARE_TYPE.COMMON, isAdmin: +user.isAdmin })
     await this.setShareCounts(r)
     return r
   }
 
-  async listChildShares(userId: number, shareId: string, isAdmin: number): Promise<ShareChild[]> {
+  async listChildShares(userId: string, shareId: string, isAdmin: number): Promise<ShareChild[]> {
     const childShare: any = alias(shares, 'childShare')
     const withChildren: any = sql`
       WITH RECURSIVE child (id, parentId, ownerId, type, name, alias, fileId) AS
@@ -554,7 +554,7 @@ export class SharesQueries {
                                ${shares.fileId}
                         FROM ${shares}
                         WHERE ${shares.id} = ${BigInt(shareId)}
-                          AND (${shares.ownerId} = ${userId} OR (${isAdmin} = 1 AND ${shares.ownerId} IS NULL))
+                          AND (${shares.ownerId} = ${BigInt(userId)} OR (${isAdmin} = 1 AND ${shares.ownerId} IS NULL))
                         UNION
                         SELECT ${childShare.id},
                                ${childShare.parentId},
@@ -629,7 +629,7 @@ export class SharesQueries {
 
   async membersFromChildSharesPermissions(
     shareId: string,
-    userIds: number[] | 'all',
+    userIds: string[] | 'all',
     matchPermRegexp?: string,
     asParent: boolean = true
   ): Promise<ShareChildMember[]> {
@@ -644,8 +644,8 @@ export class SharesQueries {
                         SELECT ${childShare.id}, ${childShare.alias}, ${childShare.name}
                         FROM ${shares} AS childShare
                                INNER JOIN children AS cs ON ${childShare.parentId} = cs.id)
-      SELECT ${sharesMembers.id}          as id,
-             ${sharesMembers.userId}      as userId,
+      SELECT CAST(${sharesMembers.id} AS CHAR) AS id,
+             CAST(${sharesMembers.userId} AS CHAR) AS userId,
              ${sharesMembers.permissions} as userPermissions,
              CAST(${sharesMembers.shareId} AS CHAR) AS shareId,
              children.alias               as shareAlias,
@@ -675,7 +675,7 @@ export class SharesQueries {
         ctime: files.ctime,
         mtime: files.mtime,
         mime: files.mime,
-        originOwnerId: sql`${originOwner.id}`.as('originOwnerId'),
+        originOwnerId: sql`${originOwner.id}`.mapWith(users.id).as('originOwnerId'),
         originOwnerLogin: sql`${originOwner.login}`.as('originOwnerLogin'),
         originSpaceId: sql`IF (${files.id} IS NULL, ${shareSpaceRoot.spaceId}, ${spaces.id})`.mapWith(spaces.id).as('originSpaceId'),
         originSpaceAlias: sql`${spaces.alias}`.as('originSpaceAlias'),
@@ -692,7 +692,7 @@ export class SharesQueries {
         rootEnabled: shares.enabled,
         rootExternalPath: shares.externalPath,
         rootPermissions: sharesMembers.permissions,
-        rootOwnerId: sql`${users.id}`.as('rootOwnerId'),
+        rootOwnerId: sql`${users.id}`.mapWith(users.id).as('rootOwnerId'),
         rootOwnerLogin: sql`${users.login}`.as('rootOwnerLogin'),
         rootOwnerEmail: sql`${users.email}`.as('rootOwnerEmail'),
         rootOwnerFullName: userFullNameSQL(users).as('rootOwnerFullName'),
@@ -813,7 +813,7 @@ export class SharesQueries {
                             0)`.mapWith(Boolean)
           : sql<boolean>`0`.mapWith(Boolean),
         dbFile: {
-          ownerId: sql`${unionAlias.originOwnerId}`.as('dbOwnerId'),
+          ownerId: sql`${unionAlias.originOwnerId}`.mapWith(files.ownerId).as('dbOwnerId'),
           spaceId: sql`${unionAlias.originSpaceId}`.mapWith(spaces.id).as('dbSpaceId'),
           spaceExternalRootId: sql`${unionAlias.originSpaceExternalRootId}`.mapWith(spacesRoots.id).as('dbSpaceExternalRootId'),
           shareExternalId: sql`${externalRootScope.storageShareId}`.mapWith(shares.id).as('dbShareExternalId')
@@ -835,7 +835,7 @@ export class SharesQueries {
       }
     }
     const roots = await query.execute({
-      userId: user.id,
+      userId: BigInt(user.id),
       isAdmin: +user.isAdmin,
       withFavorites: +(details?.favorites ?? false),
       withSyncs: +(details?.syncs ?? false)
@@ -853,7 +853,7 @@ export class SharesQueries {
   }
 
   @CacheDecorator(300)
-  async permissions(userId: number, shareAlias: string, isAdmin: number = 0): Promise<Partial<SpaceEnv> | undefined> {
+  async permissions(userId: string, shareAlias: string, isAdmin: number = 0): Promise<Partial<SpaceEnv> | undefined> {
     if (!this.sharePermissionsQuery) {
       const externalRootShare = alias(shares, 'permissionExternalRootShare')
       const shareSpaceRoot: any = alias(spacesRoots, 'shareSpaceRoot')
@@ -884,7 +884,7 @@ export class SharesQueries {
           END`.as('contextVersionsEnabled'),
         permissions: sharesMembers.permissions,
         rootId: sql`${files.id}`.mapWith(files.id).as('rootId'),
-        rootOwnerId: sql`${users.id}`.as('rootOwnerId'),
+        rootOwnerId: sql`${users.id}`.mapWith(users.id).as('rootOwnerId'),
         rootOwnerLogin: users.login,
         rootSpaceId: sql`${spaces.id}`.mapWith(spaces.id).as('rootSpaceId'),
         rootSpaceAlias: sql`${spaces.alias}`.as('rootSpaceAlias'),
@@ -955,7 +955,7 @@ export class SharesQueries {
     }
     // `userId` is used in `fromUserQuery` and `fromGroupsQuery` function
     // `isAdmin` is used in `fromAdminSharesQuery` function
-    const [r]: Partial<SpaceEnv>[] = await this.sharePermissionsQuery.execute({ userId, shareAlias, isAdmin })
+    const [r]: Partial<SpaceEnv>[] = await this.sharePermissionsQuery.execute({ userId: BigInt(userId), shareAlias, isAdmin })
     if (r) {
       r.permissions = uniquePermissions(r.permissions!)
     }
@@ -983,7 +983,7 @@ export class SharesQueries {
     return r.length ? r[0].count : 0
   }
 
-  async clearCacheIdentities(userIds?: number[]) {
+  async clearCacheIdentities(userIds?: string[]) {
     for (const userId of userIds ?? ['*']) {
       try {
         const pattern = this.cache.genSlugKey(this.constructor.name, this.shareIdentities.name, userId, '*')
@@ -998,7 +998,7 @@ export class SharesQueries {
     }
   }
 
-  async clearPersonalSpaceSharePermissions(userId: number): Promise<void> {
+  async clearPersonalSpaceSharePermissions(userId: string): Promise<void> {
     try {
       const personalShares = await this.db
         .select({ alias: shares.alias })
@@ -1056,12 +1056,12 @@ export class SharesQueries {
     }
   }
 
-  async clearCachePermissions(shareAlias: string, userIds?: number[]) {
+  async clearCachePermissions(shareAlias: string, userIds?: string[]) {
     await this.clearCacheIdentities(userIds)
     await this.clearCachePermissionEntries(shareAlias, userIds)
   }
 
-  async clearCachePermissionEntries(shareAliases: string | Iterable<string>, userIds?: number[]): Promise<void> {
+  async clearCachePermissionEntries(shareAliases: string | Iterable<string>, userIds?: string[]): Promise<void> {
     // Versioning changes affect permissions entries without changing share identities.
     const aliases = [...new Set(typeof shareAliases === 'string' ? [shareAliases] : shareAliases)]
     if (!aliases.length) return
@@ -1137,7 +1137,9 @@ export class SharesQueries {
         .mapWith(files.id)
         .as('fileId'),
       ownerId: sql`IF (${shares.spaceId} IS NOT NULL,
-                       NULL, ${files.ownerId})`.as('fileOwnerId'),
+                       NULL, ${files.ownerId})`
+        .mapWith(files.ownerId)
+        .as('fileOwnerId'),
       name: sql`IF (${shares.fileId} IS NULL AND ${spacesRoots.id} IS NOT NULL,
                     ${spacesRoots.name},
                     IF(${childShareFromRoot.id} IS NOT NULL

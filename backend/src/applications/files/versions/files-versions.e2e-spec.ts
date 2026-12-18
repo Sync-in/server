@@ -56,7 +56,7 @@ describe('File versioning (e2e)', () => {
   const { usersPath } = configuration.applications.files
   const { enabled, minFreeSpace } = configuration.applications.files.versions
   const user = new UserModel({
-    id: 1,
+    id: '1',
     login: 'restorer',
     email: 'restorer@example.test',
     firstName: 'Test',
@@ -280,7 +280,7 @@ describe('File versioning (e2e)', () => {
       share.setup(user, SPACE_REPOSITORY.SHARES, null, [], segments)
       destinations.set(share.url, share)
       const url = `${API_FILES_VERSIONS_DELETE}/${revision.revisionId}/${share.url}`
-      requestUser = new UserModel({ id: 2, role: USER_ROLE.ADMINISTRATOR, permissions: USER_PERMISSION.SHARES })
+      requestUser = new UserModel({ id: '2', role: USER_ROLE.ADMINISTRATOR, permissions: USER_PERMISSION.SHARES })
       expect((await app.inject({ method: 'DELETE', url })).statusCode).toBe(HttpStatus.FORBIDDEN)
 
       requestUser = user
@@ -697,7 +697,7 @@ describe('File versioning (e2e)', () => {
     })
 
     it('captures public link edits while denying access to revisions', async () => {
-      const linkUser = new UserModel({ id: 2, role: USER_ROLE.LINK, permissions: USER_PERMISSION.SHARES })
+      const linkUser = new UserModel({ id: '2', role: USER_ROLE.LINK, permissions: USER_PERMISSION.SHARES })
       requestUser = linkUser
       try {
         expect((await upload(destinations.get(editable)!, 'PUT', 'edited through a public link')).state).toBe('complete')
@@ -735,7 +735,7 @@ describe('File versioning (e2e)', () => {
       const url = `${API_FILES_VERSIONS_DELETE_ALL}/${OLDEST.revisionId}/${readOnly}`
       expect((await app.inject({ method: 'DELETE', url })).statusCode).toBe(HttpStatus.FORBIDDEN)
 
-      requestUser = new UserModel({ id: 2, role: USER_ROLE.ADMINISTRATOR, permissions: USER_PERMISSION.SHARES })
+      requestUser = new UserModel({ id: '2', role: USER_ROLE.ADMINISTRATOR, permissions: USER_PERMISSION.SHARES })
       const before = await app.inject({ method: 'GET', url: `${API_FILES_VERSIONS}/${readOnly}` })
       expect(before.json<FileVersionsPage>()).toMatchObject({ canDelete: true, canRestore: false })
       const purged = await app.inject({ method: 'DELETE', url })

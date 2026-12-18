@@ -65,7 +65,7 @@ describe(SpacesBrowser.name, () => {
   })
 
   it('should expose the space name while preserving its alias', async () => {
-    const user = { id: 1, preferences: { showHiddenFiles: true } } as UserModel
+    const user = { id: '1', preferences: { showHiddenFiles: true } } as UserModel
     const space = {
       alias: 'communication',
       name: 'Communication',
@@ -98,7 +98,7 @@ describe(SpacesBrowser.name, () => {
     { name: 'link user', isUser: false, isLink: true, syncs: false, favorites: false }
   ])('resolves and propagates browse details for a $name', async ({ isUser, isLink, syncs, favorites }) => {
     const user = {
-      id: 1,
+      id: '1',
       isUser,
       isLink,
       preferences: { showHiddenFiles: true }
@@ -179,7 +179,7 @@ describe(SpacesBrowser.name, () => {
             alias: 'downloads',
             name: 'Downloads',
             permissions: 'a:d:m',
-            owner: { id: 42, login: 'share-owner', email: null, fullName: null }
+            owner: { id: '42', login: 'share-owner', email: null, fullName: null }
           }
         },
         dbFile: null
@@ -212,7 +212,7 @@ describe(SpacesBrowser.name, () => {
             alias: 'downloads',
             name: 'Downloads',
             permissions: 'a:d:m',
-            owner: { id: 42, login: 'share-owner', email: null, fullName: null }
+            owner: { id: '42', login: 'share-owner', email: null, fullName: null }
           }
         },
         dbFile: { spaceId: '7', spaceExternalRootId: '11', path: '.', inTrash: false }
@@ -246,7 +246,7 @@ describe(SpacesBrowser.name, () => {
   })
 
   it('reconciles hidden files before excluding them from the response', async () => {
-    const user = { id: 1, isUser: true, isLink: false, preferences: { showHiddenFiles: false } } as UserModel
+    const user = { id: '1', isUser: true, isLink: false, preferences: { showHiddenFiles: false } } as UserModel
     const space = {
       alias: 'personal',
       name: 'Personal',
@@ -271,7 +271,7 @@ describe(SpacesBrowser.name, () => {
   })
 
   it('includes hidden files when explicitly requested', async () => {
-    const user = { id: 1, isUser: true, isLink: false, preferences: { showHiddenFiles: false } } as UserModel
+    const user = { id: '1', isUser: true, isLink: false, preferences: { showHiddenFiles: false } } as UserModel
     const space = {
       alias: 'personal',
       name: 'Personal',
@@ -294,7 +294,7 @@ describe(SpacesBrowser.name, () => {
   })
 
   it('removes stale database metadata for a hidden file missing from the filesystem', async () => {
-    const user = { id: 1, isUser: true, isLink: false, preferences: { showHiddenFiles: false } } as UserModel
+    const user = { id: '1', isUser: true, isLink: false, preferences: { showHiddenFiles: false } } as UserModel
     const space = {
       alias: 'personal',
       name: 'Personal',

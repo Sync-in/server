@@ -1,14 +1,15 @@
 import { sql } from 'drizzle-orm'
-import { bigint, check, datetime, index, mysqlTable, primaryKey } from 'drizzle-orm/mysql-core'
+import { bigIntColumn } from '../../../infrastructure/database/columns.js'
+import { check, datetime, index, mysqlTable, primaryKey } from 'drizzle-orm/mysql-core'
 import { users } from './users.schema.js'
 
 export const usersGuests = mysqlTable(
   'users_guests',
   {
-    userId: bigint('userId', { mode: 'number', unsigned: true })
+    userId: bigIntColumn('userId', { mode: 'string', unsigned: true })
       .references(() => users.id, { onDelete: 'cascade' })
       .notNull(),
-    guestId: bigint('guestId', { mode: 'number', unsigned: true })
+    guestId: bigIntColumn('guestId', { mode: 'string', unsigned: true })
       .references(() => users.id, { onDelete: 'cascade' })
       .notNull(),
     createdAt: datetime('createdAt', { mode: 'date' })

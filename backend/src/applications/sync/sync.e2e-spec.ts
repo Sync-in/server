@@ -27,7 +27,7 @@ import { SyncController } from './sync.controller.js'
 const DIFF_PATH_ID = 42
 const DIFF_URL = `${SYNC_ROUTE.BASE}/${SYNC_ROUTE.OPERATION}/${SYNC_ROUTE.DIFF}/${DIFF_PATH_ID}`
 const UPLOAD_DESTINATION = 'files/personal/upload-session-e2e.bin'
-const SYNC_USER = { id: 1, login: 'sync-e2e' }
+const SYNC_USER = { id: '1', login: 'sync-e2e' }
 const VALID_DIFF_BODY = {
   secureDiff: true,
   firstSync: false,

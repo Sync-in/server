@@ -9,13 +9,13 @@ export class FilesTasksQueue implements OnModuleDestroy {
   private readonly logger = new Logger(FilesTasksQueue.name)
   private readonly maxRunningTasksPerUser = 3
   private readonly drainInterval = 1000
-  private drainingUsers = new Set<number>()
-  private queuedTasks: Record<number, FileTaskQueueEntry[]> = {}
+  private drainingUsers = new Set<string>()
+  private queuedTasks: Record<string, FileTaskQueueEntry[]> = {}
   private queuedTasksDrainInterval: NodeJS.Timeout | undefined
 
   constructor(private readonly cache: Cache) {}
 
-  static getUserRunningTasksCacheKey(userId: number): string {
+  static getUserRunningTasksCacheKey(userId: string): string {
     return `${CACHE_TASK_USER_PREFIX}-${userId}`
   }
 
@@ -23,13 +23,13 @@ export class FilesTasksQueue implements OnModuleDestroy {
     this.stop()
   }
 
-  async enqueue(userId: number, task: FileTaskQueueItem, startTask: FileTaskQueueStarter): Promise<void> {
+  async enqueue(userId: string, task: FileTaskQueueItem, startTask: FileTaskQueueStarter): Promise<void> {
     ;(this.queuedTasks[userId] ??= []).push({ task, startTask })
     this.startQueueDrainInterval()
     await this.drain(userId)
   }
 
-  remove(userId: number, taskId: string): void {
+  remove(userId: string, taskId: string): void {
     const queue = this.queuedTasks[userId]
     if (!queue) return
     const taskIndex = queue.findIndex((entry: FileTaskQueueEntry) => entry.task.task.id === taskId)
@@ -42,7 +42,7 @@ export class FilesTasksQueue implements OnModuleDestroy {
     }
   }
 
-  async releaseAndDrain(userId: number): Promise<void> {
+  async releaseAndDrain(userId: string): Promise<void> {
     await this.releaseUserRunningTaskSlot(userId)
     await this.drain(userId)
   }
@@ -53,7 +53,7 @@ export class FilesTasksQueue implements OnModuleDestroy {
     this.queuedTasksDrainInterval = undefined
   }
 
-  private async drain(userId: number): Promise<void> {
+  private async drain(userId: string): Promise<void> {
     if (this.drainingUsers.has(userId)) return
     this.drainingUsers.add(userId)
     try {
@@ -81,7 +81,7 @@ export class FilesTasksQueue implements OnModuleDestroy {
     }
   }
 
-  private async claimUserRunningTaskSlot(userId: number): Promise<boolean> {
+  private async claimUserRunningTaskSlot(userId: string): Promise<boolean> {
     const cacheKey = FilesTasksQueue.getUserRunningTasksCacheKey(userId)
     const runningTasks = await this.cache.increment(cacheKey, 1, CACHE_TASK_TTL)
     if (runningTasks <= this.maxRunningTasksPerUser) {
@@ -91,7 +91,7 @@ export class FilesTasksQueue implements OnModuleDestroy {
     return false
   }
 
-  private async releaseUserRunningTaskSlot(userId: number): Promise<void> {
+  private async releaseUserRunningTaskSlot(userId: string): Promise<void> {
     const cacheKey = FilesTasksQueue.getUserRunningTasksCacheKey(userId)
     await this.cache.increment(cacheKey, -1, CACHE_TASK_TTL, 0)
   }
@@ -111,7 +111,7 @@ export class FilesTasksQueue implements OnModuleDestroy {
 
   private async drainAll(): Promise<void> {
     for (const userId of Object.keys(this.queuedTasks)) {
-      await this.drain(Number(userId))
+      await this.drain(userId)
     }
     this.stopQueueDrainIntervalIfIdle()
   }

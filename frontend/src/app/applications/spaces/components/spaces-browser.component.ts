@@ -43,7 +43,7 @@ import { FileTaskStatus } from '@sync-in-server/backend/src/applications/files/t
 import { SHARE_TYPE } from '@sync-in-server/backend/src/applications/shares/constants/shares'
 import { SPACE_OPERATION, SPACE_REPOSITORY } from '@sync-in-server/backend/src/applications/spaces/constants/spaces'
 import { USER_PERMISSION } from '@sync-in-server/backend/src/applications/users/constants/user'
-import { intersectPermissions } from '@sync-in-server/backend/src/common/shared'
+import { intersectPermissions, isProvisionalId } from '@sync-in-server/backend/src/common/shared'
 import { L10N_LOCALE, L10nLocale, L10nTranslateDirective, L10nTranslatePipe } from 'angular-l10n'
 import { BsDropdownModule } from 'ngx-bootstrap/dropdown'
 import { BsModalRef } from 'ngx-bootstrap/modal'
@@ -600,7 +600,7 @@ export class SpacesBrowserComponent implements OnInit, AfterViewInit, OnDestroy 
     })
     modalRef.content.shareChange.pipe(take(1)).subscribe((r: ['add' | string, ShareModel]) => {
       const s = r[1]
-      if (s.file?.id && this.selection()[0].id?.startsWith('-')) this.selection()[0].id = s.file.id
+      if (s.file?.id && isProvisionalId(this.selection()[0].id)) this.selection()[0].id = s.file.id
       this.selection()[0].shares.push({ id: s.id, alias: s.alias, name: s.name, type: SHARE_TYPE.COMMON })
       this.selection()[0].updateNbBadges()
       this.notifyFilesChanged()
@@ -620,7 +620,7 @@ export class SpacesBrowserComponent implements OnInit, AfterViewInit, OnDestroy 
     modalRef.content.shareChange.pipe(take(1)).subscribe((r: ['update' | 'delete', ShareLinkModel] | ['add', ShareModel]) => {
       const [action, s] = r
       if (action === 'add') {
-        if (s.file?.id && this.selection()[0].id?.startsWith('-')) this.selection()[0].id = s.file.id
+        if (s.file?.id && isProvisionalId(this.selection()[0].id)) this.selection()[0].id = s.file.id
         this.selection()[0].links.push({ id: s.id, alias: s.alias, name: s.name, type: SHARE_TYPE.LINK })
         this.selection()[0].updateNbBadges()
       }
@@ -636,7 +636,7 @@ export class SpacesBrowserComponent implements OnInit, AfterViewInit, OnDestroy 
       for (const f of this.selection()) {
         const rootFile = up.rootFiles.find((rf) => rf.name === f.name)
         if (rootFile && f.spaces.map((s: Partial<SpaceModel>) => s.id).indexOf(up.space.id) === -1) {
-          if (f.id?.startsWith('-')) f.id = rootFile.id
+          if (isProvisionalId(f.id)) f.id = rootFile.id
           f.spaces.push(up.space)
           f.updateNbBadges()
         }

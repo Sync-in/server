@@ -10,7 +10,7 @@ describe(CommentsQueries.name, () => {
   const service = new CommentsQueries(drizzle.mock() as unknown as DBSchema, {} as SpacesQueries, {} as SharesQueries)
 
   it('builds space recents including NULLIF without query-level collation overrides', () => {
-    const { sql: statement } = service.getRecentsFromSpaces(7, ['11'], 20).toSQL()
+    const { sql: statement } = service.getRecentsFromSpaces('7', ['11'], 20).toSQL()
 
     expect(statement).toContain("NULLIF(CONCAT_WS('/', IF (`files`.`spaceExternalRootId` = `spaces_roots`.`id`, `spaces_roots`.`alias`, NULL)")
     expect(statement).not.toContain('COLLATE')
@@ -19,7 +19,7 @@ describe(CommentsQueries.name, () => {
   })
 
   it('builds share recents without query-level collation overrides', () => {
-    const { sql: statement } = service.getRecentsFromShares(7, ['13'], 20).toSQL()
+    const { sql: statement } = service.getRecentsFromShares('7', ['13'], 20).toSQL()
 
     expect(statement).not.toContain('COLLATE')
     expect(statement).toContain('`shares`.`alias`')
@@ -32,7 +32,7 @@ describe(CommentsQueries.name, () => {
     } as unknown as SpacesQueries
     const queries = new CommentsQueries(drizzle.mock() as unknown as DBSchema, spacesQueries, {} as SharesQueries)
     const user = new UserModel({
-      id: 7,
+      id: '7',
       role: USER_ROLE.USER,
       permissions: [USER_PERMISSION.PERSONAL_SPACE, USER_PERMISSION.SPACES].join(USER_PERMS_SEP)
     })

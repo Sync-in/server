@@ -6,7 +6,7 @@ import type { Cache } from '../../../infrastructure/cache/cache.service.js'
 import { DB_TOKEN_PROVIDER } from '../../../infrastructure/database/constants.js'
 import { DatabaseModule } from '../../../infrastructure/database/database.module.js'
 import type { DBSchema } from '../../../infrastructure/database/interfaces/database.interface.js'
-import { dbGetInsertedId, dbGetInsertedUnsignedId } from '../../../infrastructure/database/utils.js'
+import { dbGetInsertedUnsignedId } from '../../../infrastructure/database/utils.js'
 import { files } from '../../files/core/schemas/files.schema.js'
 import { FilesQueries } from '../../files/core/services/files-queries.service.js'
 import { sharesMembers } from '../../shares/schemas/shares-members.schema.js'
@@ -24,8 +24,8 @@ describe('Comments queries (e2e)', () => {
   let module: TestingModule
   let db: DBSchema
   let commentsQueries: CommentsQueries
-  let ownerId: number
-  let memberId: number
+  let ownerId: string
+  let memberId: string
   let spaceId: string
   let shareId: string
   let anchoredCommentId: string
@@ -52,14 +52,14 @@ describe('Comments queries (e2e)', () => {
     const sharesQueries = new SharesQueries(db, noCache)
     commentsQueries = new CommentsQueries(db, spacesQueries, sharesQueries)
 
-    ownerId = dbGetInsertedId(
+    ownerId = dbGetInsertedUnsignedId(
       await db.insert(users).values({
         login: `e2e-comments-owner-${suffix}`,
         email: `e2e-comments-owner-${suffix}@example.test`,
         password: 'password'
       })
     )
-    memberId = dbGetInsertedId(
+    memberId = dbGetInsertedUnsignedId(
       await db.insert(users).values({
         login: `e2e-comments-member-${suffix}`,
         email: `e2e-comments-member-${suffix}@example.test`,
@@ -96,7 +96,7 @@ describe('Comments queries (e2e)', () => {
     try {
       if (shareId) await db.delete(shares).where(eq(shares.id, shareId))
       if (spaceId) await db.delete(spaces).where(eq(spaces.id, spaceId))
-      const userIds = [ownerId, memberId].filter((id): id is number => Number.isInteger(id))
+      const userIds = [ownerId, memberId].filter((id): id is string => typeof id === 'string')
       if (userIds.length) await db.delete(users).where(inArray(users.id, userIds))
     } finally {
       await module?.close()

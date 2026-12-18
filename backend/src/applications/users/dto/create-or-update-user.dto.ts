@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { integerNumberSchema } from '../../../configuration/config.schema.js'
+import { unsignedBigIntIdSchema } from '../../../infrastructure/database/identifiers.js'
 import { USER_GROUP_ROLE, USER_NOTIFICATION, USER_PASSWORD_MIN_LENGTH, USER_ROLE } from '../constants/user.js'
 import { userLoginSchema } from './user-login.schema.js'
 
@@ -24,9 +25,9 @@ export const optionalUserSchema = z.object({
     .nullish()
     .overwrite((value) => (value === 0 ? null : value)),
   // for users and guests
-  groups: z.array(integerNumberSchema).nullish(),
+  groups: z.array(unsignedBigIntIdSchema).nullish(),
   // for guests
-  managers: z.array(integerNumberSchema).nullish()
+  managers: z.array(unsignedBigIntIdSchema).nullish()
 })
 
 export const createUserSchema = optionalUserSchema.extend({

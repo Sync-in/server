@@ -6,7 +6,7 @@ import type { Cache } from '../../../infrastructure/cache/cache.service.js'
 import { DB_TOKEN_PROVIDER } from '../../../infrastructure/database/constants.js'
 import { DatabaseModule } from '../../../infrastructure/database/database.module.js'
 import type { DBSchema } from '../../../infrastructure/database/interfaces/database.interface.js'
-import { dbGetInsertedId, dbGetInsertedUnsignedId } from '../../../infrastructure/database/utils.js'
+import { dbGetInsertedUnsignedId } from '../../../infrastructure/database/utils.js'
 import { files } from '../../files/core/schemas/files.schema.js'
 import { shares } from '../../shares/schemas/shares.schema.js'
 import { spacesRoots } from '../../spaces/schemas/spaces-roots.schema.js'
@@ -22,7 +22,7 @@ describe('Sync queries (e2e)', () => {
   let module: TestingModule
   let db: DBSchema
   let syncQueries: SyncQueries
-  let ownerId: number
+  let ownerId: string
   let spaceId: string
   let shareId: string
 
@@ -45,7 +45,7 @@ describe('Sync queries (e2e)', () => {
     db = await module.resolve<DBSchema>(DB_TOKEN_PROVIDER)
     syncQueries = new SyncQueries(db, noCache)
 
-    ownerId = dbGetInsertedId(
+    ownerId = dbGetInsertedUnsignedId(
       await db.insert(users).values({
         login: `e2e-sync-owner-${suffix}`,
         email: `e2e-sync-owner-${suffix}@example.test`,

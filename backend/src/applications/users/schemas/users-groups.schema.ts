@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm'
-import { bigint, datetime, index, mysqlTable, primaryKey, tinyint } from 'drizzle-orm/mysql-core'
+import { bigIntColumn } from '../../../infrastructure/database/columns.js'
+import { datetime, index, mysqlTable, primaryKey, tinyint } from 'drizzle-orm/mysql-core'
 import { groups } from './groups.schema.js'
 import { users } from './users.schema.js'
 
@@ -12,10 +13,10 @@ import { users } from './users.schema.js'
 export const usersGroups = mysqlTable(
   'users_groups',
   {
-    userId: bigint('userId', { mode: 'number', unsigned: true })
+    userId: bigIntColumn('userId', { mode: 'string', unsigned: true })
       .references(() => users.id, { onDelete: 'cascade' })
       .notNull(),
-    groupId: bigint('groupId', { mode: 'number', unsigned: true })
+    groupId: bigIntColumn('groupId', { mode: 'string', unsigned: true })
       .references(() => groups.id, { onDelete: 'cascade' })
       .notNull(),
     role: tinyint('role', { unsigned: true }).default(0).notNull(),

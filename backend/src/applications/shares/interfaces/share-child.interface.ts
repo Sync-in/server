@@ -11,8 +11,8 @@ export interface ShareChildQuery extends Pick<Share, 'id' | 'parentId' | 'type' 
 }
 
 export interface ShareChildMember {
-  id: number
-  userId: number
+  id: string
+  userId: string
   userPermissions: string
   shareId: Share['id']
   shareAlias: string

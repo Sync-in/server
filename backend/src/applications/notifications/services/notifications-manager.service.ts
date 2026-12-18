@@ -51,11 +51,11 @@ export class NotificationsManager {
     return this.notificationsQueries.list(user.id, onlyUnread)
   }
 
-  async create(toUsers: UserMailNotification[] | number[], ...notification: NotificationArguments): Promise<void> {
+  async create(toUsers: UserMailNotification[] | string[], ...notification: NotificationArguments): Promise<void> {
     const [content, options] = notification
     // store it in db
     const isArrayOfUsers: boolean = typeof toUsers[0] === 'object'
-    const toUserIds = isArrayOfUsers ? (toUsers as UserMailNotification[]).map((m) => m.id) : (toUsers as number[])
+    const toUserIds = isArrayOfUsers ? (toUsers as UserMailNotification[]).map((m) => m.id) : (toUsers as string[])
     this.storeNotification(toUserIds, content, options?.author?.id).catch((e: Error) =>
       this.logger.error({ tag: this.create.name, msg: toErrorMessage(e) })
     )
@@ -67,7 +67,7 @@ export class NotificationsManager {
     if (this.mailer.available) {
       const usersNotifiedByEmail: UserMailNotification[] = isArrayOfUsers
         ? (toUsers as UserMailNotification[]).filter((u) => u.notification === USER_NOTIFICATION.APPLICATION_EMAIL)
-        : await this.notificationsQueries.usersNotifiedByEmail(toUsers as number[])
+        : await this.notificationsQueries.usersNotifiedByEmail(toUserIds)
       if (!usersNotifiedByEmail.length) {
         return
       }
@@ -109,7 +109,7 @@ export class NotificationsManager {
       .catch((e: Error) => this.logger.error({ tag: this.sendEmailNotification.name, msg: toErrorMessage(e) }))
   }
 
-  private async storeNotification(toUserIds: number[], content: NotificationContent, authorId?: number): Promise<void> {
+  private async storeNotification(toUserIds: string[], content: NotificationContent, authorId?: string): Promise<void> {
     // store it in db
     try {
       await this.notificationsQueries.create(authorId || null, toUserIds, content)

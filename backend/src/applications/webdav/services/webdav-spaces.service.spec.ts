@@ -43,7 +43,7 @@ describe(WebDAVSpaces.name, () => {
   let spacesManager: Mocked<SpacesManager>
   let spacesBrowser: Mocked<SpacesBrowser>
 
-  const user = { id: 1, login: 'john', isAdmin: false } as any
+  const user = { id: '1', login: 'john', isAdmin: false } as any
 
   beforeAll(async () => {
     const spacesManagerMock: Partial<Mocked<SpacesManager>> = {

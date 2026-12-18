@@ -150,7 +150,7 @@ export class FilesRecents {
   }
 
   private getRepositoryLocation(
-    userId: number,
+    userId: string,
     spaceId: string,
     inPersonalSpace: boolean,
     inSharesRepository: boolean

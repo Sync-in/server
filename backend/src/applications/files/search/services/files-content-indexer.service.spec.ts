@@ -77,7 +77,7 @@ describe(FilesContentIndexer.name, () => {
     ...overrides
   })
 
-  const parseContentPath = (id = 1, paths = [parsePath({ realPath: '/u/john' })]): FileParseContentPath => ({
+  const parseContentPath = (id = '1', paths = [parsePath({ realPath: '/u/john' })]): FileParseContentPath => ({
     id,
     type: FILE_REPOSITORY.USER,
     paths
@@ -272,7 +272,7 @@ describe(FilesContentIndexer.name, () => {
 
     await service.processIndexingQueue()
 
-    expect(parseSpy).toHaveBeenCalledWith([1], [spaceId], [shareId])
+    expect(parseSpy).toHaveBeenCalledWith(['1'], [spaceId], [shareId])
     expect(cache.del).toHaveBeenCalledWith(`${CACHE_INDEXING_EVENT_PREFIX}-user-1`)
     expect(cache.del).toHaveBeenCalledWith(`${CACHE_INDEXING_EVENT_PREFIX}-space-${spaceId}`)
     expect(cache.del).toHaveBeenCalledWith(`${CACHE_INDEXING_EVENT_PREFIX}-share-${shareId}`)
@@ -295,7 +295,7 @@ describe(FilesContentIndexer.name, () => {
   it('should only clean keys when no valid indexing repository identity is found', async () => {
     const invalidKeys = [
       `${CACHE_INDEXING_EVENT_PREFIX}-unknown-10`,
-      `${CACHE_INDEXING_EVENT_PREFIX}-user-9007199254740993`,
+      `${CACHE_INDEXING_EVENT_PREFIX}-user-18446744073709551616`,
       `${CACHE_INDEXING_EVENT_PREFIX}-space-001`,
       `${CACHE_INDEXING_EVENT_PREFIX}-share-18446744073709551616`
     ]
@@ -346,7 +346,7 @@ describe(FilesContentIndexer.name, () => {
   it('should continue parseAndIndexAllFiles when OCR startup fails and skip cleanIndexes for incremental runs', async () => {
     const manager = ocrManager({ start: vi.fn().mockRejectedValue(new Error('ocr init failed')) })
     vi.spyOn(OCRManager, 'getInstance').mockReturnValue(manager as any)
-    filesParser.allPaths.mockResolvedValue([parseContentPath(9, [parsePath({ realPath: '/u/jane' })])])
+    filesParser.allPaths.mockResolvedValue([parseContentPath('9', [parsePath({ realPath: '/u/jane' })])])
     vi.spyOn(service as any, 'indexFiles').mockResolvedValue(undefined)
 
     await (service as any).parseAndIndexAllFiles([9], [], [])

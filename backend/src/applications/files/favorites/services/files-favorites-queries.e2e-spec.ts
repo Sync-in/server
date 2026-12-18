@@ -40,8 +40,8 @@ describe('Files favorites queries (e2e)', () => {
   let commentsQueries: CommentsQueries
   let spacesQueries: SpacesQueries
   let sharesQueries: SharesQueries
-  let ownerId: number
-  let memberId: number
+  let ownerId: string
+  let memberId: string
   let spaceId: string
   let shareId: string
   let rootFileId: string
@@ -76,14 +76,14 @@ describe('Files favorites queries (e2e)', () => {
     sharesQueries = new SharesQueries(db, noCache)
     commentsQueries = new CommentsQueries(db, spacesQueries, sharesQueries)
 
-    ownerId = dbGetInsertedId(
+    ownerId = dbGetInsertedUnsignedId(
       await db.insert(users).values({
         login: `e2e-favorite-owner-${suffix}`,
         email: `e2e-favorite-owner-${suffix}@example.test`,
         password: 'password'
       })
     )
-    memberId = dbGetInsertedId(
+    memberId = dbGetInsertedUnsignedId(
       await db.insert(users).values({
         login: `e2e-favorite-member-${suffix}`,
         email: `e2e-favorite-member-${suffix}@example.test`,
@@ -174,7 +174,7 @@ describe('Files favorites queries (e2e)', () => {
     try {
       if (shareId) await db.delete(shares).where(eq(shares.id, shareId))
       if (spaceId) await db.delete(spaces).where(eq(spaces.id, spaceId))
-      const userIds = [ownerId, memberId].filter((id): id is number => Number.isInteger(id))
+      const userIds = [ownerId, memberId].filter(Boolean)
       if (userIds.length) await db.delete(users).where(inArray(users.id, userIds))
     } finally {
       await module?.close()

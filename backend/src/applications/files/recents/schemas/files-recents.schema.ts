@@ -9,7 +9,7 @@ export const filesRecents = mysqlTable(
   'files_recents',
   {
     id: bigIntColumn('id', { mode: 'string', unsigned: false }),
-    ownerId: bigint('ownerId', { mode: 'number', unsigned: true }).references(() => users.id, { onDelete: 'cascade' }),
+    ownerId: bigIntColumn('ownerId', { mode: 'string', unsigned: true }).references(() => users.id, { onDelete: 'cascade' }),
     spaceId: bigIntColumn('spaceId', { mode: 'string', unsigned: true }).references(() => spaces.id, { onDelete: 'cascade' }),
     shareId: bigIntColumn('shareId', { mode: 'string', unsigned: true }).references(() => shares.id, { onDelete: 'cascade' }),
     path: collatedVarchar('path', { length: 4096, collation: DB_PATH_COLLATION }).notNull(),

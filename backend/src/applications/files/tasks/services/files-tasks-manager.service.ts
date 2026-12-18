@@ -38,11 +38,11 @@ export class FilesTasksManager implements OnModuleDestroy {
     private readonly spacesManager: SpacesManager
   ) {}
 
-  static getCacheKey(userId: number, taskId?: string): string {
+  static getCacheKey(userId: string, taskId?: string): string {
     return `${CACHE_TASK_PREFIX}-${userId}-${taskId || '*'}`
   }
 
-  static getCancellationCacheKey(userId: number, taskId: string): string {
+  static getCancellationCacheKey(userId: string, taskId: string): string {
     return `${CACHE_TASK_CANCEL_PREFIX}-${userId}-${taskId}`
   }
 
@@ -65,7 +65,7 @@ export class FilesTasksManager implements OnModuleDestroy {
     return newTask
   }
 
-  async getTasks(userId: number, taskId?: string): Promise<FileTask | FileTask[]> {
+  async getTasks(userId: string, taskId?: string): Promise<FileTask | FileTask[]> {
     const cacheKey = FilesTasksManager.getCacheKey(userId, taskId)
     if (taskId) {
       const task: FileTask = await this.cache.get(cacheKey)
@@ -78,7 +78,7 @@ export class FilesTasksManager implements OnModuleDestroy {
     }
   }
 
-  async pollTasks(userId: number, trackedIds: string[]): Promise<FileTasksPollResponse> {
+  async pollTasks(userId: string, trackedIds: string[]): Promise<FileTasksPollResponse> {
     const tasks = (await this.getTasks(userId)) as FileTask[]
     const trackedTaskIds = new Set(trackedIds)
     const active: FileTask[] = []
@@ -110,7 +110,7 @@ export class FilesTasksManager implements OnModuleDestroy {
     await this.cache.mdel(endedKeys)
   }
 
-  async cancelTask(userId: number, taskId: string): Promise<void> {
+  async cancelTask(userId: string, taskId: string): Promise<void> {
     const cacheKey = FilesTasksManager.getCacheKey(userId, taskId)
     const task: FileTask = await this.cache.get(cacheKey)
     if (!task) {
@@ -234,7 +234,7 @@ export class FilesTasksManager implements OnModuleDestroy {
       })
   }
 
-  private async completeTask(userId: number, cacheKey: string, status: FileTaskStatus, result: any, finalProps?: FileTaskProps): Promise<void> {
+  private async completeTask(userId: string, cacheKey: string, status: FileTaskStatus, result: any, finalProps?: FileTaskProps): Promise<void> {
     try {
       await this.setTaskDone(cacheKey, status, result, finalProps)
     } finally {
@@ -293,7 +293,7 @@ export class FilesTasksManager implements OnModuleDestroy {
     }
   }
 
-  private watchCancellation(task: FileTask, userId: number, cacheKey: string): AbortController | undefined {
+  private watchCancellation(task: FileTask, userId: string, cacheKey: string): AbortController | undefined {
     if (!task.cancellable) return
     const controller = new AbortController()
     const cancellationCacheKey = FilesTasksManager.getCancellationCacheKey(userId, task.id)

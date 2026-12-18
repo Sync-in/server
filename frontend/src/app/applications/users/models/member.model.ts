@@ -9,7 +9,7 @@ import { OwnerType } from '../interfaces/owner.interface'
 import { userAvatarUrl } from '../user.functions'
 
 export class MemberModel implements Member {
-  id: number
+  id: Member['id']
   name: string
   description: string
   type: MEMBER_TYPE

@@ -110,7 +110,7 @@ export class FilesLockManager {
     return this.removeLocks(dbFile, [lock])
   }
 
-  async removeLockByToken(dbFile: FileDBProps, token: string, ownerId?: number): Promise<[succeeded: boolean, lock: FileLock | null]> {
+  async removeLockByToken(dbFile: FileDBProps, token: string, ownerId?: string): Promise<[succeeded: boolean, lock: FileLock | null]> {
     let capturedLock: FileLock | null | undefined
     const result = await this.withState<[succeeded: boolean, lock: FileLock | null]>(dbFile, (locks) => {
       if (capturedLock === undefined) {
@@ -182,7 +182,7 @@ export class FilesLockManager {
     return true
   }
 
-  async refreshLockByToken(dbFile: FileDBProps, token: string, ttl?: number, ownerId?: number): Promise<[succeeded: boolean, lock: FileLock | null]> {
+  async refreshLockByToken(dbFile: FileDBProps, token: string, ttl?: number, ownerId?: string): Promise<[succeeded: boolean, lock: FileLock | null]> {
     ttl = this.normalizeTTL(ttl)
     let capturedLock: FileLock | null | undefined
     return this.withState<[succeeded: boolean, lock: FileLock | null]>(dbFile, (locks) => {

@@ -193,7 +193,7 @@ export class LinkDialogComponent implements OnInit {
       }
       share.name = popFromObject('shareName', linkGuest)
       share.description = popFromObject('shareDescription', linkGuest)
-      const linkMember: MemberModel = this.linksService.shareLinkGuestToMember(-1, '-1', linkGuest)
+      const linkMember: MemberModel = this.linksService.shareLinkGuestToMember('-1', '-1', linkGuest)
       this.sharesService.createShare({ ...share, type: SHARE_TYPE.LINK, links: [linkMember] } as CreateOrUpdateShareDto).subscribe({
         next: (share: ShareModel) => {
           this.shareChange.emit(['add', share])
@@ -254,7 +254,7 @@ export class LinkDialogComponent implements OnInit {
       ...fileShare,
       link: {
         id: '-1',
-        userId: -1,
+        userId: '-1',
         uuid: '',
         isActive: true,
         requireAuth: false,

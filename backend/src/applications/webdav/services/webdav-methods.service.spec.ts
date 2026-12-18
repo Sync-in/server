@@ -83,7 +83,7 @@ describe('WebDAVMethods', () => {
       method: 'GET',
       headers: {},
       raw: { httpVersionMajor: 1 },
-      user: { id: 1, login: 'test-user', fullName: 'Test User', email: 'test-user@sync-in.com', tmpPath: '/tmp/test-user' },
+      user: { id: '1', login: 'test-user', fullName: 'Test User', email: 'test-user@sync-in.com', tmpPath: '/tmp/test-user' },
       dav: {
         url: '/webdav/test/file.txt',
         depth: '0',
@@ -391,7 +391,7 @@ describe('WebDAVMethods', () => {
       it('should unlock resource and return 204', async () => {
         vi.mocked(isPathExists).mockResolvedValue(true)
         const lock = {
-          owner: { id: 1, login: 'test-user' },
+          owner: { id: '1', login: 'test-user' },
           key: 'lock-key-123'
         } as any
         filesLockManager.removeLockByToken.mockResolvedValue([true, lock])
@@ -434,7 +434,7 @@ describe('WebDAVMethods', () => {
         filesLockManager.removeLockByToken.mockResolvedValue([
           false,
           {
-            owner: { id: 1, login: 'test-user' },
+            owner: { id: '1', login: 'test-user' },
             key: 'stale-lock-key'
           } as any
         ])
@@ -451,7 +451,7 @@ describe('WebDAVMethods', () => {
         filesLockManager.removeLockByToken.mockResolvedValue([
           false,
           {
-            owner: { id: 999, login: 'other-user' },
+            owner: { id: '999', login: 'other-user' },
             key: 'lock-key-456'
           } as any
         ])
@@ -2151,7 +2151,7 @@ describe('WebDAVMethods', () => {
 
       it('should return 403 when lock owner is different user', async () => {
         const req = createBaseRequest({
-          user: { id: 1, login: 'user1' },
+          user: { id: '1', login: 'user1' },
           dav: {
             ...createBaseRequest().dav,
             body: undefined,
@@ -2163,7 +2163,7 @@ describe('WebDAVMethods', () => {
         filesLockManager.refreshLockByToken.mockResolvedValue([
           false,
           {
-            owner: { id: 999, login: 'other-user' }
+            owner: { id: '999', login: 'other-user' }
           } as any
         ])
 
@@ -2186,7 +2186,7 @@ describe('WebDAVMethods', () => {
         })
         const res = createMockResponse()
         const mockLock = {
-          owner: { id: 1, login: 'test-user' },
+          owner: { id: '1', login: 'test-user' },
           options: { lockRoot: '/webdav/test/file.txt', lockToken: 'opaquelocktoken:abc' }
         }
         vi.spyOn(IfHeaderUtils, 'extractOneToken').mockReturnValue('opaquelocktoken:abc')
@@ -2211,7 +2211,7 @@ describe('WebDAVMethods', () => {
         })
         const res = createMockResponse()
         const mockLock = {
-          owner: { id: 1, login: 'test-user' },
+          owner: { id: '1', login: 'test-user' },
           options: { lockRoot: '/webdav/test/file.txt' }
         }
         vi.spyOn(IfHeaderUtils, 'extractOneToken').mockReturnValue('opaquelocktoken:abc')
@@ -2232,7 +2232,7 @@ describe('WebDAVMethods', () => {
         })
         const res = createMockResponse()
         vi.spyOn(IfHeaderUtils, 'extractOneToken').mockReturnValue('opaquelocktoken:abc')
-        filesLockManager.refreshLockByToken.mockResolvedValue([false, { owner: { id: 1, login: 'test-user' } } as any])
+        filesLockManager.refreshLockByToken.mockResolvedValue([false, { owner: { id: '1', login: 'test-user' } } as any])
 
         await (service as any).lockRefresh(req, res, req.space.dbFile)
 

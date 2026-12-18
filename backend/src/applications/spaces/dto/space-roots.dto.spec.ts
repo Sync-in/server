@@ -25,7 +25,7 @@ describe('spaceRootSchema', () => {
   })
 
   it('accepts persisted root and file ids beyond the safe integer limit', () => {
-    const input = { ...root, id: '18446744073709551615', owner: { id: 13, login: 'owner' }, file: { id: '9007199254740993', path: 'folder' } }
+    const input = { ...root, id: '18446744073709551615', owner: { id: '13', login: 'owner' }, file: { id: '9007199254740993', path: 'folder' } }
 
     expect(spaceRootSchema.parse(input)).toEqual(input)
   })
@@ -44,7 +44,7 @@ describe('spaceRootSchema', () => {
   })
 
   it('still rejects a fractional owner id', () => {
-    expect(spaceRootSchema.safeParse({ ...root, owner: { id: 1.5, login: 'owner' } }).success).toBe(false)
+    expect(spaceRootSchema.safeParse({ ...root, owner: { id: '1.5', login: 'owner' } }).success).toBe(false)
   })
 
   it.each([undefined, null, { id: null, path: null }])('preserves conditional validation for hidden files', (file) => {

@@ -51,7 +51,7 @@ describe(FilesContentParser.name, () => {
   })
 
   it('should return all repository paths when no filter is provided', async () => {
-    const userPaths = [{ id: 1, type: FILE_REPOSITORY.USER, paths: [{ realPath: '/users/john/files', pathPrefix: 'files/personal', isDir: true }] }]
+    const userPaths = [{ id: '1', type: FILE_REPOSITORY.USER, paths: [{ realPath: '/users/john/files', pathPrefix: 'files/personal', isDir: true }] }]
     const spacePaths = [
       { id: '2', type: FILE_REPOSITORY.SPACE, paths: [{ realPath: '/spaces/project/files', pathPrefix: 'files/project', isDir: true }] }
     ]
@@ -67,13 +67,13 @@ describe(FilesContentParser.name, () => {
   })
 
   it('should only query filtered repositories and ignore empty filters', async () => {
-    const userPaths = [{ id: 1, type: FILE_REPOSITORY.USER, paths: [{ realPath: '/users/john/files', pathPrefix: 'files/personal', isDir: true }] }]
+    const userPaths = [{ id: '1', type: FILE_REPOSITORY.USER, paths: [{ realPath: '/users/john/files', pathPrefix: 'files/personal', isDir: true }] }]
     const userPathsSpy = vi.spyOn(service as any, 'userPaths').mockResolvedValue(userPaths)
     const spacePathsSpy = vi.spyOn(service as any, 'spacePaths').mockResolvedValue([])
     const sharePathsSpy = vi.spyOn(service as any, 'sharePaths').mockResolvedValue([])
 
-    await expect(service.allPaths([1], [], [])).resolves.toEqual(userPaths)
-    expect(userPathsSpy).toHaveBeenCalledWith([1])
+    await expect(service.allPaths(['1'], [], [])).resolves.toEqual(userPaths)
+    expect(userPathsSpy).toHaveBeenCalledWith(['1'])
     expect(spacePathsSpy).not.toHaveBeenCalled()
     expect(sharePathsSpy).not.toHaveBeenCalled()
   })
@@ -85,14 +85,14 @@ describe(FilesContentParser.name, () => {
 
   it('should build user file paths and skip missing user repositories', async () => {
     mockQuery([
-      { id: 1, login: 'john' },
-      { id: 2, login: 'jane' }
+      { id: '1', login: 'john' },
+      { id: '2', login: 'jane' }
     ])
     isPathExistsSpy.mockImplementation(async (p: string) => p === UserModel.getFilesPath('john'))
 
-    await expect((service as any).userPaths([1, 2])).resolves.toEqual([
+    await expect((service as any).userPaths(['1', '2'])).resolves.toEqual([
       {
-        id: 1,
+        id: '1',
         type: FILE_REPOSITORY.USER,
         paths: [
           {

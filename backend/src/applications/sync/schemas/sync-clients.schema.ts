@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm'
 import { bigint, boolean, char, datetime, index, mysqlTable, varchar } from 'drizzle-orm/mysql-core'
-import { jsonColumn } from '../../../infrastructure/database/columns.js'
+import { bigIntColumn, jsonColumn } from '../../../infrastructure/database/columns.js'
 import { users } from '../../users/schemas/users.schema.js'
 import type { SyncClientInfo } from '../interfaces/sync-client.interface.js'
 
@@ -8,7 +8,7 @@ export const syncClients = mysqlTable(
   'sync_clients',
   {
     id: char('id', { length: 36 }).primaryKey(),
-    ownerId: bigint('ownerId', { mode: 'number', unsigned: true })
+    ownerId: bigIntColumn('ownerId', { mode: 'string', unsigned: true })
       .references(() => users.id, { onDelete: 'cascade' })
       .notNull(),
     token: char('token', { length: 36 }).notNull(),

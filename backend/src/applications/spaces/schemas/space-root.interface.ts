@@ -5,7 +5,7 @@ type SpaceRootSchema = typeof spacesRoots.$inferSelect
 export interface SpaceRoot extends SpaceRootSchema {
   alias: string
   name: string
-  ownerId: number
+  ownerId: string
   externalPath: string
   permissions: string
   createdAt: Date

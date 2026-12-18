@@ -84,7 +84,7 @@ export class FilesQuotaManager {
     }
   }
 
-  async updateStorageQuota(id: number | string, type: FILE_REPOSITORY, quota: number | null) {
+  async updateStorageQuota(id: string, type: FILE_REPOSITORY, quota: number | null) {
     const cacheKey = genQuotaCacheKey(id, type)
     const entryQuota: StorageQuota = await this.spacesQueries.cache.get(cacheKey)
     if (entryQuota && entryQuota.storageUsage !== undefined) {
@@ -101,8 +101,8 @@ export class FilesQuotaManager {
   }
 
   async updatePersonalSpacesQuota(): Promise<void>
-  async updatePersonalSpacesQuota(userId: number): Promise<StorageQuota>
-  async updatePersonalSpacesQuota(userId?: number): Promise<void | StorageQuota> {
+  async updatePersonalSpacesQuota(userId: string): Promise<StorageQuota>
+  async updatePersonalSpacesQuota(userId?: string): Promise<void | StorageQuota> {
     const props: ('id' | 'login' | 'storageUsage' | 'storageQuota')[] = ['id', 'login', 'storageUsage', 'storageQuota']
     for (const user of await this.usersQueries.selectUsers(props, [lte(users.role, USER_ROLE.USER), ...(userId ? [eq(users.id, userId)] : [])])) {
       const userPath = UserModel.getHomePath(user.login)

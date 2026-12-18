@@ -34,7 +34,7 @@ export class FilesTrashRetention {
     private readonly filesVersions: FilesVersions
   ) {}
 
-  async indexAndCleanTrash(userIds?: number[], spaceIds?: string[]): Promise<void> {
+  async indexAndCleanTrash(userIds?: string[], spaceIds?: string[]): Promise<void> {
     for (const p of await this.allPaths(userIds, spaceIds)) {
       const tableName = this.getTableName(genIndexingKey(p.id, p.type))
       if (!(await this.createTable(tableName))) {
@@ -129,7 +129,7 @@ export class FilesTrashRetention {
     return { indexedRecords, errorRecords }
   }
 
-  private async allPaths(userIds?: number[], spaceIds?: string[]): Promise<FileParseTrashRetentionPath[]> {
+  private async allPaths(userIds?: string[], spaceIds?: string[]): Promise<FileParseTrashRetentionPath[]> {
     const hasNoFilters = userIds === undefined && spaceIds === undefined
     const includeUsers = this.trashRetention.users !== false && (hasNoFilters || !!userIds?.length)
     const includeSpaces = this.trashRetention.spaces !== false && (hasNoFilters || !!spaceIds?.length)
@@ -139,7 +139,7 @@ export class FilesTrashRetention {
     return [...userPaths, ...spacePaths]
   }
 
-  private async userPaths(userIds?: number[]): Promise<FileParseTrashRetentionPath[]> {
+  private async userPaths(userIds?: string[]): Promise<FileParseTrashRetentionPath[]> {
     if (this.trashRetention.users === false) return []
     const retentionDays = this.trashRetention.users
     const paths: FileParseTrashRetentionPath[] = []

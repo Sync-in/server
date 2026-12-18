@@ -55,7 +55,7 @@ describe(FilesTrashRetention.name, () => {
   }
 
   const mockTrashPath = (files: FileTrash[] = [], type: FILE_REPOSITORY.USER | FILE_REPOSITORY.SPACE = FILE_REPOSITORY.USER, retentionDays = 30) => {
-    const repository = type === FILE_REPOSITORY.USER ? { id: 9, type } : { id: '9007199254740993', type }
+    const repository = type === FILE_REPOSITORY.USER ? { id: '9', type } : { id: '9007199254740993', type }
     vi.spyOn(service as any, 'allPaths').mockResolvedValueOnce([{ ...repository, realPath: '/trash', retentionDays }])
     vi.spyOn(service as any, 'createTable').mockResolvedValueOnce(true)
     vi.spyOn(service as any, 'parseFiles').mockReturnValueOnce(asyncGen(files))
@@ -122,7 +122,7 @@ describe(FilesTrashRetention.name, () => {
     expect(indexTrashBatchSpy.mock.calls[1][2]).toHaveLength(1)
     expect(deleteUnseenRecordsSpy).toHaveBeenCalledWith('files_trash_user_9', expect.any(String))
     expect(cleanupExpiredRecordsSpy).toHaveBeenCalledWith('files_trash_user_9', {
-      id: 9,
+      id: '9',
       type: FILE_REPOSITORY.USER,
       realPath: '/trash',
       retentionDays: 30
@@ -226,7 +226,7 @@ describe(FilesTrashRetention.name, () => {
     const deleteRecordsByIdsSpy = vi.spyOn(service as any, 'deleteRecordsByIds').mockResolvedValueOnce(1)
 
     await expect(
-      (service as any).cleanupExpiredRecords('files_trash_user_1', { id: 1, type: FILE_REPOSITORY.USER, realPath: '/trash', retentionDays: 30 })
+      (service as any).cleanupExpiredRecords('files_trash_user_1', { id: '1', type: FILE_REPOSITORY.USER, realPath: '/trash', retentionDays: 30 })
     ).resolves.toEqual({ deletedRecords: 1, errorRecords: 1 })
 
     expect(getExpiredRecordsSpy).toHaveBeenCalledTimes(3)
@@ -237,7 +237,7 @@ describe(FilesTrashRetention.name, () => {
   })
 
   it.each([
-    { type: FILE_REPOSITORY.USER, id: 9, scope: { ownerId: 9 } },
+    { type: FILE_REPOSITORY.USER, id: '9', scope: { ownerId: '9' } },
     { type: FILE_REPOSITORY.SPACE, id: '9007199254740993', scope: { spaceId: '9007199254740993' } }
   ])('should remove an expired $type trash file with its history', async ({ type, id, scope }) => {
     const trashPath = await fs.mkdtemp(path.join(os.tmpdir(), 'trash-retention-'))

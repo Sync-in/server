@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm'
-import { bigint, datetime, index, mysqlTable, tinyint, unique, varchar } from 'drizzle-orm/mysql-core'
+import { datetime, index, mysqlTable, tinyint, unique, varchar } from 'drizzle-orm/mysql-core'
 import { bigIntColumn } from '../../../infrastructure/database/columns.js'
 import { links } from '../../links/schemas/links.schema.js'
 import { groups } from '../../users/schemas/groups.schema.js'
@@ -15,12 +15,12 @@ import { spaces } from './spaces.schema.js'
 export const spacesMembers = mysqlTable(
   'spaces_members',
   {
-    id: bigint('id', { mode: 'number', unsigned: true }).autoincrement().primaryKey(),
+    id: bigIntColumn('id', { mode: 'string', unsigned: true }).autoincrement().primaryKey(),
     spaceId: bigIntColumn('spaceId', { mode: 'string', unsigned: true })
       .references(() => spaces.id, { onDelete: 'cascade' })
       .notNull(),
-    userId: bigint('userId', { mode: 'number', unsigned: true }).references(() => users.id, { onDelete: 'cascade' }),
-    groupId: bigint('groupId', { mode: 'number', unsigned: true }).references(() => groups.id, { onDelete: 'cascade' }),
+    userId: bigIntColumn('userId', { mode: 'string', unsigned: true }).references(() => users.id, { onDelete: 'cascade' }),
+    groupId: bigIntColumn('groupId', { mode: 'string', unsigned: true }).references(() => groups.id, { onDelete: 'cascade' }),
     linkId: bigIntColumn('linkId', { mode: 'string', unsigned: true }).references(() => links.id, { onDelete: 'cascade' }),
     role: tinyint('role', { unsigned: true }).default(0).notNull(),
     permissions: varchar('permissions', { length: 32 }).default(''),

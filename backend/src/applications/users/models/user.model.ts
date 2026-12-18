@@ -1,6 +1,5 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
-import { z } from 'zod'
 import type { AUTH_SESSION } from '../../../authentication/providers/auth-providers.constants.js'
 import { popFromObject } from '../../../common/shared.js'
 import { configuration } from '../../../configuration/config.environment.js'
@@ -12,71 +11,12 @@ import type { Owner } from '../interfaces/owner.interface.js'
 import type { UserPreferences } from '../interfaces/user-preferences.interface.js'
 import type { UserSecrets } from '../interfaces/user-secrets.interface.js'
 import type { User } from '../schemas/user.interface.js'
+import { cachedUserSchema, serializedUserSchema } from '../users.config.js'
 import { isSafePathSegment, validateUserId } from '../utils/login.js'
 import { normalizeUserPreferences } from '../utils/user.js'
 
-// Explicit public representation of a user. Sensitive and backend-only fields
-// such as password, secrets, externalId, impersonatedFromId and exp are
-// intentionally absent and are therefore stripped by Zod.
-const serializedUserSchema = z
-  .object({
-    id: z.number(),
-    login: z.string(),
-    email: z.string().nullable(),
-    firstName: z.string().nullable(),
-    lastName: z.string().nullable(),
-    role: z.number(),
-    language: z.string().nullable(),
-    isActive: z.boolean(),
-    preferences: z.unknown(),
-    notification: z.number(),
-    onlineStatus: z.number(),
-    permissions: z.string(),
-    storageUsage: z.number().nullable(),
-    storageQuota: z.number().nullable(),
-    storageIndexing: z.boolean(),
-    versionsEnabled: z.boolean(),
-    passwordAttempts: z.number(),
-    currentIp: z.string().nullable(),
-    lastIp: z.string().nullable(),
-    currentAccess: z.union([z.date(), z.string()]).nullable(),
-    lastAccess: z.union([z.date(), z.string()]).nullable(),
-    createdAt: z.union([z.date(), z.string()]),
-    impersonatedClientId: z.string(),
-    clientId: z.string(),
-    fullName: z.string(),
-    impersonated: z.boolean(),
-    authSession: z.unknown(),
-    avatarBase64: z.string()
-  })
-  .partial()
-  .extend({
-    applications: z.array(z.string()),
-    // Computed getters are not enumerable class properties, so they must be
-    // explicitly included in the serialized representation.
-    isAdmin: z.boolean(),
-    isUser: z.boolean(),
-    isGuest: z.boolean(),
-    isLink: z.boolean(),
-    quotaIsExceeded: z.boolean(),
-    twoFaEnabled: z.boolean(),
-    appPasswords: z.number()
-  })
-
-// Derived getters are recomputed when the cached data creates a new UserModel.
-// twoFaEnabled is retained because it is needed to restore the corresponding
-// public authentication state without caching the underlying secret.
-const cachedUserSchema = serializedUserSchema.omit({
-  isAdmin: true,
-  isUser: true,
-  isGuest: true,
-  isLink: true,
-  quotaIsExceeded: true,
-  appPasswords: true
-})
-
 export class UserModel implements Omit<User, 'password' | 'permissions'> {
-  id!: number
+  id!: string
   login!: string
   email!: string
   firstName!: string | null
@@ -103,7 +43,7 @@ export class UserModel implements Omit<User, 'password' | 'permissions'> {
   password?: string
   secrets!: UserSecrets | null
   // Backend-only impersonation source; never exposed in the public representation.
-  impersonatedFromId?: number
+  impersonatedFromId?: string
   impersonatedClientId?: string
   // used for desktop|cmd app
   clientId?: string
@@ -201,13 +141,13 @@ export class UserModel implements Omit<User, 'password' | 'permissions'> {
     return homePath
   }
 
-  static getDeletedHomePath(userLogin: string, userId: number): string {
+  static getDeletedHomePath(userLogin: string, userId: string): string {
     if (!isSafePathSegment(userLogin)) {
       throw new Error('Deleted user login must be a single path segment')
     }
     validateUserId(userId)
     const basePath = configuration.applications.files.deletedUsersPath
-    const homePath = path.resolve(basePath, userLogin, String(userId))
+    const homePath = path.resolve(basePath, userLogin, userId)
     if (!isPathInside(basePath, homePath)) {
       throw new Error('Deleted user path resolves outside deleted user data directory')
     }
@@ -226,17 +166,17 @@ export class UserModel implements Omit<User, 'password' | 'permissions'> {
     return path.join(UserModel.getHomePath(userLogin), USER_TMP_DIRECTORY)
   }
 
-  static getLinkHomePath(userId: number): string {
+  static getLinkHomePath(userId: string): string {
     validateUserId(userId)
     const basePath = configuration.applications.files.linksPath
-    const homePath = path.resolve(basePath, String(userId))
+    const homePath = path.resolve(basePath, userId)
     if (!isPathInside(basePath, homePath)) {
       throw new Error('Link user id resolves outside link data directory')
     }
     return homePath
   }
 
-  static getLinkTmpPath(userId: number): string {
+  static getLinkTmpPath(userId: string): string {
     return path.join(UserModel.getLinkHomePath(userId), USER_TMP_DIRECTORY)
   }
 

@@ -124,7 +124,7 @@ describe(SpacesManager.name, () => {
     const createOrUpdateSpaceDto = createOrUpdateSpaceSchema.parse({
       name: '../../../foo/..bar',
       alias: '../../bar.',
-      managers: [spaceMemberSchema.parse({ id: 0, type: MEMBER_TYPE.USER })]
+      managers: [spaceMemberSchema.parse({ id: userTest.id, type: MEMBER_TYPE.USER })]
     })
     expect(createOrUpdateSpaceDto.name).toEqual('foobar')
     expect(createOrUpdateSpaceDto.alias).toEqual('bar')
@@ -239,7 +239,7 @@ describe(SpacesManager.name, () => {
         alias: 'document',
         name: 'document',
         file: { id: null, path: '/foo', inTrash: false },
-        owner: { id: 0, login: userTest.login },
+        owner: { id: userTest.id, login: userTest.login },
         permissions: SPACE_ALL_OPERATIONS
       }
     }
@@ -268,7 +268,7 @@ describe(SpacesManager.name, () => {
   })
 
   it('should get a space with admin-or-manager access check', async () => {
-    const admin = { id: 99, isAdmin: true } as UserModel
+    const admin = { id: '99', isAdmin: true } as UserModel
     const space = { id: '9007199254740993', alias: 'space-5', roots: [] }
     const spy = vi.spyOn(spacesQueries, 'getSpaceAsAdminOrManager').mockResolvedValueOnce(space as any)
 

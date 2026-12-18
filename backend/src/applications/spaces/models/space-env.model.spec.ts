@@ -4,7 +4,7 @@ import { SPACE_ALIAS, SPACE_ALL_OPERATIONS, SPACE_OPERATION, SPACE_REPOSITORY, S
 import { SpaceEnv } from './space-env.model.js'
 
 describe(SpaceEnv.name, () => {
-  const user = { id: 7, login: 'john' } as UserModel
+  const user = { id: '7', login: 'john' } as UserModel
 
   function createSpace(props: Partial<SpaceEnv> = {}, rootAlias: string | null = '', mustHaveRoot = true): SpaceEnv {
     return new SpaceEnv(

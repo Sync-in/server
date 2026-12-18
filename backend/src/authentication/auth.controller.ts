@@ -5,7 +5,7 @@ import { UserHaveRole } from '../applications/users/decorators/roles.decorator.j
 import { GetUser } from '../applications/users/decorators/user.decorator.js'
 import { UserRolesGuard } from '../applications/users/guards/roles.guard.js'
 import { UserModel } from '../applications/users/models/user.model.js'
-import { integerFromStringSchema } from '../configuration/config.schema.js'
+import { unsignedBigIntIdSchema } from '../infrastructure/database/identifiers.js'
 import { AvailabilitySkip } from '../infrastructure/availability/availability.decorator.js'
 import { AuthManager } from './auth.service.js'
 import { ACCESS_KEY, TOKEN_PATHS } from './constants/auth.js'
@@ -136,7 +136,7 @@ export class AuthController {
   @Post(`${AUTH_ROUTE.TWO_FA_BASE}/${AUTH_ROUTE.TWO_FA_ADMIN_RESET_USER}/:id`)
   @UseGuards(AuthRateLimitGuard, UserRolesGuard, AuthTwoFaVerificationGuard)
   @UserHaveRole(USER_ROLE.ADMINISTRATOR)
-  twoFaReset(@Param('id', { schema: integerFromStringSchema }) userId: number): Promise<TwoFaVerifyResult> {
+  twoFaReset(@Param('id', { schema: unsignedBigIntIdSchema }) userId: string): Promise<TwoFaVerifyResult> {
     return this.authProvider2FA.adminResetUserTwoFa(userId)
   }
 }

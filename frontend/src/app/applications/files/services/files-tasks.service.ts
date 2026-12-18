@@ -57,7 +57,7 @@ export class FilesTasksService {
       msg: { success: 'Decompression done', failed: 'Decompression failed' }
     }
   }
-  private currentUserId: number
+  private currentUserId: string
   private readonly cancellingTasks = signal<ReadonlySet<string>>(new Set())
   private uploadCancellationHandlers = new Map<string, () => void>()
   private loadSubscription: Subscription = null

@@ -62,9 +62,9 @@ describe(FilesManager.name, () => {
     convertLockToFileLockProps: Mock
   }
 
-  const user = { id: 7, login: 'john', tmpPath: '/data/users/john/tmp', preferences: { showHiddenFiles: false } } as any
+  const user = { id: '7', login: 'john', tmpPath: '/data/users/john/tmp', preferences: { showHiddenFiles: false } } as any
   const targetTmpRoot = '/data/users/john/tmp'
-  const targetTrashDbScope = { ownerId: 7, spaceId: null, spaceExternalRootId: null, shareExternalId: null, inTrash: true }
+  const targetTrashDbScope = { ownerId: '7', spaceId: null, spaceExternalRootId: null, shareExternalId: null, inTrash: true }
   const temporaryPath = (operation: FILE_OPERATION, executionId: string, name: string, parentPath = targetTmpRoot, userId = user.id): string =>
     path.join(parentPath, `${filesUtils.temporaryFilePrefix(userId, operation, executionId)}${path.basename(name)}`)
 
@@ -77,7 +77,7 @@ describe(FilesManager.name, () => {
       url: 'files/personal/file.txt',
       realPath: '/data/users/john/files/file.txt',
       realBasePath: '/data/users/john/files',
-      dbFile: { ownerId: 7, path: 'file.txt', inTrash: false },
+      dbFile: { ownerId: '7', path: 'file.txt', inTrash: false },
       inPersonalSpace: true,
       inTrashRepository: false,
       quotaIsExceeded: false,
@@ -104,7 +104,7 @@ describe(FilesManager.name, () => {
       url: 'trash/personal/file.txt',
       realPath: '/data/users/john/trash/file.txt',
       realBasePath: '/data/users/john/trash',
-      dbFile: { ownerId: 7, path: 'file.txt', inTrash: true },
+      dbFile: { ownerId: '7', path: 'file.txt', inTrash: true },
       inTrashRepository: true,
       ...overrides
     })
@@ -164,7 +164,7 @@ describe(FilesManager.name, () => {
       getLocksByPath: vi.fn().mockResolvedValue([]),
       isSameLockResource: vi.fn().mockReturnValue(false),
       prepareCleanup: vi.fn().mockImplementation(async () => makeLockCleanup()),
-      convertLockToFileLockProps: vi.fn().mockReturnValue({ owner: { id: 7, login: 'john' }, app: 'Sync-in', isExclusive: true })
+      convertLockToFileLockProps: vi.fn().mockReturnValue({ owner: { id: '7', login: 'john' }, app: 'Sync-in', isExclusive: true })
     }
 
     const module: TestingModule = await Test.createTestingModule({
@@ -433,7 +433,7 @@ describe(FilesManager.name, () => {
 
       expect(checksum).toBe('sha256-abc')
       expect(filesVersions.prepareWrite).not.toHaveBeenCalled()
-      expect(filesLockManager.checkConflicts).toHaveBeenCalledWith(space.dbFile, DEPTH.RESOURCE, { userId: 7, lockTokens: ['token'] })
+      expect(filesLockManager.checkConflicts).toHaveBeenCalledWith(space.dbFile, DEPTH.RESOURCE, { userId: '7', lockTokens: ['token'] })
       expect(filesLockManager.create).not.toHaveBeenCalled()
       expect(filesUtils.writeUploadFromStreamAndChecksum).toHaveBeenCalledWith(
         space.realPath,
@@ -590,7 +590,7 @@ describe(FilesManager.name, () => {
       const space = makeSpace({
         url: 'files/personal/folder',
         realPath: '/data/users/john/files/folder',
-        dbFile: { ownerId: 7, path: 'folder', inTrash: false }
+        dbFile: { ownerId: '7', path: 'folder', inTrash: false }
       })
       const parentPath = path.dirname(space.realPath)
       const destination = path.join(space.realPath, 'new.txt')
@@ -657,7 +657,7 @@ describe(FilesManager.name, () => {
       const space = makeSpace({
         url: 'files/personal/report.txt',
         realPath: '/data/users/john/files/report.txt',
-        dbFile: { ownerId: 7, path: 'report.txt' }
+        dbFile: { ownerId: '7', path: 'report.txt' }
       })
       setPathExists({ [path.dirname(space.realPath)]: true, [space.realPath]: true, [user.tmpPath]: true }, false)
       vi.mocked(filesUtils.isPathIsDir).mockImplementation(async (p: string) => p === path.dirname(space.realPath))
@@ -692,7 +692,7 @@ describe(FilesManager.name, () => {
       const space = makeSpace({
         url: 'files/personal/report.txt',
         realPath: '/data/users/john/files/report.txt',
-        dbFile: { ownerId: 7, path: 'report.txt' }
+        dbFile: { ownerId: '7', path: 'report.txt' }
       })
       const emitSpy = vi.spyOn(FileEvent, 'emit')
       setPathExists({ [path.dirname(space.realPath)]: true, [space.realPath]: false }, false)
@@ -754,7 +754,7 @@ describe(FilesManager.name, () => {
       const space = makeSpace({
         url: 'files/personal/folder',
         realPath: '/data/users/john/files/folder',
-        dbFile: { ownerId: 7, path: 'folder', inTrash: false }
+        dbFile: { ownerId: '7', path: 'folder', inTrash: false }
       })
       const partFileName = 'folder/file.txt'
       const dstDir = space.realPath
@@ -803,7 +803,7 @@ describe(FilesManager.name, () => {
       const space = makeSpace({
         url: 'files/personal/folder',
         realPath: '/data/users/john/files/folder',
-        dbFile: { ownerId: 7, path: 'folder', inTrash: false },
+        dbFile: { ownerId: '7', path: 'folder', inTrash: false },
         storageQuota: 5,
         storageUsage: 0
       })
@@ -1050,7 +1050,7 @@ describe(FilesManager.name, () => {
       const space = makeSpace({
         url: 'files/personal/too-big.bin',
         realPath: '/data/users/john/files/too-big.bin',
-        dbFile: { ownerId: 7, path: 'too-big.bin', inTrash: false }
+        dbFile: { ownerId: '7', path: 'too-big.bin', inTrash: false }
       })
       const dstFile = space.realPath
       const file = Readable.from(['content']) as Readable & { truncated: boolean }
@@ -1136,7 +1136,7 @@ describe(FilesManager.name, () => {
       const space = makeSpace({
         url: `files/personal/${targetName}`,
         realPath: path.join('/data/users/john/files', targetName),
-        dbFile: { ownerId: 7, path: targetName, inTrash: false }
+        dbFile: { ownerId: '7', path: targetName, inTrash: false }
       })
       const file = Readable.from(['content'])
       const error = new Error('move failed')
@@ -1173,7 +1173,7 @@ describe(FilesManager.name, () => {
       const space = makeSpace({
         url: 'files/personal/folder',
         realPath: '/data/users/john/files/folder',
-        dbFile: { ownerId: 7, path: 'folder', inTrash: false }
+        dbFile: { ownerId: '7', path: 'folder', inTrash: false }
       })
       const partFileName = 'folder/file.txt'
       const dstDir = space.realPath
@@ -1227,7 +1227,7 @@ describe(FilesManager.name, () => {
 
       await service.touch(user, space, 111)
 
-      expect(filesLockManager.checkConflicts).toHaveBeenCalledWith(space.dbFile, DEPTH.RESOURCE, { userId: 7 })
+      expect(filesLockManager.checkConflicts).toHaveBeenCalledWith(space.dbFile, DEPTH.RESOURCE, { userId: '7' })
       expect(filesUtils.touchFile).toHaveBeenCalledWith(space.realPath, 111)
     })
   })
@@ -1322,7 +1322,7 @@ describe(FilesManager.name, () => {
 
       await service.mkDir(user, space, false, { depth: DEPTH.INFINITY, lockTokens: ['lt1'] })
 
-      expect(filesLockManager.checkConflicts).toHaveBeenCalledWith(space.dbFile, DEPTH.INFINITY, { userId: 7, lockTokens: ['lt1'] })
+      expect(filesLockManager.checkConflicts).toHaveBeenCalledWith(space.dbFile, DEPTH.INFINITY, { userId: '7', lockTokens: ['lt1'] })
       expect(filesVersions.createWithHistory).toHaveBeenCalledWith(user, space, expect.any(Function))
       expect(filesUtils.makeDir).toHaveBeenCalledWith('/data/users/john/files/folder', false)
     })
@@ -1392,7 +1392,7 @@ describe(FilesManager.name, () => {
             url: 'files/personal/src.txt',
             realPath: '/data/users/john/files/src.txt',
             realBasePath: '/data/users/john/files',
-            dbFile: { ownerId: 7, path: 'src.txt', inTrash: false }
+            dbFile: { ownerId: '7', path: 'src.txt', inTrash: false }
           })
           return service.copyMove(user, src, space, false)
         }
@@ -1411,14 +1411,14 @@ describe(FilesManager.name, () => {
         url: 'files/personal/src.txt',
         realPath: '/data/users/john/files/src.txt',
         realBasePath: '/data/users/john/files',
-        dbFile: { ownerId: 7, path: 'src.txt', inTrash: false }
+        dbFile: { ownerId: '7', path: 'src.txt', inTrash: false }
       })
       const dst = makeSpace({
         id: '',
         url: 'files/personal/dst.txt',
         realPath: '/data/users/john/files/dst.txt',
         realBasePath: '/data/users/john/files',
-        dbFile: { ownerId: 7, path: 'dst.txt', inTrash: false },
+        dbFile: { ownerId: '7', path: 'dst.txt', inTrash: false },
         storageQuota: null
       })
       setPathExists(
@@ -1434,7 +1434,7 @@ describe(FilesManager.name, () => {
 
       await service.copyMove(user, src, dst, false)
 
-      expect(filesLockManager.checkConflicts).toHaveBeenCalledWith(dst.dbFile, DEPTH.RESOURCE, { userId: 7, lockTokens: undefined })
+      expect(filesLockManager.checkConflicts).toHaveBeenCalledWith(dst.dbFile, DEPTH.RESOURCE, { userId: '7', lockTokens: undefined })
       expect(filesVersions.createWithHistory).toHaveBeenCalledWith(user, dst, expect.any(Function))
       expect(filesUtils.copyFiles).toHaveBeenCalledWith(src.realPath, dst.realPath, false, false)
       expect(filesTasksTransfer.copy).not.toHaveBeenCalled()
@@ -1562,11 +1562,11 @@ describe(FilesManager.name, () => {
       it('should require only modify when copying over an existing file', async () => {
         const src = makeSpace({
           realPath: '/data/users/john/files/src.txt',
-          dbFile: { ownerId: 7, path: 'src.txt', inTrash: false }
+          dbFile: { ownerId: '7', path: 'src.txt', inTrash: false }
         })
         const dst = makeSpace({
           realPath: '/data/users/john/files/dst.txt',
-          dbFile: { ownerId: 7, path: 'dst.txt', inTrash: false }
+          dbFile: { ownerId: '7', path: 'dst.txt', inTrash: false }
         })
         prepareFileTransfer(src.realPath, dst.realPath, true)
         vi.mocked(spacesPermsUtils.haveSpaceEnvPermissions).mockImplementation((_space, permission) => permission === SPACE_OPERATION.MODIFY)
@@ -1626,7 +1626,7 @@ describe(FilesManager.name, () => {
         url: 'files/personal/src.txt',
         realPath: '/src-base/src.txt',
         realBasePath: '/src-base',
-        dbFile: { ownerId: 7, path: 'src.txt', inTrash: false }
+        dbFile: { ownerId: '7', path: 'src.txt', inTrash: false }
       })
       const dst = makeSpace({
         id: '22',
@@ -1669,11 +1669,11 @@ describe(FilesManager.name, () => {
       it('should clean exact and descendant source locks after moving a directory', async () => {
         const src = makeSpace({
           realPath: '/data/users/john/files/source',
-          dbFile: { ownerId: 7, path: 'source', inTrash: false }
+          dbFile: { ownerId: '7', path: 'source', inTrash: false }
         })
         const dst = makeSpace({
           realPath: '/data/users/john/files/destination',
-          dbFile: { ownerId: 7, path: 'destination', inTrash: false }
+          dbFile: { ownerId: '7', path: 'destination', inTrash: false }
         })
         const sourceLockCleanup = makeLockCleanup()
         setPathExists(
@@ -1701,12 +1701,12 @@ describe(FilesManager.name, () => {
         const src = makeSpace({
           url: 'files/personal/code.ts',
           realPath: '/data/users/john/files/code.ts',
-          dbFile: { ownerId: 7, path: 'code.ts', inTrash: false }
+          dbFile: { ownerId: '7', path: 'code.ts', inTrash: false }
         })
         const dst = makeSpace({
           url: 'files/personal/code.TS',
           realPath: '/data/users/john/files/code.TS',
-          dbFile: { ownerId: 7, path: 'code.TS', inTrash: false }
+          dbFile: { ownerId: '7', path: 'code.TS', inTrash: false }
         })
         prepareFileTransfer(src.realPath, dst.realPath, true)
         filesLockManager.isSameLockResource.mockReturnValueOnce(true)
@@ -1725,7 +1725,7 @@ describe(FilesManager.name, () => {
         const src = makeSpace({
           url: 'files/personal/report.txt',
           realPath: '/data/Roots/report.txt',
-          dbFile: { ownerId: 7, path: 'report.txt', inTrash: false }
+          dbFile: { ownerId: '7', path: 'report.txt', inTrash: false }
         })
         const dst = makeSpace({
           url: 'files/project/report.txt',
@@ -1930,13 +1930,13 @@ describe(FilesManager.name, () => {
       const src = makeSpace({
         url: 'files/source/src.txt',
         realPath: '/src-base/src.txt',
-        dbFile: { ownerId: 7, path: 'src.txt', inTrash: false },
+        dbFile: { ownerId: '7', path: 'src.txt', inTrash: false },
         ...(taskMove && { task: { id: 'task-move', type: FILE_OPERATION.MOVE, cacheKey: 'task-move', props: {} } })
       })
       const dst = makeSpace({
         url: 'files/destination/dst.txt',
         realPath: '/dst-base/dst.txt',
-        dbFile: { ownerId: 7, path: 'dst.txt', inTrash: false }
+        dbFile: { ownerId: '7', path: 'dst.txt', inTrash: false }
       })
       const signal = taskMove ? new AbortController().signal : undefined
       const cause = new Error('cleanup failed')
@@ -1969,12 +1969,12 @@ describe(FilesManager.name, () => {
     it('should use the regular move path for a non-cancellable move task', async () => {
       const src = makeSpace({
         realPath: '/data/users/john/files/src.txt',
-        dbFile: { ownerId: 7, path: 'src.txt', inTrash: false },
+        dbFile: { ownerId: '7', path: 'src.txt', inTrash: false },
         task: { id: 'task-move', type: FILE_OPERATION.MOVE, cacheKey: 'task-move', props: {} }
       })
       const dst = makeSpace({
         realPath: '/data/users/john/files/dst.txt',
-        dbFile: { ownerId: 7, path: 'dst.txt', inTrash: false }
+        dbFile: { ownerId: '7', path: 'dst.txt', inTrash: false }
       })
       prepareFileTransfer(src.realPath, dst.realPath)
 
@@ -1987,11 +1987,11 @@ describe(FilesManager.name, () => {
     it.each([false, true])('should track a direct copy overwrite without deleting the destination (mtime failure: %s)', async (mtimeFails) => {
       const src = makeSpace({
         realPath: '/data/users/john/files/src.txt',
-        dbFile: { ownerId: 7, path: 'src.txt', inTrash: false }
+        dbFile: { ownerId: '7', path: 'src.txt', inTrash: false }
       })
       const dst = makeSpace({
         realPath: '/data/users/john/files/dst.txt',
-        dbFile: { ownerId: 7, path: 'dst.txt', inTrash: false }
+        dbFile: { ownerId: '7', path: 'dst.txt', inTrash: false }
       })
       prepareFileTransfer(src.realPath, dst.realPath, true)
       const deleteSpy = vi.spyOn(service, 'delete').mockResolvedValueOnce(undefined)
@@ -2022,12 +2022,12 @@ describe(FilesManager.name, () => {
     it('should preserve the existing destination during a file overwrite task', async () => {
       const src = makeSpace({
         realPath: '/data/users/john/files/src.txt',
-        dbFile: { ownerId: 7, path: 'src.txt', inTrash: false },
+        dbFile: { ownerId: '7', path: 'src.txt', inTrash: false },
         task: { id: 'task-copy', type: FILE_OPERATION.COPY, cacheKey: 'task-copy', props: {} }
       })
       const dst = makeSpace({
         realPath: '/data/users/john/files/dst.txt',
-        dbFile: { ownerId: 7, path: 'dst.txt', inTrash: false }
+        dbFile: { ownerId: '7', path: 'dst.txt', inTrash: false }
       })
       prepareFileTransfer(src.realPath, dst.realPath, true)
       const deleteSpy = vi.spyOn(service, 'delete').mockResolvedValueOnce(undefined)
@@ -2052,12 +2052,12 @@ describe(FilesManager.name, () => {
     it('should delete an existing directory before publishing a copy task', async () => {
       const src = makeSpace({
         realPath: '/data/users/john/files/src.txt',
-        dbFile: { ownerId: 7, path: 'src.txt', inTrash: false },
+        dbFile: { ownerId: '7', path: 'src.txt', inTrash: false },
         task: { id: 'task-copy', type: FILE_OPERATION.COPY, cacheKey: 'task-copy', props: {} }
       })
       const dst = makeSpace({
         realPath: '/data/users/john/files/destination',
-        dbFile: { ownerId: 7, path: 'destination', inTrash: false }
+        dbFile: { ownerId: '7', path: 'destination', inTrash: false }
       })
       setPathExists({ [src.realPath]: true, [path.dirname(dst.realPath)]: true, [dst.realPath]: true }, false)
       vi.mocked(filesUtils.isPathIsDir).mockResolvedValueOnce(false).mockResolvedValueOnce(true)
@@ -2299,7 +2299,7 @@ describe(FilesManager.name, () => {
     it('should update the database before reporting an abortable delete source cleanup failure', async () => {
       const space = makeSpace({
         realPath: '/data/users/john/files/document.txt',
-        dbFile: { ownerId: 7, path: 'documents/document.txt', inTrash: false },
+        dbFile: { ownerId: '7', path: 'documents/document.txt', inTrash: false },
         task: { id: 'task-delete', type: FILE_OPERATION.DELETE, cacheKey: 'task-delete', props: {} }
       })
       const trashFile = '/data/users/john/trash/documents/document.txt'
@@ -2319,7 +2319,7 @@ describe(FilesManager.name, () => {
     it('should keep the regular move path outside a task context', async () => {
       const space = makeSpace({
         realPath: '/data/users/john/files/document.txt',
-        dbFile: { ownerId: 7, path: 'documents/document.txt', inTrash: false }
+        dbFile: { ownerId: '7', path: 'documents/document.txt', inTrash: false }
       })
       const trashFile = '/data/users/john/trash/documents/document.txt'
       prepareFileTransfer(space.realPath, trashFile)
@@ -2406,7 +2406,7 @@ describe(FilesManager.name, () => {
 
     it('should throw conflict when lock cannot be created', async () => {
       const space = makeSpace()
-      filesLockManager.create.mockResolvedValueOnce([false, { key: 'other', owner: { id: 99 } }])
+      filesLockManager.create.mockResolvedValueOnce([false, { key: 'other', owner: { id: '99' } }])
 
       await expect(service.downloadFromUrl(user, space, { url: 'https://example.org/file.txt' })).rejects.toBeInstanceOf(LockConflict)
     })
@@ -2582,7 +2582,7 @@ describe(FilesManager.name, () => {
       const space = makeTrashSpace({
         url: 'trash/personal/source.txt',
         realPath: '/data/users/john/trash/source.txt',
-        dbFile: { ownerId: 7, path: 'source.txt', inTrash: true },
+        dbFile: { ownerId: '7', path: 'source.txt', inTrash: true },
         task: compressionTask()
       })
       const dto = {
@@ -2867,19 +2867,19 @@ describe(FilesManager.name, () => {
     it('unlock should remove owned locks and reject stale or foreign locks', async () => {
       const space = makeSpace()
       vi.mocked(filesUtils.isPathExists).mockResolvedValue(true)
-      filesLockManager.getLocksByPath.mockResolvedValueOnce([{ key: 'l1', owner: { id: 7 } }])
+      filesLockManager.getLocksByPath.mockResolvedValueOnce([{ key: 'l1', owner: { id: '7' } }])
 
       await service.unlock(user, space)
       expect(filesLockManager.removeLock).toHaveBeenCalledWith(space.dbFile, expect.objectContaining({ key: 'l1' }))
 
-      const staleLock = { key: 'stale', owner: { id: 7 } }
+      const staleLock = { key: 'stale', owner: { id: '7' } }
       filesLockManager.getLocksByPath.mockResolvedValueOnce([staleLock])
       filesLockManager.removeLock.mockResolvedValueOnce(false)
       await expect(service.unlock(user, space)).rejects.toEqual(new LockConflict(staleLock as any, 'Conflicting lock'))
 
-      filesLockManager.getLocksByPath.mockResolvedValueOnce([{ key: 'l2', owner: { id: 99, login: 'alice' } }])
+      filesLockManager.getLocksByPath.mockResolvedValueOnce([{ key: 'l2', owner: { id: '99', login: 'alice' } }])
       await expect(service.unlock(user, space)).rejects.toEqual(
-        new LockConflict({ key: 'l2', owner: { id: 99, login: 'alice' } } as any, 'Conflicting lock')
+        new LockConflict({ key: 'l2', owner: { id: '99', login: 'alice' } } as any, 'Conflicting lock')
       )
     })
 
@@ -2888,10 +2888,10 @@ describe(FilesManager.name, () => {
       filesLockManager.getLocksByPath.mockResolvedValueOnce([])
       await expect(service.unlockRequest(user, space)).rejects.toEqual(new FileError(HttpStatus.NOT_FOUND, 'Lock not found'))
 
-      filesLockManager.getLocksByPath.mockResolvedValueOnce([{ key: 'l3', owner: { id: 42 } }])
+      filesLockManager.getLocksByPath.mockResolvedValueOnce([{ key: 'l3', owner: { id: '42' } }])
       await service.unlockRequest(user, space)
       expect(notificationsManager.create).toHaveBeenCalledWith(
-        [42],
+        ['42'],
         expect.objectContaining({ element: 'file.txt', url: 'files/personal' }),
         expect.objectContaining({ author: user })
       )

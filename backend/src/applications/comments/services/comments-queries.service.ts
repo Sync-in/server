@@ -30,7 +30,7 @@ export class CommentsQueries {
     private readonly sharesQueries: SharesQueries
   ) {}
 
-  getComments(userId: number, isFileOwner: boolean, fromFileId?: string | null, fromCommentId?: string | null): Promise<Comment[]> {
+  getComments(userId: string, isFileOwner: boolean, fromFileId?: string | null, fromCommentId?: string | null): Promise<Comment[]> {
     let where: SQL
     if (fromFileId) {
       where = eq(comments.fileId, fromFileId)
@@ -53,11 +53,11 @@ export class CommentsQueries {
     return fromCommentId ? query.limit(1) : query
   }
 
-  async createComment(userId: number, fileId: string, content: string): Promise<Comment['id']> {
+  async createComment(userId: string, fileId: string, content: string): Promise<Comment['id']> {
     return dbGetInsertedUnsignedId(await this.db.insert(comments).values({ userId, fileId, content }))
   }
 
-  async updateComment(userId: number, commentId: string, fileId: string, content: string): Promise<boolean> {
+  async updateComment(userId: string, commentId: string, fileId: string, content: string): Promise<boolean> {
     return dbCheckAffectedRows(
       await this.db
         .update(comments)
@@ -69,7 +69,7 @@ export class CommentsQueries {
     )
   }
 
-  async deleteComment(userId: number, commentId: string, fileId: string, isFileOwner: boolean): Promise<boolean> {
+  async deleteComment(userId: string, commentId: string, fileId: string, isFileOwner: boolean): Promise<boolean> {
     return dbCheckAffectedRows(
       await this.db
         .delete(comments)
@@ -80,7 +80,7 @@ export class CommentsQueries {
     )
   }
 
-  membersToNotify(fromUserId: number, fileId: string): Promise<UserMailNotification[]> {
+  membersToNotify(fromUserId: string, fileId: string): Promise<UserMailNotification[]> {
     /* lists the owner of the file and the users who have commented on it */
     const select: Record<keyof UserMailNotification, any> = {
       id: users.id,
@@ -101,7 +101,7 @@ export class CommentsQueries {
     return union(fromComments, fromFile) as any
   }
 
-  getRecentsFromShares(userId: number, shareIds: string[], limit: number) {
+  getRecentsFromShares(userId: string, shareIds: string[], limit: number) {
     const shareFile: any = alias(files, 'shareFile')
     const shareFilePath = filePathSQL(shareFile)
     const externalShareTargets = this.db
@@ -167,7 +167,7 @@ export class CommentsQueries {
       .limit(limit)
   }
 
-  getRecentsFromPersonal(userId: number, limit: number) {
+  getRecentsFromPersonal(userId: string, limit: number) {
     return this.db
       .select({
         id: comments.id,
@@ -197,7 +197,7 @@ export class CommentsQueries {
       .limit(limit)
   }
 
-  getRecentsFromSpaces(userId: number, spaceIds: string[], limit: number) {
+  getRecentsFromSpaces(userId: string, spaceIds: string[], limit: number) {
     const spaceRootFile: any = alias(files, 'spaceRootFile')
     const spaceRootFilePath = filePathSQL(spaceRootFile)
     const fileFromSpaceRoot = or(
@@ -222,7 +222,7 @@ export class CommentsQueries {
           path: sql<string>`
           CONCAT_WS('/', 
             IF (${files.inTrash} = 0, ${SPACE_REPOSITORY.FILES}, ${SPACE_REPOSITORY.TRASH}),
-            IF (${files.ownerId} = ${userId}, ${SPACE_ALIAS.PERSONAL}, ${spaces.alias}),
+            IF (${files.ownerId} = ${BigInt(userId)}, ${SPACE_ALIAS.PERSONAL}, ${spaces.alias}),
             IF (${fileFromSpaceRoot},
                 IF (${files.id} = ${spaceRootFile.id}, NULL, IF (${files.path} = '.', NULL, ${replacePathPrefix(files.path, spaceRootFilePath, spacesRoots.alias)})),
                 NULLIF(CONCAT_WS('/', IF (${files.spaceExternalRootId} = ${spacesRoots.id}, ${spacesRoots.alias}, NULL), IF (${files.path} = '.', NULL, ${files.path})), '')
@@ -230,9 +230,9 @@ export class CommentsQueries {
           )`.as('path'),
           mime: files.mime,
           inTrash: sql<number>`${files.inTrash}`.as('inTrash'),
-          fromSpace: sql<number>`IF (${files.ownerId} = ${userId}, 0, 1)`.as('fromSpace'),
+          fromSpace: sql<number>`IF (${files.ownerId} = ${BigInt(userId)}, 0, 1)`.as('fromSpace'),
           fromShare: sql<number>`0`.as('fromShare'),
-          displayRootName: sql<string>`IF (${files.ownerId} = ${userId}, NULL, ${spaces.name})`.as('displayRootName')
+          displayRootName: sql<string>`IF (${files.ownerId} = ${BigInt(userId)}, NULL, ${spaces.name})`.as('displayRootName')
         }
       } satisfies Record<keyof CommentRecent, any>)
       .from(spaces)

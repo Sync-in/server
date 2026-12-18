@@ -1,6 +1,7 @@
 import { toErrorMessage } from '../../../../common/errors.js'
 import { HttpException, HttpStatus, Inject, Injectable, Logger } from '@nestjs/common'
 import { and, desc, eq, getTableColumns, inArray, isNotNull, isNull, notLike, or, sql, SQL } from 'drizzle-orm'
+import { isProvisionalId } from '../../../../common/shared.js'
 import { DB_TOKEN_PROVIDER } from '../../../../infrastructure/database/constants.js'
 import { isValidUnsignedBigIntId } from '../../../../infrastructure/database/identifiers.js'
 import { type DBSchema } from '../../../../infrastructure/database/interfaces/database.interface.js'
@@ -25,7 +26,7 @@ import type { File } from '../schemas/file.interface.js'
 import { filesFavorites } from '../../favorites/schemas/files-favorites.schema.js'
 import { filesRecents } from '../../recents/schemas/files-recents.schema.js'
 import { childFilesMatch, childFilesReplacePath, childPathMatch, filePathSQL, files } from '../schemas/files.schema.js'
-import { assertValidFileReferenceId, dirName, fileName, isPathInside, isProvisionalFileId } from '../utils/files.js'
+import { assertValidFileReferenceId, dirName, fileName, isPathInside } from '../utils/files.js'
 
 @Injectable()
 export class FilesQueries {
@@ -33,7 +34,7 @@ export class FilesQueries {
 
   constructor(@Inject(DB_TOKEN_PROVIDER) private readonly db: DBSchema) {}
 
-  browseFiles(userId: number, context: SpaceBrowseContext, details: SpaceBrowseDetails): Promise<FileProps[]> {
+  browseFiles(userId: string, context: SpaceBrowseContext, details: SpaceBrowseDetails): Promise<FileProps[]> {
     const withSpaces = !!details && context.inPersonalSpace
     const q = this.db
       .select({
@@ -90,7 +91,7 @@ export class FilesQueries {
     return q as Promise<FileProps[]>
   }
 
-  async getUserFile(userId: number, fileId: string): Promise<Pick<File, 'id' | 'path'> | null> {
+  async getUserFile(userId: string, fileId: string): Promise<Pick<File, 'id' | 'path'> | null> {
     if (isValidUnsignedBigIntId(fileId)) {
       const [fileInDB] = await this.db
         .select({ id: files.id, path: filePathSQL(files) })
@@ -102,9 +103,9 @@ export class FilesQueries {
     return null
   }
 
-  async getOrCreateUserFile(userId: number, file: FileProps): Promise<string> {
+  async getOrCreateUserFile(userId: string, file: FileProps): Promise<string> {
     assertValidFileReferenceId(file.id)
-    if (!isProvisionalFileId(file.id)) {
+    if (!isProvisionalId(file.id)) {
       const [searchFileInDB] = await this.db
         .select({ id: files.id })
         .from(files)
@@ -132,7 +133,7 @@ export class FilesQueries {
       name: file.name,
       path: file.path
     }
-    const hasDbFileId = !isProvisionalFileId(fileId)
+    const hasDbFileId = !isProvisionalId(fileId)
     if (hasDbFileId) {
       const [searchFileInDB] = await this.db
         .select({ id: files.id })
@@ -299,7 +300,7 @@ export class FilesQueries {
   }
 
   getRecentsFromUser(
-    userId: number | undefined,
+    userId: string | undefined,
     spaceIds: string[],
     shareIds: string[],
     limit: number,

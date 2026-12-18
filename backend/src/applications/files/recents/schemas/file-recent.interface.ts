@@ -12,13 +12,14 @@ export interface FileRecent {
   displayRootName?: string
 }
 
-export interface StoredFileRecent extends Omit<FileRecent, 'spaceId' | 'shareId'> {
+export interface StoredFileRecent extends Omit<FileRecent, 'ownerId' | 'spaceId' | 'shareId'> {
+  ownerId?: string | null
   spaceId?: string | null
   shareId?: string | null
 }
 
 export interface FileRecentLocation {
-  ownerId?: number
+  ownerId?: string
   spaceId?: string
   shareId?: string | string[]
   path: string
@@ -27,7 +28,7 @@ export interface FileRecentLocation {
 export type FileRecentUpdate = Pick<FileRecent, 'id'> & Partial<Pick<FileRecent, 'name' | 'mime' | 'mtime'>>
 
 export interface FileRecentDeletion {
-  userId: number
+  userId: string
   spaceId: string
   inPersonalSpace: boolean
   inSharesRepository: boolean

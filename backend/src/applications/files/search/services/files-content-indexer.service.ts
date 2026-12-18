@@ -118,7 +118,7 @@ export class FilesContentIndexer {
       }
 
       const cacheKeys: string[] = []
-      const [userIds, spaceIds, shareIds]: [number[], string[], string[]] = [[], [], []]
+      const [userIds, spaceIds, shareIds]: [string[], string[], string[]] = [[], [], []]
       for (const k of await this.cache.keys(`${CACHE_INDEXING_EVENT_PREFIX}-*`)) {
         cacheKeys.push(k)
         const repository = parseFileRepositoryKey(k)
@@ -160,7 +160,7 @@ export class FilesContentIndexer {
     }
   }
 
-  private async parseAndIndexAllFiles(userIds?: number[], spaceIds?: string[], shareIds?: string[]): Promise<void> {
+  private async parseAndIndexAllFiles(userIds?: string[], spaceIds?: string[], shareIds?: string[]): Promise<void> {
     await this.setRunning(true)
     this.ocrManager = OCRManager.getInstance(this.logger)
     try {

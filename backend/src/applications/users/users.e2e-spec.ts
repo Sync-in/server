@@ -82,7 +82,7 @@ describe('Users (e2e)', () => {
     expect((await usersQueries.from(userTest.id))!.externalId).toBe(externalId)
     expect(await usersQueries.bindExternalId(userTest.id, externalId)).toBe(true)
     expect(await usersQueries.bindExternalId(userTest.id, 'subject-1')).toBe(false)
-    expect(await usersQueries.bindExternalId(0, externalId)).toBe(false)
+    expect(await usersQueries.bindExternalId('0', externalId)).toBe(false)
 
     const emailFallback = await usersQueries.fromExternalIdOrEmail('unknown-subject', legacyUserTest.email)
     expect(emailFallback!.id).toBe(legacyUserTest.id)

@@ -24,7 +24,7 @@ export class FilesContentParser {
 
   constructor(@Inject(DB_TOKEN_PROVIDER) private readonly db: DBSchema) {}
 
-  async allPaths(userIds?: number[], spaceIds?: string[], shareIds?: string[]): Promise<FileParseContentPath[]> {
+  async allPaths(userIds?: string[], spaceIds?: string[], shareIds?: string[]): Promise<FileParseContentPath[]> {
     const hasNoFilters = userIds === undefined && spaceIds === undefined && shareIds === undefined
     const includeUsers = hasNoFilters || !!userIds?.length
     const includeSpaces = hasNoFilters || !!spaceIds?.length
@@ -39,7 +39,7 @@ export class FilesContentParser {
     return [...userPaths, ...spacePaths, ...sharePaths]
   }
 
-  private async userPaths(userIds?: number[]): Promise<FileParseContentPath[]> {
+  private async userPaths(userIds?: string[]): Promise<FileParseContentPath[]> {
     const paths: FileParseContentPath[] = []
     for (const user of await this.db
       .select({

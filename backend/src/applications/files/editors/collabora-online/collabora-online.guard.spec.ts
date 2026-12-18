@@ -36,14 +36,14 @@ describe(CollaboraOnlineGuard.name, () => {
     filesCollaboraGuard = module.get<CollaboraOnlineGuard>(CollaboraOnlineGuard)
     context = createMock<ExecutionContext>()
     collaboraToken = await jwtService.signAsync(
-      { tokenType: TOKEN_TYPE.COLLABORA_ONLINE, identity: { id: 1, login: 'foo' } },
+      { tokenType: TOKEN_TYPE.COLLABORA_ONLINE, identity: { id: '1', login: 'foo' } },
       {
         secret: configuration.auth.token.access.secret,
         expiresIn: 30
       }
     )
     temporaryTwoFaToken = await jwtService.signAsync(
-      { tokenType: TOKEN_TYPE.ACCESS_2FA, identity: { id: 1, login: 'foo', twoFaEnabled: true } },
+      { tokenType: TOKEN_TYPE.ACCESS_2FA, identity: { id: '1', login: 'foo', twoFaEnabled: true } },
       {
         secret: configuration.auth.token.access.secret,
         expiresIn: 30

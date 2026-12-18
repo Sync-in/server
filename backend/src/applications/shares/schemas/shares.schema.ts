@@ -46,7 +46,7 @@ export const shares = mysqlTable(
   'shares',
   {
     id: bigIntColumn('id', { mode: 'string', unsigned: true }).autoincrement().primaryKey(),
-    ownerId: bigint('ownerId', { mode: 'number', unsigned: true }).references(() => users.id, { onDelete: 'cascade' }),
+    ownerId: bigIntColumn('ownerId', { mode: 'string', unsigned: true }).references(() => users.id, { onDelete: 'cascade' }),
     parentId: bigIntColumn('parentId', { mode: 'string', unsigned: true }).references((): AnyMySqlColumn => shares.id, { onDelete: 'cascade' }),
     spaceId: bigIntColumn('spaceId', { mode: 'string', unsigned: true }).references(() => spaces.id, { onDelete: 'cascade' }),
     spaceRootId: bigIntColumn('spaceRootId', { mode: 'string', unsigned: true }).references((): AnyMySqlColumn => spacesRoots.id, {

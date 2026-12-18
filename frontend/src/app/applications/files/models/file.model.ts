@@ -33,7 +33,6 @@ import type { FileRevisionPreview } from '../interfaces/file-viewer.interface'
 
 export class FileModel implements FileProps {
   id: string
-  ownerId: number
   path: string
   name: string
   isDir: boolean

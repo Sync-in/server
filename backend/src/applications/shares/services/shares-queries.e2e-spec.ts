@@ -6,7 +6,7 @@ import type { Cache } from '../../../infrastructure/cache/cache.service.js'
 import { DB_TOKEN_PROVIDER } from '../../../infrastructure/database/constants.js'
 import { DatabaseModule } from '../../../infrastructure/database/database.module.js'
 import type { DBSchema } from '../../../infrastructure/database/interfaces/database.interface.js'
-import { dbGetInsertedId, dbGetInsertedUnsignedId } from '../../../infrastructure/database/utils.js'
+import { dbGetInsertedUnsignedId } from '../../../infrastructure/database/utils.js'
 import { files } from '../../files/core/schemas/files.schema.js'
 import type { FilesQueries } from '../../files/core/services/files-queries.service.js'
 import { links } from '../../links/schemas/links.schema.js'
@@ -26,8 +26,8 @@ describe('Shares queries (e2e)', () => {
   let db: DBSchema
   let sharesQueries: SharesQueries
   let spacesQueries: SpacesQueries
-  let actorId: number
-  let ownerId: number
+  let actorId: string
+  let ownerId: string
   let externalRootId: string
   let childId: string
   let grandchildId: string
@@ -75,14 +75,14 @@ describe('Shares queries (e2e)', () => {
     sharesQueries = new SharesQueries(db, noCache)
     spacesQueries = new SpacesQueries(db, noCache, {} as FilesQueries)
 
-    actorId = dbGetInsertedId(
+    actorId = dbGetInsertedUnsignedId(
       await db.insert(users).values({
         login: `e2e-share-actor-${suffix}`,
         email: `e2e-share-actor-${suffix}@example.test`,
         password: 'password'
       })
     )
-    ownerId = dbGetInsertedId(
+    ownerId = dbGetInsertedUnsignedId(
       await db.insert(users).values({
         login: `e2e-share-owner-${suffix}`,
         email: `e2e-share-owner-${suffix}@example.test`,
@@ -242,7 +242,7 @@ describe('Shares queries (e2e)', () => {
         await db.delete(shares).where(inArray(shares.id, rootIds))
       }
       if (pathSpaceId) await db.delete(spaces).where(eq(spaces.id, pathSpaceId))
-      const userIds = [actorId, ownerId].filter((id): id is number => Number.isInteger(id))
+      const userIds = [actorId, ownerId].filter(Boolean)
       if (userIds.length) {
         await db.delete(users).where(inArray(users.id, userIds))
       }
@@ -341,7 +341,7 @@ describe('Shares queries (e2e)', () => {
   })
 
   it('projects guest link ids as strings in share and space members', async () => {
-    const userId = dbGetInsertedId(
+    const userId = dbGetInsertedUnsignedId(
       await db.insert(users).values({
         login: `e2e-link-${suffix}`,
         email: `e2e-link-${suffix}@example.test`,

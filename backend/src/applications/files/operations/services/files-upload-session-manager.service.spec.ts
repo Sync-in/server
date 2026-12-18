@@ -37,7 +37,7 @@ import { FilesUploadSessionManager } from './files-upload-session-manager.servic
 describe(FilesUploadSessionManager.name, () => {
   const originalMaxChunkSize = configuration.applications.files.transfers.maxChunkSize
   const originalMaxUploadSize = configuration.applications.files.transfers.maxUploadSize
-  const user = { id: 42, login: 'alice' } as unknown as UserModel
+  const user = { id: '42', login: 'alice' } as unknown as UserModel
   const filesLockManager = {
     create: vi.fn(),
     removeLock: vi.fn()

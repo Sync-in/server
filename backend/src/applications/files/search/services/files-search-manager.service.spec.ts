@@ -81,7 +81,7 @@ describe(FilesSearchManager.name, () => {
   it('should reject full-text search when indexing is disabled', async () => {
     configuration.applications.files.contentIndexing.enabled = false
 
-    await expect(service.search({ id: 9, isAdmin: false } as any, { content: 'report', fullText: true, limit: 10 } as any)).rejects.toEqual(
+    await expect(service.search({ id: '9', isAdmin: false } as any, { content: 'report', fullText: true, limit: 10 } as any)).rejects.toEqual(
       new HttpException('Full-text search is disabled', HttpStatus.BAD_REQUEST)
     )
   })
@@ -95,11 +95,11 @@ describe(FilesSearchManager.name, () => {
     sharesQueries.shareIdentities.mockResolvedValueOnce([{ id: '4', alias: 'shared', name: 'Shared' }])
     const fullTextSpy = vi.spyOn(service as any, 'searchFullText').mockResolvedValueOnce([fileContent('match.md')])
 
-    const result = await service.search({ id: 10, isAdmin: true } as any, { content: 'match', fullText: true, limit: 5 } as any)
+    const result = await service.search({ id: '10', isAdmin: true } as any, { content: 'match', fullText: true, limit: 5 } as any)
 
-    expect(spacesQueries.spaceIdentities).toHaveBeenCalledWith(10)
-    expect(sharesQueries.shareIdentities).toHaveBeenCalledWith(10, 1)
-    expect(fullTextSpy).toHaveBeenCalledWith(10, ['1', '9007199254740993'], ['4'], 'match', 5)
+    expect(spacesQueries.spaceIdentities).toHaveBeenCalledWith('10')
+    expect(sharesQueries.shareIdentities).toHaveBeenCalledWith('10', 1)
+    expect(fullTextSpy).toHaveBeenCalledWith('10', ['1', '9007199254740993'], ['4'], 'match', 5)
     expect(result).toEqual([fileContent('match.md')])
   })
 
@@ -111,9 +111,9 @@ describe(FilesSearchManager.name, () => {
     ])
     const nameSearchSpy = vi.spyOn(service as any, 'searchFileNames').mockResolvedValueOnce([fileContent('report.pdf')])
 
-    const result = await service.search({ id: 3, isAdmin: false } as any, { content: 'report', fullText: false, limit: 2 } as any)
+    const result = await service.search({ id: '3', isAdmin: false } as any, { content: 'report', fullText: false, limit: 2 } as any)
 
-    expect(nameSearchSpy).toHaveBeenCalledWith(3, ['6'], ['8', '9'], 'report', 2)
+    expect(nameSearchSpy).toHaveBeenCalledWith('3', ['6'], ['8', '9'], 'report', 2)
     expect(result).toEqual([fileContent('report.pdf')])
   })
 
@@ -126,7 +126,7 @@ describe(FilesSearchManager.name, () => {
       { ...fileContent('personal.md'), path: 'files/personal/docs' }
     ])
 
-    const result = await service.search({ id: 3, isAdmin: false } as any, { content: 'docs', fullText: false, limit: 3 } as any)
+    const result = await service.search({ id: '3', isAdmin: false } as any, { content: 'docs', fullText: false, limit: 3 } as any)
 
     expect(result.map(({ displayRootName }) => displayRootName)).toEqual(['Communication', 'Public access', undefined])
   })
@@ -134,9 +134,9 @@ describe(FilesSearchManager.name, () => {
   it('should normalize search limit before routing', async () => {
     const nameSearchSpy = vi.spyOn(service as any, 'searchFileNames').mockResolvedValue([])
 
-    await service.search({ id: 3, isAdmin: false } as any, { content: 'report', fullText: false, limit: 1000 } as any)
-    await service.search({ id: 3, isAdmin: false } as any, { content: 'report', fullText: false, limit: 0 } as any)
-    await service.search({ id: 3, isAdmin: false } as any, { content: 'report', fullText: false } as any)
+    await service.search({ id: '3', isAdmin: false } as any, { content: 'report', fullText: false, limit: 1000 } as any)
+    await service.search({ id: '3', isAdmin: false } as any, { content: 'report', fullText: false, limit: 0 } as any)
+    await service.search({ id: '3', isAdmin: false } as any, { content: 'report', fullText: false } as any)
 
     expect(nameSearchSpy.mock.calls.map(([, , , , limit]) => limit)).toEqual([100, 1, 100])
   })
@@ -144,7 +144,7 @@ describe(FilesSearchManager.name, () => {
   it('should return empty results when no full-text index exists', async () => {
     filesIndexer.existingIndexes.mockResolvedValueOnce([])
 
-    const result = await (service as any).searchFullText(5, ['1'], ['9007199254740993'], 'invoice', 10)
+    const result = await (service as any).searchFullText('5', ['1'], ['9007199254740993'], 'invoice', 10)
 
     expect(filesIndexer.existingIndexes).toHaveBeenCalledWith([
       `user_${5}`,
@@ -159,7 +159,7 @@ describe(FilesSearchManager.name, () => {
     filesIndexer.existingIndexes.mockResolvedValueOnce(['user_5'])
     filesIndexer.searchRecords.mockRejectedValueOnce(new Error('Invalid regular expression: /[/'))
 
-    const error = await (service as any).searchFullText(5, [], [], '[', 5).catch((e: HttpException) => e)
+    const error = await (service as any).searchFullText('5', [], [], '[', 5).catch((e: HttpException) => e)
 
     expect(error).toBeInstanceOf(HttpException)
     expect(error.getStatus()).toBe(HttpStatus.BAD_REQUEST)
@@ -172,7 +172,7 @@ describe(FilesSearchManager.name, () => {
     filesIndexer.existingIndexes.mockResolvedValueOnce(['user_5'])
     filesIndexer.searchRecords.mockRejectedValueOnce(storageError)
 
-    const error = await (service as any).searchFullText(5, [], [], 'report', 5).catch((e: HttpException) => e)
+    const error = await (service as any).searchFullText('5', [], [], 'report', 5).catch((e: HttpException) => e)
 
     expect(loggerSpy).toHaveBeenCalledWith(expect.objectContaining({ err: storageError }))
     expect(error.getStatus()).toBe(HttpStatus.BAD_REQUEST)
@@ -199,7 +199,7 @@ describe(FilesSearchManager.name, () => {
       })()
     )
 
-    const result = await (service as any).searchFileNames(5, [], [], 'file', 2)
+    const result = await (service as any).searchFileNames('5', [], [], 'file', 2)
 
     expect(result).toHaveLength(2)
     expect(result[0].name).toBe('file-a.txt')

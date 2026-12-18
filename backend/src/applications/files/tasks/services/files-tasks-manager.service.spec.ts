@@ -46,7 +46,7 @@ describe(FilesTasksManager.name, () => {
   }
 
   const runCancelledTask = async (taskId: `${string}-${string}-${string}-${string}-${string}`, rejection?: Error) => {
-    const user = { id: 7 } as any
+    const user = { id: '7' } as any
     const space = { url: 'files/personal/document.txt' } as any
     const cacheKey = `${CACHE_TASK_PREFIX}-7-${taskId}`
     const cancellationCacheKey = `${CACHE_TASK_CANCEL_PREFIX}-7-${taskId}`
@@ -165,10 +165,10 @@ describe(FilesTasksManager.name, () => {
   })
 
   it('should build task cache key with and without task id', () => {
-    expect(FilesTasksManager.getCacheKey(10, 'task-1')).toBe(`${CACHE_TASK_PREFIX}-10-task-1`)
-    expect(FilesTasksManager.getCacheKey(10)).toBe(`${CACHE_TASK_PREFIX}-10-*`)
-    expect(FilesTasksManager.getCancellationCacheKey(10, 'task-1')).toBe(`${CACHE_TASK_CANCEL_PREFIX}-10-task-1`)
-    expect(FilesTasksQueue.getUserRunningTasksCacheKey(10)).toBe(`${CACHE_TASK_USER_PREFIX}-10`)
+    expect(FilesTasksManager.getCacheKey('10', 'task-1')).toBe(`${CACHE_TASK_PREFIX}-10-task-1`)
+    expect(FilesTasksManager.getCacheKey('10')).toBe(`${CACHE_TASK_PREFIX}-10-*`)
+    expect(FilesTasksManager.getCancellationCacheKey('10', 'task-1')).toBe(`${CACHE_TASK_CANCEL_PREFIX}-10-task-1`)
+    expect(FilesTasksQueue.getUserRunningTasksCacheKey('10')).toBe(`${CACHE_TASK_USER_PREFIX}-10`)
   })
 
   it('should request cancellation through cache for a pending supported task', async () => {
@@ -179,7 +179,7 @@ describe(FilesTasksManager.name, () => {
       status: FileTaskStatus.PENDING
     })
 
-    await filesTasksManager.cancelTask(15, 'task-1')
+    await filesTasksManager.cancelTask('15', 'task-1')
 
     expect(cache.set).toHaveBeenCalledWith(`${CACHE_TASK_CANCEL_PREFIX}-15-task-1`, true, CACHE_TASK_TTL)
   })
@@ -192,7 +192,7 @@ describe(FilesTasksManager.name, () => {
       status: FileTaskStatus.PENDING
     })
 
-    await expect(filesTasksManager.cancelTask(15, 'task-2')).rejects.toEqual(new HttpException('Not applicable', HttpStatus.BAD_REQUEST))
+    await expect(filesTasksManager.cancelTask('15', 'task-2')).rejects.toEqual(new HttpException('Not applicable', HttpStatus.BAD_REQUEST))
 
     expect(cache.set).not.toHaveBeenCalledWith(`${CACHE_TASK_CANCEL_PREFIX}-15-task-2`, true, CACHE_TASK_TTL)
   })
@@ -269,7 +269,7 @@ describe(FilesTasksManager.name, () => {
   it('should create a task and mark it as success when the async method resolves', async () => {
     vi.spyOn(crypto, 'randomUUID').mockReturnValueOnce('11111111-1111-4111-8111-111111111111')
     filesMethods.doWork.mockResolvedValueOnce({ props: { totalSize: 99 }, result: 'done' })
-    const user = { id: 7 } as any
+    const user = { id: '7' } as any
     const space = { url: 'files/personal/document.txt' } as any
 
     const task = await filesTasksManager.createTask(FILE_OPERATION.COPY, user, space, { foo: 'bar' }, 'doWork')
@@ -291,7 +291,7 @@ describe(FilesTasksManager.name, () => {
 
   it('should recalculate final copy properties from the published path', async () => {
     const taskId = '77777777-7777-4777-8777-777777777777'
-    const user = { id: 7 } as any
+    const user = { id: '7' } as any
     const space = { url: 'files/personal/source' } as any
     const result = { path: 'files/personal', name: 'destination', mime: 'directory' }
     vi.spyOn(crypto, 'randomUUID').mockReturnValueOnce(taskId)
@@ -328,7 +328,7 @@ describe(FilesTasksManager.name, () => {
         totalSize: 120
       }
     })
-    const user = { id: 7 } as any
+    const user = { id: '7' } as any
     const space = {
       inTrashRepository: true,
       realPath: '/data/users/john/trash/document',
@@ -356,7 +356,7 @@ describe(FilesTasksManager.name, () => {
     filesMethods.doWork.mockImplementationOnce(async (_user, taskSpace) => {
       taskSpace.task.props = { directories: 2, files: 3, size: 120 }
     })
-    const user = { id: 7 } as any
+    const user = { id: '7' } as any
     const space = {
       realPath: '/data/users/john/files/archive.zip',
       url: 'files/personal/archive.zip'
@@ -378,7 +378,7 @@ describe(FilesTasksManager.name, () => {
   it('should create a task and mark it as error when the async method fails', async () => {
     vi.spyOn(crypto, 'randomUUID').mockReturnValueOnce('22222222-2222-4222-8222-222222222222')
     filesMethods.doWork.mockRejectedValueOnce(new Error('operation failed'))
-    const user = { id: 7 } as any
+    const user = { id: '7' } as any
     const space = { url: 'files/personal/document.txt' } as any
 
     await filesTasksManager.createTask(FILE_OPERATION.MOVE, user, space, null, 'doWork')
@@ -391,7 +391,7 @@ describe(FilesTasksManager.name, () => {
 
   it('should run a non-cancellable task without an abort signal', async () => {
     filesMethods.doWork.mockResolvedValueOnce(undefined)
-    const user = { id: 7 } as any
+    const user = { id: '7' } as any
     const space = {
       inTrashRepository: true,
       realPath: '/data/users/john/trash/document.txt',
@@ -407,7 +407,7 @@ describe(FilesTasksManager.name, () => {
 
   it('should stream trash deletes without relying on storage-specific ids', async () => {
     filesMethods.doWork.mockReturnValueOnce(new Promise<void>(() => undefined))
-    const user = { id: 7 } as any
+    const user = { id: '7' } as any
     const space = {
       dbFile: { path: 'documents/report.png', shareExternalId: '33' },
       inFilesRepository: false,
@@ -432,7 +432,7 @@ describe(FilesTasksManager.name, () => {
       .mockReturnValueOnce('33333333-3333-4333-8333-333333333333')
       .mockReturnValueOnce('44444444-4444-4444-8444-444444444444')
     filesMethods.doWork.mockImplementation(() => new Promise(() => undefined))
-    const user = { id: 7 } as any
+    const user = { id: '7' } as any
 
     await filesTasksManager.createTask(FILE_OPERATION.COPY, user, { url: 'files/personal/document-1.txt' } as any, null, 'doWork')
     await filesTasksManager.createTask(FILE_OPERATION.COPY, user, { url: 'files/personal/document-2.txt' } as any, null, 'doWork')
@@ -453,7 +453,7 @@ describe(FilesTasksManager.name, () => {
       .mockReturnValueOnce('33333333-3333-4333-8333-333333333333')
       .mockReturnValueOnce('44444444-4444-4444-8444-444444444444')
     filesMethods.doWork.mockImplementation(() => new Promise<void>((resolve) => resolveWork.push(resolve)))
-    const user = { id: 7 } as any
+    const user = { id: '7' } as any
 
     await filesTasksManager.createTask(FILE_OPERATION.COPY, user, { url: 'files/personal/document-1.txt' } as any, null, 'doWork')
     await filesTasksManager.createTask(FILE_OPERATION.COPY, user, { url: 'files/personal/document-2.txt' } as any, null, 'doWork')
@@ -476,14 +476,14 @@ describe(FilesTasksManager.name, () => {
       .mockReturnValueOnce('33333333-3333-4333-8333-333333333333')
       .mockReturnValueOnce('44444444-4444-4444-8444-444444444444')
     filesMethods.doWork.mockImplementation(() => new Promise(() => undefined))
-    const user = { id: 7 } as any
+    const user = { id: '7' } as any
 
     await filesTasksManager.createTask(FILE_OPERATION.DOWNLOAD, user, { url: 'files/personal/document-1.txt' } as any, null, 'doWork')
     await filesTasksManager.createTask(FILE_OPERATION.DOWNLOAD, user, { url: 'files/personal/document-2.txt' } as any, null, 'doWork')
     await filesTasksManager.createTask(FILE_OPERATION.DOWNLOAD, user, { url: 'files/personal/document-3.txt' } as any, null, 'doWork')
     await filesTasksManager.createTask(FILE_OPERATION.DOWNLOAD, user, { url: 'files/personal/document-4.txt' } as any, null, 'doWork')
 
-    await filesTasksManager.cancelTask(7, '44444444-4444-4444-8444-444444444444')
+    await filesTasksManager.cancelTask('7', '44444444-4444-4444-8444-444444444444')
 
     const storedTask = cacheStore.get(`${CACHE_TASK_PREFIX}-7-44444444-4444-4444-8444-444444444444`)
     expect(filesMethods.doWork).toHaveBeenCalledTimes(3)
@@ -500,7 +500,7 @@ describe(FilesTasksManager.name, () => {
       props: {}
     })
 
-    await filesTasksManager.cancelTask(8, 'task-queued')
+    await filesTasksManager.cancelTask('8', 'task-queued')
 
     const storedTask = cacheStore.get(`${CACHE_TASK_PREFIX}-8-task-queued`)
     expect(storedTask.status).toBe(FileTaskStatus.CANCELLED)
@@ -512,8 +512,8 @@ describe(FilesTasksManager.name, () => {
   it('should return one task by id and throw when it does not exist', async () => {
     cacheStore.set(`${CACHE_TASK_PREFIX}-11-task-a`, { id: 'task-a' })
 
-    await expect(filesTasksManager.getTasks(11, 'task-a')).resolves.toEqual({ id: 'task-a' })
-    await expect(filesTasksManager.getTasks(11, 'missing')).rejects.toEqual(new HttpException('Task not found', HttpStatus.NOT_FOUND))
+    await expect(filesTasksManager.getTasks('11', 'task-a')).resolves.toEqual({ id: 'task-a' })
+    await expect(filesTasksManager.getTasks('11', 'missing')).rejects.toEqual(new HttpException('Task not found', HttpStatus.NOT_FOUND))
   })
 
   it('should return all tasks for a user when no task id is provided', async () => {
@@ -521,7 +521,7 @@ describe(FilesTasksManager.name, () => {
     cacheStore.set(`${CACHE_TASK_PREFIX}-15-task-2`, { id: 'task-2' })
     cacheStore.set(`${CACHE_TASK_PREFIX}-99-task-9`, { id: 'task-9' })
 
-    const tasks = await filesTasksManager.getTasks(15)
+    const tasks = await filesTasksManager.getTasks('15')
 
     expect(cache.keys).toHaveBeenCalledWith(`${CACHE_TASK_PREFIX}-15-*`)
     expect(tasks).toEqual([{ id: 'task-1' }, { id: 'task-2' }])
@@ -531,7 +531,7 @@ describe(FilesTasksManager.name, () => {
     cache.keys.mockResolvedValueOnce([`${CACHE_TASK_PREFIX}-16-task-1`, `${CACHE_TASK_PREFIX}-16-expired`])
     cache.mget.mockResolvedValueOnce([{ id: 'task-1' }, undefined])
 
-    const tasks = await filesTasksManager.getTasks(16)
+    const tasks = await filesTasksManager.getTasks('16')
 
     expect(tasks).toEqual([{ id: 'task-1' }])
   })
@@ -554,7 +554,7 @@ describe(FilesTasksManager.name, () => {
       status: FileTaskStatus.ERROR
     })
 
-    const result = await filesTasksManager.pollTasks(17, ['task-pending', 'task-success', 'task-missing'])
+    const result = await filesTasksManager.pollTasks('17', ['task-pending', 'task-success', 'task-missing'])
 
     expect(result).toEqual({
       active: [
@@ -569,7 +569,7 @@ describe(FilesTasksManager.name, () => {
   it('should delete completed task, remove archive file and delete cache entry', async () => {
     const removeFilesSpy = vi.spyOn(filesUtils, 'removeFiles').mockResolvedValueOnce(undefined)
     const stopWatchSpy = vi.spyOn(filesTasksWatcher as any, 'stopWatch').mockResolvedValueOnce(undefined)
-    const user = { id: 22, tmpPath: '/tmp' } as any
+    const user = { id: '22', tmpPath: '/tmp' } as any
     cacheStore.set(`${CACHE_TASK_PREFIX}-22-task-ok`, {
       id: 'task-ok',
       type: FILE_OPERATION.COMPRESS,
@@ -597,7 +597,7 @@ describe(FilesTasksManager.name, () => {
   it('should ignore active tasks when deleting all tasks', async () => {
     const removeFilesSpy = vi.spyOn(filesUtils, 'removeFiles').mockResolvedValue(undefined)
     const stopWatchSpy = vi.spyOn(filesTasksWatcher as any, 'stopWatch').mockResolvedValue(undefined)
-    const user = { id: 31, tmpPath: '/tmp' } as any
+    const user = { id: '31', tmpPath: '/tmp' } as any
     cacheStore.set(`${CACHE_TASK_PREFIX}-31-task-pending`, {
       id: 'task-pending',
       type: FILE_OPERATION.COMPRESS,
@@ -641,7 +641,7 @@ describe(FilesTasksManager.name, () => {
       props: { compressInDirectory: false }
     })
 
-    await expect(filesTasksManager.downloadArchive({ id: 40, tmpPath: '/tmp' } as any, 'task-a', {} as any, {} as any)).rejects.toEqual(
+    await expect(filesTasksManager.downloadArchive({ id: '40', tmpPath: '/tmp' } as any, 'task-a', {} as any, {} as any)).rejects.toEqual(
       new HttpException('Not applicable', HttpStatus.BAD_REQUEST)
     )
   })
@@ -656,7 +656,7 @@ describe(FilesTasksManager.name, () => {
     })
     vi.spyOn(SendFile.prototype, 'checks').mockRejectedValueOnce(new FileError(HttpStatus.NOT_FOUND, 'Location not found'))
 
-    const downloadPromise = filesTasksManager.downloadArchive({ id: 50, tmpPath: '/tmp' } as any, 'task-ok', {} as any, {} as any)
+    const downloadPromise = filesTasksManager.downloadArchive({ id: '50', tmpPath: '/tmp' } as any, 'task-ok', {} as any, {} as any)
     await expect(downloadPromise).rejects.toThrow(HttpException)
     await expect(downloadPromise).rejects.toThrow('Location not found')
     await expect(downloadPromise).rejects.toSatisfy((e: HttpException) => {
@@ -676,7 +676,7 @@ describe(FilesTasksManager.name, () => {
     vi.spyOn(SendFile.prototype, 'checks').mockResolvedValueOnce(undefined)
     vi.spyOn(SendFile.prototype, 'stream').mockResolvedValueOnce(streamable)
 
-    const result = await filesTasksManager.downloadArchive({ id: 60, tmpPath: '/tmp' } as any, 'task-ok', { raw: {} } as any, {} as any)
+    const result = await filesTasksManager.downloadArchive({ id: '60', tmpPath: '/tmp' } as any, 'task-ok', { raw: {} } as any, {} as any)
 
     expect(result).toBe(streamable)
   })

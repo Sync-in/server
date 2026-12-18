@@ -32,7 +32,10 @@ describe(`${UsersQueries.name}.searchUsersOrGroups`, () => {
 })
 
 describe(`${UsersQueries.name}.from`, () => {
-  it('trims the identifier before searching by login or email', async () => {
+  it.each([
+    { userId: null, loginOrEmail: ' alice', params: { loginOrEmail: 'alice' } },
+    { userId: '9007199254740993', loginOrEmail: undefined, params: { userId: 9007199254740993n } }
+  ])('binds exact search parameters for $params', async ({ userId, loginOrEmail, params }) => {
     const execute = vi.fn().mockResolvedValue([])
     const query = {
       from: vi.fn().mockReturnThis(),
@@ -45,9 +48,9 @@ describe(`${UsersQueries.name}.from`, () => {
     const db = { select: vi.fn().mockReturnValue(query) } as unknown as DBSchema
     const usersQueries = new UsersQueries(db, {} as Cache)
 
-    await usersQueries.from(null, ' alice')
+    await usersQueries.from(userId, loginOrEmail)
 
-    expect(execute).toHaveBeenCalledWith({ loginOrEmail: 'alice' })
+    expect(execute).toHaveBeenCalledWith(params)
   })
 })
 
@@ -62,12 +65,17 @@ describe(`${UsersQueries.name}.WebDAVAuthCache`, () => {
           `${CACHE_AUTH_WEBDAV_PREFIX}-second-match`,
           `${CACHE_AUTH_WEBDAV_PREFIX}-missing`
         ]),
-      get: vi.fn().mockResolvedValueOnce({ id: 42 }).mockResolvedValueOnce({ id: 43 }).mockResolvedValueOnce({ id: 44 }).mockResolvedValueOnce(null),
+      get: vi
+        .fn()
+        .mockResolvedValueOnce({ id: '42' })
+        .mockResolvedValueOnce({ id: '43' })
+        .mockResolvedValueOnce({ id: '44' })
+        .mockResolvedValueOnce(null),
       mdel: vi.fn().mockResolvedValue(true)
     } as unknown as Cache
     const usersQueries = new UsersQueries({} as DBSchema, cache)
 
-    await usersQueries.clearWebDAVAuthCache([42, 44])
+    await usersQueries.clearWebDAVAuthCache(['42', '44'])
 
     expect(cache.keys).toHaveBeenCalledWith(`${CACHE_AUTH_WEBDAV_PREFIX}-*`)
     expect(cache.mdel).toHaveBeenCalledWith([`${CACHE_AUTH_WEBDAV_PREFIX}-matching`, `${CACHE_AUTH_WEBDAV_PREFIX}-second-match`])
@@ -80,11 +88,11 @@ describe(`${UsersQueries.name}.WebDAVAuthCache`, () => {
     const usersQueries = new UsersQueries(db, {} as Cache)
     const clearWebDAVAuthCache = vi.spyOn(usersQueries, 'clearWebDAVAuthCache').mockResolvedValue(undefined)
 
-    await expect(usersQueries.updateUserOrGuest(42, { password: 'hash' })).resolves.toBe(true)
-    await expect(usersQueries.updateUserOrGuest(42, { language: 'fr' })).resolves.toBe(true)
+    await expect(usersQueries.updateUserOrGuest('42', { password: 'hash' })).resolves.toBe(true)
+    await expect(usersQueries.updateUserOrGuest('42', { language: 'fr' })).resolves.toBe(true)
 
     expect(clearWebDAVAuthCache).toHaveBeenCalledTimes(1)
-    expect(clearWebDAVAuthCache).toHaveBeenCalledWith(42)
+    expect(clearWebDAVAuthCache).toHaveBeenCalledWith('42')
   })
 })
 
@@ -98,7 +106,7 @@ describe(`${UsersQueries.name}.updateUserPreferences`, () => {
     const transaction = vi.fn(async (callback: (tx: object) => unknown) => callback({ select, update: vi.fn().mockReturnValue({ set }) }))
     const usersQueries = new UsersQueries({ transaction } as unknown as DBSchema, {} as Cache)
 
-    await expect(usersQueries.updateUserPreferences(42, { singleClickNavigation: true })).resolves.toEqual(
+    await expect(usersQueries.updateUserPreferences('42', { singleClickNavigation: true })).resolves.toEqual(
       expect.objectContaining({ singleClickNavigation: true })
     )
 
@@ -113,7 +121,7 @@ describe(`${UsersQueries.name}.updateUserPreferences`, () => {
     const transaction = vi.fn(async (callback: (tx: object) => unknown) => callback({ select, update }))
     const usersQueries = new UsersQueries({ transaction } as unknown as DBSchema, {} as Cache)
 
-    await expect(usersQueries.updateUserPreferences(42, { singleClickNavigation: false })).resolves.toEqual(
+    await expect(usersQueries.updateUserPreferences('42', { singleClickNavigation: false })).resolves.toEqual(
       expect.objectContaining({ singleClickNavigation: false })
     )
 

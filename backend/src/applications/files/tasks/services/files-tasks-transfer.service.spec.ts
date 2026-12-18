@@ -10,7 +10,7 @@ import { SourceCleanupError } from '../../core/models/file-error.js'
 describe(FilesTasksTransfer.name, () => {
   const cacheKey = 'ftask-7-task-id'
   const taskId = 'task-id'
-  const userId = 7
+  const userId = '7'
   let service: FilesTasksTransfer
   let tmpDir: string
   let srcPath: string
@@ -50,7 +50,7 @@ describe(FilesTasksTransfer.name, () => {
     const dstSpace = { realPath: dstPath } as any
     await writeFile(srcPath, content)
 
-    await service.copy({ id: 7 } as any, srcSpace, dstSpace, {
+    await service.copy({ id: '7' } as any, srcSpace, dstSpace, {
       deleteDestination: vi.fn(),
       destinationMode: 'add',
       isDirectory: false,

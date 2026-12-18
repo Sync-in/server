@@ -22,7 +22,7 @@ describe(FilesEventManager.name, () => {
 
   const buildEvent = (props?: Partial<FileEventType>): FileEventType =>
     ({
-      user: { id: 7, login: 'john' } as any,
+      user: { id: '7', login: 'john' } as any,
       space: {
         id: '13',
         alias: 'project',
@@ -90,7 +90,7 @@ describe(FilesEventManager.name, () => {
     await (service as any).processEvents([first, buildEvent({ action: ACTION.UPDATE }), buildEvent({ action: ACTION.DELETE }), latest])
 
     expect(deleteRecentsMock).toHaveBeenCalledWith([
-      { userId: 7, spaceId: '13', inPersonalSpace: false, inSharesRepository: false, path: 'files/project/document.bin' }
+      { userId: '7', spaceId: '13', inPersonalSpace: false, inSharesRepository: false, path: 'files/project/document.bin' }
     ])
     expect(updateRecentFromEditorMock).toHaveBeenCalledOnce()
     expect(updateRecentFromEditorMock).toHaveBeenCalledWith(latest.user, latest.space, latest.rPath)
@@ -124,7 +124,7 @@ describe(FilesEventManager.name, () => {
     const event = buildEvent({
       rPath: '/shares/spec.pdf',
       space: {
-        id: 42,
+        id: '42',
         alias: 'shared-space',
         inPersonalSpace: false,
         inSharesRepository: true,

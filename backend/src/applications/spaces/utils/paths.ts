@@ -94,7 +94,7 @@ export function trashTargetFromSpace(user: UserModel, space: SpaceEnv): TrashTar
     shareExternalId: null,
     inTrash: true
   }
-  const userTarget = (ownerId: number, login: string, temporaryRoot = UserModel.getTmpPath(login)): TrashTarget => ({
+  const userTarget = (ownerId: string, login: string, temporaryRoot = UserModel.getTmpPath(login)): TrashTarget => ({
     dbScope: { ...baseDbScope, ownerId },
     mode: 'trash',
     path: UserModel.getTrashPath(login),
@@ -245,7 +245,7 @@ export function realPathFromRootFile(f: FileProps): string | undefined {
   return undefined
 }
 
-export function dbFileFromSpace(userId: number, space: SpaceEnv): FileDBProps {
+export function dbFileFromSpace(userId: string, space: SpaceEnv): FileDBProps {
   const dbFile = { inTrash: space.inTrashRepository } as FileDBProps
   if (space.inPersonalSpace) {
     // personal user space (ignore root alias)

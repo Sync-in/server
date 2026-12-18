@@ -31,7 +31,7 @@ export class SpaceEnv implements Pick<Space, 'id' | 'alias' | 'name' | 'enabled'
     // root space permissions
     permissions: string
     // root owner (file owner)
-    owner?: { id: number; login: string }
+    owner?: { id: string; login: string }
     // root.externalPath or share.externalPath
     externalPath?: string
     // in share case, if defined, it's an external child share and this is its highest parent share id

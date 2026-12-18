@@ -4,7 +4,7 @@ import { and, count, countDistinct, eq, inArray, isNotNull, isNull, lte, SQL, sq
 import { alias, union } from 'drizzle-orm/mysql-core'
 import { DB_TOKEN_PROVIDER } from '../../../infrastructure/database/constants.js'
 import { type DBSchema } from '../../../infrastructure/database/interfaces/database.interface.js'
-import { concatDistinctObjectsInArray, dateTimeUTC, dbCheckAffectedRows, dbGetInsertedId } from '../../../infrastructure/database/utils.js'
+import { concatDistinctObjectsInArray, dateTimeUTC, dbCheckAffectedRows, dbGetInsertedUnsignedId } from '../../../infrastructure/database/utils.js'
 import { UserMailNotification } from '../../notifications/interfaces/user-mail-notification.interface.js'
 import { GROUP_TYPE } from '../constants/group.js'
 import { MEMBER_TYPE } from '../constants/member.js'
@@ -31,8 +31,8 @@ export class AdminUsersQueries {
   ) {}
 
   async listUsers(): Promise<AdminUser[]>
-  async listUsers(userId: number): Promise<AdminUser | null>
-  async listUsers(userId?: number): Promise<AdminUser | AdminUser[] | null> {
+  async listUsers(userId: string): Promise<AdminUser | null>
+  async listUsers(userId?: string): Promise<AdminUser | AdminUser[] | null> {
     const where: SQL[] = [lte(users.role, USER_ROLE.USER), ...(userId ? [eq(users.id, userId)] : [])]
     const q = this.db
       .select({
@@ -49,7 +49,7 @@ export class AdminUsersQueries {
           permissions: users.permissions,
           twoFaEnabled: sql<boolean>`JSON_UNQUOTE(JSON_EXTRACT(${users.secrets}, ${`$.${USER_SECRET.TWO_FA_SECRET}`})) IS NOT NULL`.mapWith(Boolean),
           groups: concatDistinctObjectsInArray(groups.id, {
-            id: groups.id,
+            id: sql`CAST(${groups.id} AS CHAR)`,
             name: groups.name,
             description: groups.description,
             type: sql`${MEMBER_TYPE.GROUP}`,
@@ -88,7 +88,7 @@ export class AdminUsersQueries {
       .where(eq(users.role, USER_ROLE.ADMINISTRATOR))
   }
 
-  async groupFromId(groupId: number): Promise<AdminGroup | undefined> {
+  async groupFromId(groupId: string): Promise<AdminGroup | undefined> {
     const groupParent = alias(groups, 'groupParent')
     const [group] = await this.db
       .select({
@@ -109,7 +109,7 @@ export class AdminUsersQueries {
     return group
   }
 
-  async deleteUser(userId: number, userLogin: string): Promise<boolean> {
+  async deleteUser(userId: string, userLogin: string): Promise<boolean> {
     return dbCheckAffectedRows(await this.db.delete(users).where(and(eq(users.id, userId), eq(users.login, userLogin))), 1, false)
   }
 
@@ -145,7 +145,7 @@ export class AdminUsersQueries {
       .groupBy(groups.id)
   }
 
-  async browseGroupMembers(groupId: number, type: GROUP_TYPE = GROUP_TYPE.USER): Promise<Member[]> {
+  async browseGroupMembers(groupId: string, type: GROUP_TYPE = GROUP_TYPE.USER): Promise<Member[]> {
     const childGroups = alias(groups, 'childGroups')
     const childGroupMembers = alias(usersGroups, 'childGroupMembers')
     const subChildGroups = alias(groups, 'subChildGroups')
@@ -191,12 +191,12 @@ export class AdminUsersQueries {
     return union(userMembers, groupMembers) as Promise<Member[]>
   }
 
-  async updateUserGroups(userId: number, groups: { add: number[]; delete: number[] }): Promise<void> {
+  async updateUserGroups(userId: string, groups: { add: string[]; delete: string[] }): Promise<void> {
     if (groups.add.length) {
       try {
         dbCheckAffectedRows(
           await this.db.insert(usersGroups).values(
-            groups.add.map((gid: number) => ({
+            groups.add.map((gid: string) => ({
               userId: userId,
               groupId: gid
             }))
@@ -236,10 +236,10 @@ export class AdminUsersQueries {
   }
 
   async createGroup(createGroupDto: CreateOrUpdateGroupDto): Promise<Group['id']> {
-    return dbGetInsertedId(await this.db.insert(groups).values({ ...createGroupDto, type: GROUP_TYPE.USER } as Group))
+    return dbGetInsertedUnsignedId(await this.db.insert(groups).values({ ...createGroupDto, type: GROUP_TYPE.USER } as Group))
   }
 
-  async updateGroup(groupId: number, set: Partial<Record<keyof Group, any>>): Promise<boolean> {
+  async updateGroup(groupId: string, set: Partial<Record<keyof Group, any>>): Promise<boolean> {
     try {
       dbCheckAffectedRows(await this.db.update(groups).set(set).where(eq(groups.id, groupId)), 1)
       this.logger.log({ tag: this.updateGroup.name, msg: `group (${groupId}) was updated : ${JSON.stringify(set)}` })
@@ -250,7 +250,7 @@ export class AdminUsersQueries {
     }
   }
 
-  async deleteGroup(groupId: number): Promise<boolean> {
+  async deleteGroup(groupId: string): Promise<boolean> {
     const [parent] = await this.db.select({ id: groups.parentId }).from(groups).where(eq(groups.id, groupId)).limit(1)
     const parentId = parent?.id
     if (parentId) {
@@ -263,7 +263,7 @@ export class AdminUsersQueries {
     return dbCheckAffectedRows(await this.db.delete(groups).where(eq(groups.id, groupId)).limit(1), 1, false)
   }
 
-  async addUsersToGroup(groupId: number, userIds: number[], lowerOrEqualUserRole: USER_ROLE = USER_ROLE.GUEST): Promise<void> {
+  async addUsersToGroup(groupId: string, userIds: string[], lowerOrEqualUserRole: USER_ROLE = USER_ROLE.GUEST): Promise<void> {
     const userIdsWithRequiredRole = await this.db
       .select({ id: users.id })
       .from(users)
@@ -292,7 +292,7 @@ export class AdminUsersQueries {
     }
   }
 
-  async updateUserFromGroup(groupId: number, userId: number, role: USER_GROUP_ROLE): Promise<void> {
+  async updateUserFromGroup(groupId: string, userId: string, role: USER_GROUP_ROLE): Promise<void> {
     try {
       dbCheckAffectedRows(
         await this.db
@@ -312,7 +312,7 @@ export class AdminUsersQueries {
     }
   }
 
-  async removeUserFromGroup(groupId: number, userId: number): Promise<void> {
+  async removeUserFromGroup(groupId: string, userId: string): Promise<void> {
     try {
       dbCheckAffectedRows(
         await this.db
@@ -331,12 +331,12 @@ export class AdminUsersQueries {
     }
   }
 
-  async updateGuestManagers(guestId: number, managers: { add: number[]; delete: number[] }): Promise<void> {
+  async updateGuestManagers(guestId: string, managers: { add: string[]; delete: string[] }): Promise<void> {
     if (managers.add.length) {
       try {
         dbCheckAffectedRows(
           await this.db.insert(usersGuests).values(
-            managers.add.map((uid: number) => ({
+            managers.add.map((uid: string) => ({
               userId: uid,
               guestId: guestId
             }))

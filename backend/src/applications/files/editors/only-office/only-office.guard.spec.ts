@@ -36,12 +36,12 @@ describe(OnlyOfficeGuard.name, () => {
     jwtService = module.get<JwtService>(JwtService)
     filesOnlyOfficeGuard = module.get<OnlyOfficeGuard>(OnlyOfficeGuard)
     context = createMock<ExecutionContext>()
-    onlyOfficeToken = await jwtService.signAsync({ tokenType: TOKEN_TYPE.ONLY_OFFICE, identity: { id: 1, login: 'foo' } } as JwtPayload, {
+    onlyOfficeToken = await jwtService.signAsync({ tokenType: TOKEN_TYPE.ONLY_OFFICE, identity: { id: '1', login: 'foo' } } as JwtPayload, {
       secret: configuration.auth.token.access.secret,
       expiresIn: 30
     })
     temporaryTwoFaToken = await jwtService.signAsync(
-      { tokenType: TOKEN_TYPE.ACCESS_2FA, identity: { id: 1, login: 'foo', twoFaEnabled: true } } as JwtPayload,
+      { tokenType: TOKEN_TYPE.ACCESS_2FA, identity: { id: '1', login: 'foo', twoFaEnabled: true } } as JwtPayload,
       {
         secret: configuration.auth.token.access.secret,
         expiresIn: 30

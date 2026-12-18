@@ -281,7 +281,7 @@ export class OnlyOfficeManager {
           lang: 'en',
           region: 'en',
           ...(callBackUrl && { callbackUrl: callBackUrl }),
-          user: { id: user.id.toString(), name: `${user.fullName} (${user.email})`, image: await getAvatarBase64(user.login) },
+          user: { id: user.id, name: `${user.fullName} (${user.email})`, image: await getAvatarBase64(user.login) },
           coEditing: {
             mode: 'fast',
             change: true
@@ -345,7 +345,7 @@ export class OnlyOfficeManager {
         // Disconnect
         // Remove the lock if no other users are active on the document
         if (!Array.isArray(callBackData.users)) {
-          await this.removeFileLock(parseInt(action.userid), space)
+          await this.removeFileLock(action.userid, space)
         }
       } else if (action.type === 1) {
         // Connect
@@ -375,7 +375,7 @@ export class OnlyOfficeManager {
     }
   }
 
-  private async removeFileLock(userId: number, space: SpaceEnv): Promise<void> {
+  private async removeFileLock(userId: string, space: SpaceEnv): Promise<void> {
     for (const lock of await this.filesLockManager.getLocksByPath(space.dbFile)) {
       if (lock.owner.id === userId && lock.app === this.officeAppLock) {
         await this.filesLockManager.removeLock(space.dbFile, lock)

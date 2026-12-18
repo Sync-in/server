@@ -87,7 +87,7 @@ describe(FilesQuotaManager.name, () => {
   })
 
   it('should skip quota update when the space is a shares list', async () => {
-    const user = new UserModel({ id: 3, login: 'john', role: USER_ROLE.USER, permissions: USER_PERMISSION.SHARES })
+    const user = new UserModel({ id: '3', login: 'john', role: USER_ROLE.USER, permissions: USER_PERMISSION.SHARES })
     const space = new SpaceEnv(SPACE_SHARES, null, false)
     space.setup(user, SPACE_REPOSITORY.SHARES, null, [], [SPACE_REPOSITORY.SHARES])
 
@@ -97,7 +97,7 @@ describe(FilesQuotaManager.name, () => {
   })
 
   it('should set quota from cache when available', async () => {
-    const user = { id: 3 } as any
+    const user = { id: '3' } as any
     const space = { id: '10', alias: 'project', inSharesList: false, inPersonalSpace: false, inSharesRepository: false } as any
     const cachedQuota = { storageUsage: 12, storageQuota: 10 }
     spacesQueries.cache.get.mockResolvedValueOnce(cachedQuota)
@@ -111,7 +111,7 @@ describe(FilesQuotaManager.name, () => {
   })
 
   it.each([0, null])('should treat a cached quota of %s as unlimited', async (storageQuota) => {
-    const user = { id: 3 } as any
+    const user = { id: '3' } as any
     const space = { id: '10', alias: 'project', inSharesList: false, inPersonalSpace: false, inSharesRepository: false } as any
     spacesQueries.cache.get.mockResolvedValueOnce({ storageUsage: 12, storageQuota })
 
@@ -122,14 +122,14 @@ describe(FilesQuotaManager.name, () => {
   })
 
   it('should compute personal quota when cache is missing', async () => {
-    const user = { id: 7 } as any
+    const user = { id: '7' } as any
     const space = { id: '', alias: 'personal', inSharesList: false, inPersonalSpace: true, inSharesRepository: false } as any
     const personalQuota = { storageUsage: 20, storageQuota: 100 }
     const spy = vi.spyOn(service, 'updatePersonalSpacesQuota').mockResolvedValueOnce(personalQuota)
 
     await service.setQuotaExceeded(user, space)
 
-    expect(spy).toHaveBeenCalledWith(7)
+    expect(spy).toHaveBeenCalledWith('7')
     expect(space.storageUsage).toBe(20)
     expect(space.storageQuota).toBe(100)
     expect(space.quotaIsExceeded).toBe(false)
@@ -149,8 +149,9 @@ describe(FilesQuotaManager.name, () => {
 
     await service.updateStorageUsageEntries()
 
-    expect(userSpy).toHaveBeenCalledWith(1)
-    expect(userSpy).toHaveBeenCalledTimes(1)
+    expect(userSpy).toHaveBeenNthCalledWith(1, '1')
+    expect(userSpy).toHaveBeenNthCalledWith(2, '9007199254740993')
+    expect(userSpy).toHaveBeenCalledTimes(2)
     expect(spaceSpy).toHaveBeenCalledWith('9007199254740993')
     expect(shareSpy).toHaveBeenCalledWith('3')
     expect(spacesQueries.cache.del).toHaveBeenCalledTimes(5)
@@ -182,15 +183,15 @@ describe(FilesQuotaManager.name, () => {
   })
 
   it('should compute personal quota from filesystem and return it for a specific user', async () => {
-    usersQueries.selectUsers.mockResolvedValueOnce([{ id: 5, login: 'john', storageUsage: 2, storageQuota: 50 }])
+    usersQueries.selectUsers.mockResolvedValueOnce([{ id: '5', login: 'john', storageUsage: 2, storageQuota: 50 }])
     dirSizeSpy.mockResolvedValueOnce([42, {}])
 
-    const quota = await service.updatePersonalSpacesQuota(5)
+    const quota = await service.updatePersonalSpacesQuota('5')
 
     expect(isPathExistsSpy).toHaveBeenCalled()
     expect(quota).toEqual({ storageUsage: 42, storageQuota: 50 })
-    expect(spacesQueries.cache.set).toHaveBeenCalledWith(genQuotaCacheKey(5, FILE_REPOSITORY.USER), quota, CACHE_QUOTA_TTL)
-    expect(usersQueries.updateUserOrGuest).toHaveBeenCalledWith(5, { storageUsage: 42 })
+    expect(spacesQueries.cache.set).toHaveBeenCalledWith(genQuotaCacheKey('5', FILE_REPOSITORY.USER), quota, CACHE_QUOTA_TTL)
+    expect(usersQueries.updateUserOrGuest).toHaveBeenCalledWith('5', { storageUsage: 42 })
   })
 
   it('should compute space quota from home path and external paths', async () => {

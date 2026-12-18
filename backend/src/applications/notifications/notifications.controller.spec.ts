@@ -15,7 +15,7 @@ describe(NotificationsController.name, () => {
     delete: vi.fn()
   } as unknown as Mocked<NotificationsManager>
 
-  const user = { id: 1, login: 'john.doe' } as any
+  const user = { id: '1', login: 'john.doe' } as any
 
   beforeAll(async () => {
     const module: TestingModule = await Test.createTestingModule({

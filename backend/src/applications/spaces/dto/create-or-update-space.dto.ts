@@ -11,7 +11,7 @@ import { spaceRootSchema } from './space-roots.dto.js'
 const memberTypeSchema = z.enum(MEMBER_TYPE).overwrite((value) => MEMBER_TYPE_REVERSE[value])
 
 export const spaceMemberSchema = z.object({
-  id: integerNumberSchema,
+  id: linkMemberIdSchema,
   type: memberTypeSchema,
   spaceRole: z
     .number()

@@ -78,14 +78,14 @@ export class SharesService {
       storageIndexing: true,
       versionsEnabled: true,
       enabled: true,
-      ...(isSharesRepo ? { parent: { id: '', ownerId: 0, alias: file.space.alias, name: file.space.name } } : {})
+      ...(isSharesRepo ? { parent: { id: '', ownerId: '', alias: file.space.alias, name: file.space.name } } : {})
     }
     if (file) {
       if (inSharesList) {
         // if the file is a share, use parent id to create a child share
         parentShareId = file.root.id
       }
-      let ownerId: number = null
+      let ownerId: FileSpace['ownerId'] = null
       if (file?.root?.owner.login === user.login || !file?.space?.alias) {
         // if space root is owned by the same user, just use owner.id
         file.space = null

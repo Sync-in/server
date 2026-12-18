@@ -1101,7 +1101,7 @@ export class FilesManager {
       throw new FileError(HttpStatus.NOT_FOUND, 'Lock not found')
     }
     for (const lock of fileLocks) {
-      if (lock.owner.id !== user.id) {
+      if (lock.owner.id && lock.owner.id !== user.id) {
         const notification: NotificationContent = {
           app: NOTIFICATION_APP.UNLOCK_REQUEST,
           event: NOTIFICATION_APP_EVENT.UNLOCK_REQUEST,
@@ -1109,7 +1109,7 @@ export class FilesManager {
           url: dirName(space.url)
         }
         this.notificationsManager
-          .create([lock.owner.id as number], notification, {
+          .create([lock.owner.id], notification, {
             author: user
           })
           .catch((e: Error) => this.logger.error({ tag: this.unlockRequest.name, msg: toErrorMessage(e) }))

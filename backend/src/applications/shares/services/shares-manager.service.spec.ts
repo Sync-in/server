@@ -99,7 +99,7 @@ describe(SharesManager.name, () => {
     clearCachePermissions: vi.fn().mockResolvedValue(true)
   }
 
-  const user = { id: 1, isAdmin: false } as any
+  const user = { id: '1', isAdmin: false } as any
 
   beforeAll(async () => {
     const module: TestingModule = await Test.createTestingModule({
@@ -141,7 +141,7 @@ describe(SharesManager.name, () => {
     it('uses space permissions when file has a space alias', async () => {
       spacesQueriesMock.permissions.mockResolvedValueOnce({ any: 'thing' })
       const share: any = {
-        file: { ownerId: 999, space: { alias: 'space-1', root: { alias: 'root' } }, permissions: undefined }
+        file: { ownerId: '999', space: { alias: 'space-1', root: { alias: 'root' } }, permissions: undefined }
       }
       await service.setAllowedPermissions(user, share)
       expect(spacesQueriesMock.permissions).toHaveBeenCalledWith(user.id, 'space-1', 'root')
@@ -152,7 +152,7 @@ describe(SharesManager.name, () => {
     it('uses parent share permissions when parent alias is present', async () => {
       sharesQueriesMock.permissions.mockResolvedValueOnce({ permissions: 'PARENT_PERMS' })
       const share: any = {
-        ownerId: 77,
+        ownerId: '77',
         parent: { alias: 'parent-share' },
         file: { permissions: undefined }
       }
@@ -216,7 +216,7 @@ describe(SharesManager.name, () => {
   describe('updateShare link permission delegation', () => {
     it('intersects new link permissions before creating the link', async () => {
       const share = { id: '10', name: 'Share', file: { permissions: 'so' }, members: [] } as any
-      const link = { id: -1, permissions: 'a:m:d', linkSettings: { uuid: 'new-link' } } as any
+      const link = { id: '-1', permissions: 'a:m:d', linkSettings: { uuid: 'new-link' } } as any
       vi.spyOn(service, 'getShareWithMembers').mockResolvedValue(share)
       sharesQueriesMock.updateShare.mockResolvedValueOnce(true)
       vi.mocked(intersectPermissions).mockReturnValueOnce('')
@@ -302,12 +302,12 @@ describe(SharesManager.name, () => {
     it('creates guest link with hashed password and returns created user info', async () => {
       vi.mocked(commonFunctions.hashPassword).mockResolvedValue('HASHED')
       vi.mocked(commonFunctions.generateShortUUID).mockReturnValue('RANDOMSEQ')
-      usersQueriesMock.createUserOrGuest.mockResolvedValueOnce(99)
+      usersQueriesMock.createUserOrGuest.mockResolvedValueOnce('99')
 
       const guest = await service.createGuestLink(GUEST_PERMISSION.SHARES, 'plaintext', 'en', true)
 
       expect(usersQueriesMock.createUserOrGuest).toHaveBeenCalled()
-      expect(guest.id).toBe(99)
+      expect(guest.id).toBe('99')
       expect(guest.password).toBe('HASHED')
       expect(guest.role).toBeDefined()
       expect(guest.permissions).toBe(GUEST_PERMISSION.SHARES)
@@ -318,12 +318,12 @@ describe(SharesManager.name, () => {
     it('generates a random password and defaults isActive when not provided', async () => {
       vi.mocked(commonFunctions.hashPassword).mockResolvedValue('HASHED-RAND')
       vi.mocked(commonFunctions.generateShortUUID).mockReturnValueOnce('RANDOMSEQ')
-      usersQueriesMock.createUserOrGuest.mockResolvedValueOnce(123)
+      usersQueriesMock.createUserOrGuest.mockResolvedValueOnce('123')
 
       const guest = await service.createGuestLink(GUEST_PERMISSION.SPACES)
 
       expect(commonFunctions.hashPassword).toHaveBeenCalled()
-      expect(guest.id).toBe(123)
+      expect(guest.id).toBe('123')
       expect(guest.isActive).toBe(true)
       expect(guest.language).toBeNull()
     })
@@ -446,7 +446,7 @@ describe(SharesManager.name, () => {
 
   describe('setAllowedPermissions (additional branches)', () => {
     it('sets all operations when share has externalPath and user is admin', async () => {
-      const admin = { id: 10, isAdmin: true } as any
+      const admin = { id: '10', isAdmin: true } as any
       const share: any = { externalPath: '/ext', file: {} }
       await service.setAllowedPermissions(admin, share)
       expect(share.file.permissions).toBe(SHARE_ALL_OPERATIONS)
@@ -461,33 +461,33 @@ describe(SharesManager.name, () => {
 
     it('throws NOT_FOUND when parent share permissions are missing', async () => {
       sharesQueriesMock.permissions.mockResolvedValueOnce(null)
-      const share: any = { ownerId: 42, parent: { alias: 'parent' }, file: {} }
+      const share: any = { ownerId: '42', parent: { alias: 'parent' }, file: {} }
 
       await expect(service.setAllowedPermissions(user, share)).rejects.toEqual(new HttpException('Share not found', HttpStatus.NOT_FOUND))
     })
 
     it('uses owner permissions when asAdmin is true', async () => {
-      const asAdminUser = { id: 3, isAdmin: false } as any
+      const asAdminUser = { id: '3', isAdmin: false } as any
       sharesQueriesMock.permissions.mockResolvedValueOnce({ permissions: 'ADMIN_PARENT' })
-      const share: any = { ownerId: 77, parent: { alias: 'pa' }, file: {} }
+      const share: any = { ownerId: '77', parent: { alias: 'pa' }, file: {} }
 
       await service.setAllowedPermissions(asAdminUser, share, true)
 
-      expect(sharesQueriesMock.permissions).toHaveBeenCalledWith(77, 'pa', +asAdminUser.isAdmin)
+      expect(sharesQueriesMock.permissions).toHaveBeenCalledWith('77', 'pa', +asAdminUser.isAdmin)
       expect(share.file.permissions).toBe('ADMIN_PARENT')
     })
 
     it('uses owner permissions on space when asAdmin is true', async () => {
-      const asAdminUser = { id: 3, isAdmin: false } as any
+      const asAdminUser = { id: '3', isAdmin: false } as any
       spacesQueriesMock.permissions.mockResolvedValueOnce({ any: 'thing' })
       const share: any = {
-        ownerId: 88,
-        file: { ownerId: 999, space: { alias: 'space-1', root: { alias: 'root' } }, permissions: undefined }
+        ownerId: '88',
+        file: { ownerId: '999', space: { alias: 'space-1', root: { alias: 'root' } }, permissions: undefined }
       }
 
       await service.setAllowedPermissions(asAdminUser, share, true)
 
-      expect(spacesQueriesMock.permissions).toHaveBeenCalledWith(88, 'space-1', 'root')
+      expect(spacesQueriesMock.permissions).toHaveBeenCalledWith('88', 'space-1', 'root')
       expect(share.file.ownerId).toBeNull()
       expect(share.file.permissions).toBe('ENV_PERMS')
     })
@@ -511,7 +511,7 @@ describe(SharesManager.name, () => {
     it('throws Forbidden when user is not admin and not owner', async () => {
       sharesQueriesMock.shareExistsForOwner.mockResolvedValueOnce(false)
 
-      await expect(service.deleteShare({ id: 2, isAdmin: false } as any, '123')).rejects.toEqual(
+      await expect(service.deleteShare({ id: '2', isAdmin: false } as any, '123')).rejects.toEqual(
         new HttpException('Unauthorized', HttpStatus.FORBIDDEN)
       )
     })
@@ -533,7 +533,7 @@ describe(SharesManager.name, () => {
       vi.spyOn(UserModel, 'getLinkHomePath').mockReturnValue('/data/links/42')
       vi.spyOn(filesUtils, 'removeFiles').mockRejectedValueOnce(cleanupError)
 
-      await expect(service.deleteLinkMembers([{ id: 42, linkId: '7' }] as any)).rejects.toBe(cleanupError)
+      await expect(service.deleteLinkMembers([{ id: '42', linkId: '7' }] as any)).rejects.toBe(cleanupError)
 
       expect(filesUtils.removeFiles).toHaveBeenCalledWith('/data/links/42')
       expect(usersQueriesMock.deleteGuestLink).not.toHaveBeenCalled()
@@ -544,10 +544,10 @@ describe(SharesManager.name, () => {
       const removeHome = vi.spyOn(filesUtils, 'removeFiles').mockResolvedValueOnce(undefined)
       usersQueriesMock.deleteGuestLink.mockResolvedValueOnce(undefined)
 
-      await service.deleteLinkMembers([{ id: 42, linkId: '7' }] as any)
+      await service.deleteLinkMembers([{ id: '42', linkId: '7' }] as any)
 
       expect(removeHome).toHaveBeenCalledWith('/data/links/42')
-      expect(usersQueriesMock.deleteGuestLink).toHaveBeenCalledWith(42)
+      expect(usersQueriesMock.deleteGuestLink).toHaveBeenCalledWith('42')
       expect(removeHome.mock.invocationCallOrder[0]).toBeLessThan(usersQueriesMock.deleteGuestLink.mock.invocationCallOrder[0])
     })
   })
@@ -590,11 +590,11 @@ describe(SharesManager.name, () => {
   })
 
   describe('createOrUpdateLinksAsMembers', () => {
-    it('creates new links for id < 0 and notifies guest', async () => {
+    it('creates new links for a provisional id and notifies guest', async () => {
       const createLinkSpy = vi.spyOn<any, any>(service as any, 'createLinkFromSpaceOrShare').mockResolvedValue(void 0)
       const notifySpy = vi.spyOn<any, any>(service as any, 'notifyGuestLink').mockResolvedValue(void 0)
 
-      const links = [{ id: -1, linkId: '-1', linkSettings: { uuid: 'u', email: 'e', permissions: 'p' }, permissions: 'p' }] as any
+      const links = [{ id: '-1', linkId: '-1', linkSettings: { uuid: 'u', email: 'e', permissions: 'p' }, permissions: 'p' }] as any
 
       const res = await service.createOrUpdateLinksAsMembers(user, { id: '1', name: 'S' } as any, LINK_TYPE.SHARE, links)
 
@@ -607,13 +607,13 @@ describe(SharesManager.name, () => {
       const updateLinkSpy = vi.spyOn(service, 'updateLinkFromSpaceOrShare').mockResolvedValue(void 0 as never)
 
       const members = await service.createOrUpdateLinksAsMembers(user, { id: '1', name: 'S' } as any, LINK_TYPE.SHARE, [
-        { id: 2, linkId: '9007199254740993', permissions: 'p', linkSettings: { name: 'new' } },
-        { id: 3, linkId: '3', permissions: 'q' } // unmodified
+        { id: '2', linkId: '9007199254740993', permissions: 'p', linkSettings: { name: 'new' } },
+        { id: '3', linkId: '3', permissions: 'q' } // unmodified
       ] as any)
 
       expect(updateLinkSpy).toHaveBeenCalledWith(user, '9007199254740993', '1', LINK_TYPE.SHARE, { name: 'new' })
       expect(members).toHaveLength(2)
-      expect(members.map((m: any) => m.id)).toEqual([2, 3])
+      expect(members.map((m: any) => m.id)).toEqual(['2', '3'])
     })
   })
 

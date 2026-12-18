@@ -12,7 +12,7 @@ import { setMimeUrl } from '../shares.functions'
 
 export class ShareModel implements ShareProps {
   id: ShareProps['id']
-  ownerId: number
+  ownerId: ShareProps['ownerId']
   alias: string
   name: string
   description: string

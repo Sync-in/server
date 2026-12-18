@@ -26,6 +26,6 @@ export interface FileUploadTaskRequest {
   run: (task: FileTask, signal: AbortSignal) => Promise<void>
   started: boolean
   task: FileTask
-  userId?: number
+  userId?: string
   userImpersonate: boolean
 }

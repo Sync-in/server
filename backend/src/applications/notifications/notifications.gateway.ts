@@ -7,7 +7,7 @@ import { NOTIFICATIONS_WS } from './constants/websocket.js'
 export class WebSocketNotifications {
   @WebSocketServer() server!: Server
 
-  sendMessageToUsers(userIds: number[], eventName: string, body: any) {
+  sendMessageToUsers(userIds: string[], eventName: string, body: any) {
     if (userIds.length) {
       this.server.to(userIds.map((uid) => `${USER_ROOM_PREFIX}${uid}`)).emit(eventName, body)
     }

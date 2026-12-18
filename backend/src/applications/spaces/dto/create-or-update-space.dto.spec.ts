@@ -2,7 +2,7 @@ import { MEMBER_TYPE } from '../../users/constants/member.js'
 import { createOrUpdateSpaceSchema } from './create-or-update-space.dto.js'
 
 describe('createOrUpdateSpaceSchema', () => {
-  const manager = { id: 1, type: MEMBER_TYPE.USER }
+  const manager = { id: '1', type: MEMBER_TYPE.USER }
   const largeInteger = 2 ** 53
 
   it.each([
@@ -25,7 +25,7 @@ describe('createOrUpdateSpaceSchema', () => {
   })
 
   it('accepts large space, member and link ids and storage quotas', () => {
-    const member = { id: largeInteger, type: MEMBER_TYPE.USER, linkId: '18446744073709551615' }
+    const member = { id: '9007199254740993', type: MEMBER_TYPE.USER, linkId: '18446744073709551615' }
     const result = createOrUpdateSpaceSchema.parse({
       id: '18446744073709551615',
       name: 'space',
@@ -53,17 +53,17 @@ describe('createOrUpdateSpaceSchema', () => {
   })
 
   it('still rejects a fractional member id', () => {
-    expect(createOrUpdateSpaceSchema.safeParse({ name: 'space', managers: [manager], members: [{ ...manager, id: 1.5 }] }).success).toBe(false)
+    expect(createOrUpdateSpaceSchema.safeParse({ name: 'space', managers: [manager], members: [{ ...manager, id: '1.5' }] }).success).toBe(false)
   })
 
   it('preserves a provisional link id', () => {
     const result = createOrUpdateSpaceSchema.parse({
       name: 'space',
       managers: [manager],
-      links: [{ id: -1, type: MEMBER_TYPE.LINK, linkId: '-1' }]
+      links: [{ id: '-1', type: MEMBER_TYPE.LINK, linkId: '-1' }]
     })
 
-    expect(result.links).toMatchObject([{ id: -1, linkId: '-1' }])
+    expect(result.links).toMatchObject([{ id: '-1', linkId: '-1' }])
   })
 
   it('preserves null ids, storage quotas and member link ids', () => {

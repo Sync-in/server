@@ -79,7 +79,7 @@ describe('createOrUpdateShareSchema', () => {
   })
 
   it('accepts large share, member and link ids and storage quotas', () => {
-    const member = { id: largeInteger, type: MEMBER_TYPE.USER, linkId: '18446744073709551615' }
+    const member = { id: '9007199254740993', type: MEMBER_TYPE.USER, linkId: '18446744073709551615' }
     const result = createOrUpdateShareSchema.parse({
       id: '18446744073709551615',
       name: 'share',
@@ -120,17 +120,17 @@ describe('createOrUpdateShareSchema', () => {
   })
 
   it('still rejects a fractional member id', () => {
-    expect(createOrUpdateShareSchema.safeParse({ name: 'share', members: [{ id: 1.5, type: MEMBER_TYPE.USER }] }).success).toBe(false)
+    expect(createOrUpdateShareSchema.safeParse({ name: 'share', members: [{ id: '1.5', type: MEMBER_TYPE.USER }] }).success).toBe(false)
   })
 
   it.each([1, '0', '1.5', '-1.5', '18446744073709551616'])('rejects invalid member link id %s', (linkId) => {
-    expect(createOrUpdateShareSchema.safeParse({ name: 'share', links: [{ id: 1, type: MEMBER_TYPE.LINK, linkId }] }).success).toBe(false)
+    expect(createOrUpdateShareSchema.safeParse({ name: 'share', links: [{ id: '1', type: MEMBER_TYPE.LINK, linkId }] }).success).toBe(false)
   })
 
   it('preserves a provisional link id', () => {
-    const result = createOrUpdateShareSchema.parse({ name: 'share', links: [{ id: -1, type: MEMBER_TYPE.LINK, linkId: '-1' }] })
+    const result = createOrUpdateShareSchema.parse({ name: 'share', links: [{ id: '-1', type: MEMBER_TYPE.LINK, linkId: '-1' }] })
 
-    expect(result.links).toMatchObject([{ id: -1, linkId: '-1' }])
+    expect(result.links).toMatchObject([{ id: '-1', linkId: '-1' }])
   })
 
   it('preserves null ids, storage quotas and member link ids', () => {
@@ -138,7 +138,7 @@ describe('createOrUpdateShareSchema', () => {
       name: 'share',
       id: null,
       storageQuota: null,
-      members: [{ id: 1, type: MEMBER_TYPE.USER, linkId: null }]
+      members: [{ id: '1', type: MEMBER_TYPE.USER, linkId: null }]
     })
 
     expect(result).toMatchObject({ id: null, storageQuota: null, members: [{ linkId: null }] })

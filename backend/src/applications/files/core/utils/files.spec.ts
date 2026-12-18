@@ -565,14 +565,14 @@ describe(temporaryFilePath.name, () => {
   it('uses the operation, execution id and sanitized basename', () => {
     const parentPath = path.join(path.sep, 'storage', '.sync-in-tmp')
 
-    expect(temporaryFilePath(parentPath, 42, '../report.pdf', 'upload', 'task/id')).toBe(
+    expect(temporaryFilePath(parentPath, '42', '../report.pdf', 'upload', 'task/id')).toBe(
       path.join(parentPath, 'server-user-42-upload-task-id-report.pdf')
     )
-    expect(temporaryFilePrefix(42, 'compress', 'task-id')).toBe('server-user-42-compress-task-id-')
+    expect(temporaryFilePrefix('42', 'compress', 'task-id')).toBe('server-user-42-compress-task-id-')
   })
 
   it('keeps generated names within the filesystem byte limit while preserving the extension', () => {
-    const name = temporaryFileName(42, `${'é'.repeat(200)}.tar.gz`, 'compress', 'task-id')
+    const name = temporaryFileName('42', `${'é'.repeat(200)}.tar.gz`, 'compress', 'task-id')
 
     expect(Buffer.byteLength(name)).toBeLessThanOrEqual(255)
     expect(name.endsWith('.gz')).toBe(true)
@@ -581,17 +581,19 @@ describe(temporaryFilePath.name, () => {
 
 describe(serverTemporaryEntryUserId.name, () => {
   it('uses canonical positive user identifiers', () => {
-    expect(serverTemporaryEntryPrefix(42)).toBe('server-user-42-')
-    expect(serverTemporaryEntryUserId('server-user-42-upload-task-file')).toBe(42)
+    expect(serverTemporaryEntryPrefix('9007199254740993')).toBe('server-user-9007199254740993-')
+    expect(serverTemporaryEntryUserId('server-user-9007199254740993-upload-task-file')).toBe('9007199254740993')
   })
 
-  it.each(['desktop-client-download-file', 'server-user-0-upload-file', 'server-user-01-upload-file', 'server-user-9007199254740992-upload-file'])(
-    'rejects an unmanaged or invalid entry: %s',
-    (value) => expect(serverTemporaryEntryUserId(value)).toBeUndefined()
-  )
+  it.each([
+    'desktop-client-download-file',
+    'server-user-0-upload-file',
+    'server-user-01-upload-file',
+    'server-user-18446744073709551616-upload-file'
+  ])('rejects an unmanaged or invalid entry: %s', (value) => expect(serverTemporaryEntryUserId(value)).toBeUndefined())
 
-  it.each([0, -1, Number.MAX_SAFE_INTEGER + 1])('rejects an invalid generated user identifier: %s', (userId) => {
-    expect(() => serverTemporaryEntryPrefix(userId)).toThrow('Temporary-file user id must be a positive safe integer')
+  it.each(['0', '-1', '18446744073709551616'])('rejects an invalid generated user identifier: %s', (userId) => {
+    expect(() => serverTemporaryEntryPrefix(userId)).toThrow('Invalid temporary-file user id')
   })
 })
 

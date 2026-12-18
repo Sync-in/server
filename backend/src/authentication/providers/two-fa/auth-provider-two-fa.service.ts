@@ -94,7 +94,7 @@ export class AuthProvider2FA {
     return fromLogin ? [auth, user] : auth
   }
 
-  async adminResetUserTwoFa(userId: number) {
+  async adminResetUserTwoFa(userId: string) {
     const auth: TwoFaVerifyResult = { success: false, message: '' }
     try {
       await this.usersManager.updateSecrets(userId, { twoFaSecret: undefined, recoveryCodes: undefined })
@@ -107,7 +107,7 @@ export class AuthProvider2FA {
     return auth
   }
 
-  async loadUser(userId: number, ip: string) {
+  async loadUser(userId: string, ip: string) {
     const user = await this.usersManager.fromUserId(userId)
     if (!user) {
       this.logger.warn({ tag: this.loadUser.name, msg: `User ${userId} (${ip}) not found` })
@@ -133,7 +133,7 @@ export class AuthProvider2FA {
       : this.validateTwoFactorCode(user.id, verifyDto.code, secret)
   }
 
-  async validateTwoFactorCode(userId: number, code: string, encryptedSecret?: string): Promise<TwoFaVerifyResult> {
+  async validateTwoFactorCode(userId: string, code: string, encryptedSecret?: string): Promise<TwoFaVerifyResult> {
     const auth: TwoFaVerifyResult = { success: false, message: 'Incorrect code or password' }
     if (!encryptedSecret) return auth
 
@@ -156,7 +156,7 @@ export class AuthProvider2FA {
     return Totp.validate(options) ? { success: true, message: '' } : auth
   }
 
-  async validateRecoveryCode(userId: number, code: string, encryptedCodes?: string[]): Promise<TwoFaVerifyResult> {
+  async validateRecoveryCode(userId: string, code: string, encryptedCodes?: string[]): Promise<TwoFaVerifyResult> {
     const auth: TwoFaVerifyResult = { success: false, message: '' }
     if (!encryptedCodes || encryptedCodes.length === 0) {
       auth.message = 'Invalid code'
@@ -192,7 +192,7 @@ export class AuthProvider2FA {
     return { secret: key.secret, qrDataUrl: qrDataUrl }
   }
 
-  private getCacheKey(userId: number): string {
+  private getCacheKey(userId: string): string {
     return `${this.cacheKeyPrefix}${userId}`
   }
 

@@ -203,7 +203,7 @@ export class LinksService {
     }
   }
 
-  shareLinkGuestToMember(userId: number, linkId: LinkGuest['id'], link: LinkGuest): MemberModel {
+  shareLinkGuestToMember(userId: LinkGuest['userId'], linkId: LinkGuest['id'], link: LinkGuest): MemberModel {
     return new MemberModel(
       {
         id: userId,
@@ -230,8 +230,14 @@ export class LinksService {
       if (Object.keys(diffLink).length) {
         const linkGuest: LinkGuest = Object.assign(modalRef.content.link, diffLink)
         // Keep draft identities stable and distinct after deleting another draft.
-        const userId = linkGuest.userId ?? member?.id ?? obj.links.reduce((nextId, link) => Math.min(nextId, link.id - 1), -1)
-        const linkMember = this.shareLinkGuestToMember(userId, member?.linkId ?? String(userId), linkGuest)
+        let userId = linkGuest.userId ?? member?.id
+        if (userId == null) {
+          const memberIds = new Set(obj.links.map((link) => link.id))
+          let draftId = -1
+          while (memberIds.has(String(draftId))) draftId--
+          userId = String(draftId)
+        }
+        const linkMember = this.shareLinkGuestToMember(userId, member?.linkId ?? userId, linkGuest)
         obj.links = [linkMember, ...obj.links.filter((link) => link.linkId !== linkMember.linkId)]
         onLinkChange?.()
       }

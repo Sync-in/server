@@ -72,7 +72,7 @@ export class SpacesManager {
     private readonly notificationsManager: NotificationsManager
   ) {}
 
-  listSpaces(userId: number): Promise<SpaceProps[]> {
+  listSpaces(userId: string): Promise<SpaceProps[]> {
     return this.spacesQueries.spaces(userId)
   }
 
@@ -80,7 +80,7 @@ export class SpacesManager {
     return this.spacesQueries.spacesAsAdmin()
   }
 
-  spacesWithDetails(userId: number): Promise<SpaceProps[]> {
+  spacesWithDetails(userId: string): Promise<SpaceProps[]> {
     return this.spacesQueries.spacesWithDetails(userId)
   }
 
@@ -170,7 +170,7 @@ export class SpacesManager {
     return space
   }
 
-  async searchSpaces(userId: number, searchSpaceDto: ValidatedSearchSpaceDto): Promise<SpaceProps[]> {
+  async searchSpaces(userId: string, searchSpaceDto: ValidatedSearchSpaceDto): Promise<SpaceProps[]> {
     const sps: SpaceProps[] = []
     const limit = searchSpaceDto.limit ?? 6
     for (const s of await this.spacesQueries.spaces(userId, true)) {
@@ -345,7 +345,7 @@ export class SpacesManager {
       LINK_TYPE.SPACE,
       createOrUpdateSpaceDto.links
     )
-    const rootOwnerIds: number[] = (await this.updateMembers(user, space, [
+    const rootOwnerIds: string[] = (await this.updateMembers(user, space, [
       ...createOrUpdateSpaceDto.members,
       ...createOrUpdateSpaceDto.managers,
       ...linkMembers
@@ -532,7 +532,7 @@ export class SpacesManager {
     return this.sharesManager.getShareLink(user, shareId, true)
   }
 
-  private async updateMembers(user: UserModel, space: SpaceProps, currentMembers: SpaceMemberDto[]): Promise<number[] | undefined> {
+  private async updateMembers(user: UserModel, space: SpaceProps, currentMembers: SpaceMemberDto[]): Promise<string[] | undefined> {
     if (space.members.length === 0 && currentMembers.length === 0) {
       return
     }
@@ -572,8 +572,8 @@ export class SpacesManager {
     const status: Record<
       Exclude<ACTION, ACTION.DELETE_PERMANENTLY>,
       {
-        groupIds: number[]
-        userIds: number[]
+        groupIds: string[]
+        userIds: string[]
       }
     > = await this.spacesQueries.updateMembers(space.id, toAdd, convertDiffUpdate(update), toRemove)
 
@@ -584,7 +584,7 @@ export class SpacesManager {
         object: SpaceMemberDto
         rmPermissions: SPACE_OPERATION[]
       }[],
-      number[]
+      string[]
     ] = [[], [], []]
 
     for (const [action, members] of Object.entries(status) as Entries<typeof status>) {
@@ -788,7 +788,7 @@ export class SpacesManager {
   private async deleteOrDisableSpace(space: SpaceIdentity, deleteNow: boolean = false) {
     if (deleteNow) {
       // clear cache &|| notify
-      const memberIds: { groupIds: number[]; userIds: number[] } = await this.spacesQueries.getSpaceMemberIds(space.id)
+      const memberIds: { groupIds: string[]; userIds: string[] } = await this.spacesQueries.getSpaceMemberIds(space.id)
       this.onSpaceActionForMembers(space, ACTION.DELETE_PERMANENTLY, memberIds).catch((e: Error) =>
         this.logger.error({ tag: this.deleteOrDisableSpace.name, msg: toErrorMessage(e) })
       )
@@ -907,8 +907,8 @@ export class SpacesManager {
     space: SpaceIdentity,
     action: ACTION,
     members: {
-      groupIds: number[]
-      userIds: number[]
+      groupIds: string[]
+      userIds: string[]
     },
     user?: UserModel
   ) {
@@ -924,7 +924,7 @@ export class SpacesManager {
     space: SpaceIdentity,
     action: ACTION,
     user?: UserModel,
-    memberIds?: number[] | null,
+    memberIds?: string[] | null,
     roots?: SpaceRootProps[]
   ): Promise<void> {
     if (memberIds?.length) {

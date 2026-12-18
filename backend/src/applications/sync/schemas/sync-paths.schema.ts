@@ -24,7 +24,7 @@ export const syncPaths = mysqlTable(
     clientId: char('clientId', { length: 36 })
       .references(() => syncClients.id, { onDelete: 'cascade' })
       .notNull(),
-    ownerId: bigint('ownerId', { mode: 'number', unsigned: true }).references(() => users.id, { onDelete: 'cascade' }),
+    ownerId: bigIntColumn('ownerId', { mode: 'string', unsigned: true }).references(() => users.id, { onDelete: 'cascade' }),
     spaceId: bigIntColumn('spaceId', { mode: 'string', unsigned: true }).references(() => spaces.id, { onDelete: 'cascade' }),
     spaceRootId: bigIntColumn('spaceRootId', { mode: 'string', unsigned: true }).references(() => spacesRoots.id, { onDelete: 'cascade' }),
     shareId: bigIntColumn('shareId', { mode: 'string', unsigned: true }).references(() => shares.id, { onDelete: 'cascade' }),

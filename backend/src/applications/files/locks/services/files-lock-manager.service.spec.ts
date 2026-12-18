@@ -20,11 +20,11 @@ describe(FilesLockManager.name, () => {
     compareAndSwap: Mock
   }
 
-  const dbFile = { path: 'docs/file.txt', ownerId: 10, inTrash: false } as FileDBProps
+  const dbFile = { path: 'docs/file.txt', ownerId: '10', inTrash: false } as FileDBProps
   const user = {
-    id: 10,
+    id: '10',
     login: 'john',
-    asOwner: () => ({ id: 10, login: 'john', email: 'john@sync-in.com', fullName: 'John' })
+    asOwner: () => ({ id: '10', login: 'john', email: 'john@sync-in.com', fullName: 'John' })
   } as any
   const stateKey = `${CACHE_LOCK_PREFIX}|ownerId:10|${CACHE_LOCK_NATIVE_SCOPE_SEGMENT}|path:${dbFile.path}`
 
@@ -123,7 +123,7 @@ describe(FilesLockManager.name, () => {
 
   it('should compare the complete lock resource identity', () => {
     expect(filesLockManager.isSameLockResource(dbFile, { ...dbFile, path: 'DOCS/FILE.TXT', inTrash: true })).toBe(true)
-    expect(filesLockManager.isSameLockResource(dbFile, { ...dbFile, ownerId: 11 })).toBe(false)
+    expect(filesLockManager.isSameLockResource(dbFile, { ...dbFile, ownerId: '11' })).toBe(false)
     expect(filesLockManager.isSameLockResource(dbFile, { ...dbFile, spaceExternalRootId: '2' })).toBe(false)
   })
 
@@ -179,7 +179,7 @@ describe(FilesLockManager.name, () => {
   })
 
   it('should return an exact conflict without writing the state', async () => {
-    const conflictLock = makeLock({ owner: { ...user.asOwner(), id: 99, login: 'other' } })
+    const conflictLock = makeLock({ owner: { ...user.asOwner(), id: '99', login: 'other' } })
     setState(stateKey, [conflictLock])
 
     await expect(filesLockManager.create(user, dbFile, WEBDAV_APP_LOCK, DEPTH.RESOURCE)).resolves.toEqual([false, conflictLock])
@@ -214,9 +214,9 @@ describe(FilesLockManager.name, () => {
 
   it('should reuse a tokenless shared lock instead of creating an independent member', async () => {
     const otherUser = {
-      id: 11,
+      id: '11',
       login: 'alice',
-      asOwner: () => ({ id: 11, login: 'alice', email: 'alice@sync-in.com', fullName: 'Alice' })
+      asOwner: () => ({ id: '11', login: 'alice', email: 'alice@sync-in.com', fullName: 'Alice' })
     } as any
     const options = { lockRoot: null, lockToken: null, lockScope: LOCK_SCOPE.SHARED }
     const [, first] = await filesLockManager.create(user, dbFile, WEBDAV_APP_LOCK, DEPTH.RESOURCE, options, 30)
@@ -265,7 +265,7 @@ describe(FilesLockManager.name, () => {
   })
 
   it('should reject createOrRefresh when another owner holds the exact resource', async () => {
-    const conflictLock = makeLock({ owner: { ...user.asOwner(), id: 42, login: 'alice' } })
+    const conflictLock = makeLock({ owner: { ...user.asOwner(), id: '42', login: 'alice' } })
     setState(stateKey, [conflictLock])
 
     await expect(filesLockManager.createOrRefresh(user, dbFile, WEBDAV_APP_LOCK, DEPTH.RESOURCE)).rejects.toEqual(
@@ -342,7 +342,7 @@ describe(FilesLockManager.name, () => {
 
   it('should not mutate an absent token or a token owned by another user', async () => {
     const foreignLock = makeLock({
-      owner: { ...user.asOwner(), id: 42, login: 'alice' },
+      owner: { ...user.asOwner(), id: '42', login: 'alice' },
       options: { lockRoot: '/webdav/docs/file.txt', lockToken: 'token-1', lockScope: LOCK_SCOPE.EXCLUSIVE }
     })
     setState(stateKey, [foreignLock])
@@ -485,7 +485,7 @@ describe(FilesLockManager.name, () => {
       lockId: 'foreign-child',
       key: `${childStateKey}|depth:0`,
       dbFilePath: 'docs/b.txt',
-      owner: { ...user.asOwner(), id: 42, login: 'alice' }
+      owner: { ...user.asOwner(), id: '42', login: 'alice' }
     })
     setState(childStateKey, [foreignChild])
 
@@ -497,7 +497,7 @@ describe(FilesLockManager.name, () => {
       lockId: 'foreign-root',
       key: `${parentStateKey}|depth:0`,
       dbFilePath: 'docs',
-      owner: { ...user.asOwner(), id: 42, login: 'alice' }
+      owner: { ...user.asOwner(), id: '42', login: 'alice' }
     })
     setState(parentStateKey, [foreignRoot])
     await expect(filesLockManager.prepareCleanup(user, parentFile, { includeExact: true, includeDescendants: true })).rejects.toBeInstanceOf(
@@ -578,13 +578,13 @@ describe(FilesLockManager.name, () => {
       dbFilePath: 'docs',
       depth: DEPTH.INFINITY,
       key: `${parentStateKey}|depth:infinity`,
-      owner: { ...user.asOwner(), id: 99, login: 'other' }
+      owner: { ...user.asOwner(), id: '99', login: 'other' }
     })
     setState(parentStateKey, [parentLock])
 
     await expect(filesLockManager.checkConflicts(dbFile, DEPTH.RESOURCE, { userId: user.id })).resolves.toBeUndefined()
 
-    const exactLock = makeLock({ owner: { ...user.asOwner(), id: 99, login: 'other' } })
+    const exactLock = makeLock({ owner: { ...user.asOwner(), id: '99', login: 'other' } })
     setState(stateKey, [exactLock])
     await expect(filesLockManager.checkConflicts(dbFile, DEPTH.RESOURCE, { userId: user.id })).rejects.toEqual(
       new LockConflict(exactLock, 'conflicting lock : docs/file.txt (other)')
