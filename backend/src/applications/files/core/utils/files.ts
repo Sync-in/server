@@ -18,6 +18,7 @@ import {
   regExpPreventPathTraversal,
   unicodeCaselessIdentity
 } from '../../../../common/shared.js'
+import { BIGINT_ID_DIGITS_PATTERN, isValidUnsignedBigIntId } from '../../../../infrastructure/database/identifiers.js'
 import { FILES_VERSIONS_DIRECTORY } from '../../versions/constants/versions.js'
 import { REFLINK_UNAVAILABLE_ERROR_CODES } from '../constants/errors.js'
 import { DEFAULT_CHECKSUM_ALGORITHM, DEFAULT_HIGH_WATER_MARK, EXTRA_MIMES_TYPE, TEMPORARY_FILE_PREFIX, TEMPORARY_PATH } from '../constants/files.js'
@@ -85,21 +86,15 @@ export function sanitizeName(name: string): string {
     .replace(/^\s+|[. ]+$/g, '') // trimStart + trimEnd + strip trailing dots
 }
 
-// Maximum value of the SQL BIGINT UNSIGNED column files.id (2^64 - 1).
-const MAX_FILE_REFERENCE_ID = 0xffff_ffff_ffff_ffffn
-const FILE_ID_DIGITS_PATTERN = /^[1-9]\d{0,19}$/
-
 export function isProvisionalFileId(fileId: string | null | undefined): boolean {
   // Provisional IDs encode the inode as a negative decimal string and are resolved by path.
   return fileId?.startsWith('-') === true
 }
 
-export function isValidFileId(fileId: unknown): fileId is string {
-  return typeof fileId === 'string' && FILE_ID_DIGITS_PATTERN.test(fileId) && BigInt(fileId) <= MAX_FILE_REFERENCE_ID
-}
-
 export function isValidFileReferenceId(fileId: unknown): fileId is string {
-  return isValidFileId(fileId) || (typeof fileId === 'string' && isProvisionalFileId(fileId) && FILE_ID_DIGITS_PATTERN.test(fileId.slice(1)))
+  return (
+    isValidUnsignedBigIntId(fileId) || (typeof fileId === 'string' && isProvisionalFileId(fileId) && BIGINT_ID_DIGITS_PATTERN.test(fileId.slice(1)))
+  )
 }
 
 export function assertValidFileReferenceId(fileId: string | null | undefined): asserts fileId is string {

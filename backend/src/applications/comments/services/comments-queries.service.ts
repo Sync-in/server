@@ -3,7 +3,7 @@ import { and, desc, eq, getTableColumns, inArray, isNotNull, isNull, ne, or, SQL
 import { alias, union } from 'drizzle-orm/mysql-core'
 import { DB_TOKEN_PROVIDER } from '../../../infrastructure/database/constants.js'
 import type { DBSchema } from '../../../infrastructure/database/interfaces/database.interface.js'
-import { dbCheckAffectedRows, dbGetInsertedId } from '../../../infrastructure/database/utils.js'
+import { dbCheckAffectedRows, dbGetInsertedUnsignedId } from '../../../infrastructure/database/utils.js'
 import { childPathMatch, filePathSQL, files, replacePathPrefix } from '../../files/core/schemas/files.schema.js'
 import { UserMailNotification } from '../../notifications/interfaces/user-mail-notification.interface.js'
 import { shares } from '../../shares/schemas/shares.schema.js'
@@ -29,7 +29,7 @@ export class CommentsQueries {
     private readonly sharesQueries: SharesQueries
   ) {}
 
-  getComments(userId: number, isFileOwner: boolean, fromFileId?: string | null, fromCommentId?: number | null): Promise<Comment[]> {
+  getComments(userId: number, isFileOwner: boolean, fromFileId?: string | null, fromCommentId?: string | null): Promise<Comment[]> {
     let where: SQL
     if (fromFileId) {
       where = eq(comments.fileId, fromFileId)
@@ -53,10 +53,10 @@ export class CommentsQueries {
   }
 
   async createComment(userId: number, fileId: string, content: string): Promise<Comment['id']> {
-    return dbGetInsertedId(await this.db.insert(comments).values({ userId: userId, fileId: fileId, content: content } as Comment))
+    return dbGetInsertedUnsignedId(await this.db.insert(comments).values({ userId, fileId, content }))
   }
 
-  async updateComment(userId: number, commentId: number, fileId: string, content: string): Promise<boolean> {
+  async updateComment(userId: number, commentId: string, fileId: string, content: string): Promise<boolean> {
     return dbCheckAffectedRows(
       await this.db
         .update(comments)
@@ -68,7 +68,7 @@ export class CommentsQueries {
     )
   }
 
-  async deleteComment(userId: number, commentId: number, fileId: string, isFileOwner: boolean): Promise<boolean> {
+  async deleteComment(userId: number, commentId: string, fileId: string, isFileOwner: boolean): Promise<boolean> {
     return dbCheckAffectedRows(
       await this.db
         .delete(comments)
@@ -272,7 +272,10 @@ export class CommentsQueries {
       hasSpaces ? this.getRecentsFromSpaces(user.id, spaceIds, sourceLimit) : Promise.resolve([]),
       hasShares ? this.getRecentsFromShares(user.id, shareIds, sourceLimit) : Promise.resolve([])
     ])
-    const recents = sourceRecents.flat().sort((a, b) => b.id - a.id) as CommentRecent[]
+    const recents = sourceRecents.flat().sort((a, b) => {
+      if (a.id === b.id) return 0
+      return BigInt(a.id) < BigInt(b.id) ? 1 : -1
+    }) as CommentRecent[]
     return Array.from(new Map(recents.map((r) => [r.id, r])).values()).slice(0, recentsLimit)
   }
 }

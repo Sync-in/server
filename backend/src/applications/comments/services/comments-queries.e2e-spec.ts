@@ -28,6 +28,7 @@ describe('Comments queries (e2e)', () => {
   let memberId: number
   let spaceId: number
   let shareId: number
+  let anchoredCommentId: string
 
   const suffix = randomUUID().replaceAll('-', '').slice(0, 12)
   const rootName = `comments-root-[${suffix}`
@@ -84,8 +85,8 @@ describe('Comments queries (e2e)', () => {
 
     shareId = dbGetInsertedId(await db.insert(shares).values({ ownerId, fileId: rootFileId, alias: shareAlias, name: 'Comments share' }))
     await db.insert(sharesMembers).values({ shareId, userId: memberId, permissions: 'd:m' })
+    anchoredCommentId = await commentsQueries.createComment(ownerId, anchoredFileId, 'Anchored comment')
     await db.insert(comments).values([
-      { userId: ownerId, fileId: anchoredFileId, content: 'Anchored comment' },
       { userId: ownerId, fileId: nativeFileId, content: 'Native space comment' },
       { userId: ownerId, fileId: siblingFileId, content: 'Sibling comment' }
     ])
@@ -110,6 +111,7 @@ describe('Comments queries (e2e)', () => {
     expect(recentComments).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
+          id: anchoredCommentId,
           content: 'Anchored comment',
           file: expect.objectContaining({ path: `files/${spaceAlias}/anchor/${nestedName}`, name: 'anchored.txt' })
         }),
@@ -127,6 +129,7 @@ describe('Comments queries (e2e)', () => {
     expect(recentComments.some(({ content }) => content === 'Sibling comment')).toBe(false)
     expect(recentComments).toEqual([
       expect.objectContaining({
+        id: anchoredCommentId,
         content: 'Anchored comment',
         file: expect.objectContaining({ path: `shares/${shareAlias}/${nestedName}`, name: 'anchored.txt' })
       })

@@ -2,7 +2,7 @@ import type { Comment } from '@sync-in-server/backend/src/applications/comments/
 import { userAvatarUrl } from '../../users/user.functions'
 
 export class CommentModel implements Comment {
-  id: number
+  id: Comment['id']
   userId: number
   fileId: string
   content: string

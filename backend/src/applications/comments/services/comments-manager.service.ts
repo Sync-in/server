@@ -40,7 +40,7 @@ export class CommentsManager {
       throw new HttpException('Not supported on this kind of location', HttpStatus.BAD_REQUEST)
     }
     const fileId = await this.getFileId(space, createCommentDto.fileId)
-    const commentId: number = await this.commentQueries.createComment(user.id, fileId, createCommentDto.content)
+    const commentId = await this.commentQueries.createComment(user.id, fileId, createCommentDto.content)
     this.notify(user, fileId, space, createCommentDto.content).catch((e: Error) =>
       this.logger.error({ tag: this.createComment.name, msg: toErrorMessage(e) })
     )

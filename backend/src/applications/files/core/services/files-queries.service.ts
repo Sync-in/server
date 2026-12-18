@@ -2,6 +2,7 @@ import { toErrorMessage } from '../../../../common/errors.js'
 import { HttpException, HttpStatus, Inject, Injectable, Logger } from '@nestjs/common'
 import { and, desc, eq, getTableColumns, inArray, isNotNull, isNull, notLike, or, sql, SQL } from 'drizzle-orm'
 import { DB_TOKEN_PROVIDER } from '../../../../infrastructure/database/constants.js'
+import { isValidUnsignedBigIntId } from '../../../../infrastructure/database/identifiers.js'
 import { type DBSchema } from '../../../../infrastructure/database/interfaces/database.interface.js'
 import {
   concatDistinctObjectsInArray,
@@ -24,7 +25,7 @@ import type { File } from '../schemas/file.interface.js'
 import { filesFavorites } from '../../favorites/schemas/files-favorites.schema.js'
 import { filesRecents } from '../../recents/schemas/files-recents.schema.js'
 import { childFilesMatch, childFilesReplacePath, childPathMatch, filePathSQL, files } from '../schemas/files.schema.js'
-import { assertValidFileReferenceId, dirName, fileName, isPathInside, isProvisionalFileId, isValidFileId } from '../utils/files.js'
+import { assertValidFileReferenceId, dirName, fileName, isPathInside, isProvisionalFileId } from '../utils/files.js'
 
 @Injectable()
 export class FilesQueries {
@@ -88,7 +89,7 @@ export class FilesQueries {
   }
 
   async getUserFile(userId: number, fileId: string): Promise<Pick<File, 'id' | 'path'> | null> {
-    if (isValidFileId(fileId)) {
+    if (isValidUnsignedBigIntId(fileId)) {
       const [fileInDB] = await this.db
         .select({ id: files.id, path: filePathSQL(files) })
         .from(files)

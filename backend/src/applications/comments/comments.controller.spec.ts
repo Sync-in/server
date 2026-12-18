@@ -23,10 +23,10 @@ describe(CommentsController.name, () => {
   const space: any = { id: 'space-1' }
 
   const commentsSample = [
-    { id: 1, fileId: '9007199254740993' },
-    { id: 2, fileId: '9007199254740993' }
+    { id: '9007199254740995', fileId: '9007199254740993' },
+    { id: '9007199254740997', fileId: '9007199254740993' }
   ] as any
-  const commentSample = { id: 1, fileId: '9007199254740993', content: 'hello' } as any
+  const commentSample = { id: '9007199254740995', fileId: '9007199254740993', content: 'hello' } as any
 
   const commentsManagerMock: Mocked<CommentsManager> = {
     getComments: vi.fn(),
@@ -76,8 +76,8 @@ describe(CommentsController.name, () => {
     expect(commentsManager.getComments).toHaveBeenCalledTimes(1)
     expect(commentsManager.getComments).toHaveBeenCalledWith(user, space)
     expect(res).toEqual([
-      { id: 1, fileId: '9007199254740993' },
-      { id: 2, fileId: '9007199254740993' }
+      { id: '9007199254740995', fileId: '9007199254740993' },
+      { id: '9007199254740997', fileId: '9007199254740993' }
     ])
   })
 
@@ -89,11 +89,11 @@ describe(CommentsController.name, () => {
 
     expect(commentsManager.createComment).toHaveBeenCalledTimes(1)
     expect(commentsManager.createComment).toHaveBeenCalledWith(user, space, dto)
-    expect(res).toEqual({ id: 1, fileId: '9007199254740993', content: 'hello' })
+    expect(res).toEqual({ id: '9007199254740995', fileId: '9007199254740993', content: 'hello' })
   })
 
   it('updateFromSpace calls CommentsManager.updateComment and returns the updated comment', async () => {
-    const dto = { commentId: 1, fileId: '9007199254740993', content: 'updated' }
+    const dto = { commentId: '9007199254740995', fileId: '9007199254740993', content: 'updated' }
     const updated = { ...commentSample, content: 'updated' }
     commentsManager.updateComment.mockResolvedValueOnce(updated)
 
@@ -101,11 +101,11 @@ describe(CommentsController.name, () => {
 
     expect(commentsManager.updateComment).toHaveBeenCalledTimes(1)
     expect(commentsManager.updateComment).toHaveBeenCalledWith(user, space, dto)
-    expect(res).toEqual({ id: 1, fileId: '9007199254740993', content: 'updated' })
+    expect(res).toEqual({ id: '9007199254740995', fileId: '9007199254740993', content: 'updated' })
   })
 
   it('deleteFromSpace calls CommentsManager.deleteComment', async () => {
-    const dto = { commentId: 1, fileId: '9007199254740993' }
+    const dto = { commentId: '9007199254740995', fileId: '9007199254740993' }
     commentsManager.deleteComment.mockResolvedValueOnce(undefined)
 
     await expect(commentsController.deleteFromSpace(user, space, dto)).resolves.toBeUndefined()
@@ -115,7 +115,7 @@ describe(CommentsController.name, () => {
   })
 
   it('getRecents calls CommentsManager.getRecents with the provided limit', async () => {
-    const recents = [{ id: 'r1' }] as any
+    const recents = [{ id: '1' }] as any
     commentsManager.getRecents.mockResolvedValueOnce(recents)
 
     const res = await commentsController.getRecents(user, 5 as any)
@@ -126,7 +126,7 @@ describe(CommentsController.name, () => {
   })
 
   it('getRecents uses the default limit (25) when not provided', async () => {
-    const recents = [{ id: 'r2' }] as any
+    const recents = [{ id: '2' }] as any
     commentsManager.getRecents.mockResolvedValueOnce(recents)
 
     // Call with undefined to trigger the parameter default value

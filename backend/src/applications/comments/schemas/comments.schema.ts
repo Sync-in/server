@@ -15,7 +15,7 @@ It is however possible to comment on files included in these roots.
 export const comments = mysqlTable(
   'comments',
   {
-    id: bigint('id', { mode: 'number', unsigned: true }).autoincrement().primaryKey(),
+    id: bigIntColumn('id', { mode: 'string', unsigned: true }).autoincrement().primaryKey(),
     userId: bigint('userId', { mode: 'number', unsigned: true })
       .references(() => users.id, { onDelete: 'cascade' })
       .notNull(),

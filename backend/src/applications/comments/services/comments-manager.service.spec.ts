@@ -116,7 +116,7 @@ describe(CommentsManager.name, () => {
 
     it('returns comments if fileId is valid', async () => {
       filesQueries.getSpaceFileId.mockResolvedValue('123')
-      const expected = [{ id: 1 }, { id: 2 }]
+      const expected = [{ id: '1' }, { id: '2' }]
       commentQueries.getComments.mockResolvedValue(expected)
 
       const res = await commentsManager.getComments(user, makeSpace())
@@ -163,8 +163,8 @@ describe(CommentsManager.name, () => {
       const space = makeSpace()
       const fileProps = { name: 'file.txt', path: 'folder', id: undefined }
       filesQueries.getOrCreateSpaceFile.mockResolvedValue('77')
-      commentQueries.createComment.mockResolvedValue(1)
-      commentQueries.getComments.mockResolvedValue([{ id: 1, fileId: '77', content: 'hi' }])
+      commentQueries.createComment.mockResolvedValue('1')
+      commentQueries.getComments.mockResolvedValue([{ id: '1', fileId: '77', content: 'hi' }])
       commentQueries.membersToNotify.mockResolvedValue([])
 
       const res = await commentsManager.createComment(user, space, { fileId: '42', content: 'hi' } as any)
@@ -172,15 +172,15 @@ describe(CommentsManager.name, () => {
       expect(filesQueries.getSpaceFileId).not.toHaveBeenCalled()
       expect(filesQueries.getOrCreateSpaceFile).toHaveBeenCalledWith('42', fileProps, space.dbFile, { rejectIdMismatch: true })
       expect(commentQueries.createComment).toHaveBeenCalledWith(42, '77', 'hi')
-      expect(res).toMatchObject({ id: 1, fileId: '77', content: 'hi' })
+      expect(res).toMatchObject({ id: '1', fileId: '77', content: 'hi' })
     })
 
     it('uses getOrCreate when fileId < 0', async () => {
       const space = makeSpace()
       const fileProps = { name: 'file.txt', path: 'folder', id: undefined }
       filesQueries.getOrCreateSpaceFile.mockResolvedValue('555')
-      commentQueries.createComment.mockResolvedValue(777)
-      commentQueries.getComments.mockResolvedValue([{ id: 777, fileId: '555', content: 'hello' }])
+      commentQueries.createComment.mockResolvedValue('777')
+      commentQueries.getComments.mockResolvedValue([{ id: '777', fileId: '555', content: 'hello' }])
       // Force a rejection in notify() to cover the catch attached to this.notify(...) in createComment
       commentQueries.membersToNotify.mockRejectedValueOnce(new Error('members failed'))
       const loggerSpy = vi.spyOn(commentsManager['logger'], 'error').mockImplementation(() => undefined as any)
@@ -193,14 +193,14 @@ describe(CommentsManager.name, () => {
       expect(filesQueries.getSpaceFileId).not.toHaveBeenCalled()
       expect(commentQueries.createComment).toHaveBeenCalledWith(42, '555', 'hello')
       expect(notificationsManager.create).not.toHaveBeenCalled()
-      expect(res).toEqual({ id: 777, fileId: '555', content: 'hello' })
+      expect(res).toEqual({ id: '777', fileId: '555', content: 'hello' })
       // Verify that the catch of createComment logged the error
       expect(loggerSpy).toHaveBeenCalledWith(expect.objectContaining({ tag: 'createComment' }))
       loggerSpy.mockRestore()
     })
 
     it('rejects NOT_FOUND if the created comment is gone when fetched', async () => {
-      commentQueries.createComment.mockResolvedValueOnce(1)
+      commentQueries.createComment.mockResolvedValueOnce('1')
       commentQueries.getComments.mockResolvedValueOnce([])
       commentQueries.membersToNotify.mockResolvedValueOnce([])
 
@@ -210,13 +210,13 @@ describe(CommentsManager.name, () => {
       })
 
       expect(commentQueries.createComment).toHaveBeenCalledWith(42, '10', 'comment')
-      expect(commentQueries.getComments).toHaveBeenCalledWith(42, true, null, 1)
+      expect(commentQueries.getComments).toHaveBeenCalledWith(42, true, null, '1')
     })
 
     it('notifies members when present', async () => {
       filesQueries.getOrCreateSpaceFile.mockResolvedValue('10')
-      commentQueries.createComment.mockResolvedValue(1)
-      commentQueries.getComments.mockResolvedValue([{ id: 1, fileId: '10', content: 'c' }])
+      commentQueries.createComment.mockResolvedValue('1')
+      commentQueries.getComments.mockResolvedValue([{ id: '1', fileId: '10', content: 'c' }])
       commentQueries.membersToNotify.mockResolvedValue([{ id: 2, email: 'a@b.c' }])
       // Force rejection of notification creation to trigger the catch in notify()
       notificationsManager.create.mockRejectedValueOnce(new Error('notify failed'))
@@ -254,8 +254,8 @@ describe(CommentsManager.name, () => {
 
     it('logs an error if notificationsManager.create rejects (covers catch in notify)', async () => {
       filesQueries.getOrCreateSpaceFile.mockResolvedValue('10')
-      commentQueries.createComment.mockResolvedValue(1)
-      commentQueries.getComments.mockResolvedValue([{ id: 1, fileId: '10', content: 'c' }])
+      commentQueries.createComment.mockResolvedValue('1')
+      commentQueries.getComments.mockResolvedValue([{ id: '1', fileId: '10', content: 'c' }])
       commentQueries.membersToNotify.mockResolvedValue([{ id: 2, email: 'a@b.c' }])
       // Force rejection to trigger the catch in notify()
       notificationsManager.create.mockRejectedValueOnce(new Error('notify failed'))
@@ -272,8 +272,8 @@ describe(CommentsManager.name, () => {
 
     it('does not notify if no members', async () => {
       filesQueries.getOrCreateSpaceFile.mockResolvedValue('10')
-      commentQueries.createComment.mockResolvedValue(1)
-      commentQueries.getComments.mockResolvedValue([{ id: 1 }])
+      commentQueries.createComment.mockResolvedValue('1')
+      commentQueries.getComments.mockResolvedValue([{ id: '1' }])
       commentQueries.membersToNotify.mockResolvedValue([])
 
       await commentsManager.createComment(user, makeSpace(), { fileId: '10', content: 'c' } as any)
@@ -286,65 +286,65 @@ describe(CommentsManager.name, () => {
     it('rejects NOT_FOUND if target comment is not found', async () => {
       commentQueries.getComments.mockResolvedValue([])
 
-      await expect(commentsManager.updateComment(user, makeSpace(), { commentId: 99, fileId: '1', content: 'z' } as any)).rejects.toMatchObject({
+      await expect(commentsManager.updateComment(user, makeSpace(), { commentId: '99', fileId: '1', content: 'z' } as any)).rejects.toMatchObject({
         status: HttpStatus.NOT_FOUND
       })
     })
 
     it('rejects BAD_REQUEST if fileId mismatches', async () => {
-      commentQueries.getComments.mockResolvedValue([{ id: 50, fileId: '123' }])
+      commentQueries.getComments.mockResolvedValue([{ id: '50', fileId: '123' }])
       filesQueries.getSpaceFileId.mockResolvedValue('999')
 
-      await expect(commentsManager.updateComment(user, makeSpace(), { commentId: 50, fileId: '123', content: 'z' } as any)).rejects.toMatchObject({
+      await expect(commentsManager.updateComment(user, makeSpace(), { commentId: '50', fileId: '123', content: 'z' } as any)).rejects.toMatchObject({
         status: HttpStatus.BAD_REQUEST
       })
     })
 
     it('rejects BAD_REQUEST if file is not indexed (getSpaceFileId returns undefined)', async () => {
-      commentQueries.getComments.mockResolvedValue([{ id: 50, fileId: '5' }])
+      commentQueries.getComments.mockResolvedValue([{ id: '50', fileId: '5' }])
       filesQueries.getSpaceFileId.mockResolvedValue(undefined)
 
-      await expect(commentsManager.updateComment(user, makeSpace(), { commentId: 50, fileId: '5', content: 'z' } as any)).rejects.toMatchObject({
+      await expect(commentsManager.updateComment(user, makeSpace(), { commentId: '50', fileId: '5', content: 'z' } as any)).rejects.toMatchObject({
         status: HttpStatus.BAD_REQUEST
       })
     })
 
     it('rejects INTERNAL_SERVER_ERROR if update fails', async () => {
-      commentQueries.getComments.mockResolvedValueOnce([{ id: 50, fileId: '5' }])
+      commentQueries.getComments.mockResolvedValueOnce([{ id: '50', fileId: '5' }])
       filesQueries.getSpaceFileId.mockResolvedValue('5')
       commentQueries.updateComment.mockResolvedValue(false)
 
-      await expect(commentsManager.updateComment(user, makeSpace(), { commentId: 50, fileId: '5', content: 'z' } as any)).rejects.toMatchObject({
+      await expect(commentsManager.updateComment(user, makeSpace(), { commentId: '50', fileId: '5', content: 'z' } as any)).rejects.toMatchObject({
         status: HttpStatus.INTERNAL_SERVER_ERROR
       })
     })
 
     it('returns the comment after update', async () => {
       commentQueries.getComments
-        .mockResolvedValueOnce([{ id: 50, fileId: '5' }]) // initial fetch
-        .mockResolvedValueOnce([{ id: 50, fileId: '5', content: 'updated' }]) // fetch after update -> include content
+        .mockResolvedValueOnce([{ id: '50', fileId: '5' }]) // initial fetch
+        .mockResolvedValueOnce([{ id: '50', fileId: '5', content: 'updated' }]) // fetch after update -> include content
       filesQueries.getSpaceFileId.mockResolvedValue('5')
       commentQueries.updateComment.mockResolvedValue(true)
 
-      const res = await commentsManager.updateComment(user, makeSpace(), { commentId: 50, fileId: '5', content: 'updated' } as any)
+      const res = await commentsManager.updateComment(user, makeSpace(), { commentId: '50', fileId: '5', content: 'updated' } as any)
 
-      expect(commentQueries.updateComment).toHaveBeenCalledWith(42, 50, '5', 'updated')
+      expect(commentQueries.updateComment).toHaveBeenCalledWith(42, '50', '5', 'updated')
       // allow additional fields via toMatchObject
-      expect(res).toMatchObject({ id: 50, fileId: '5', content: 'updated' })
+      expect(res).toMatchObject({ id: '50', fileId: '5', content: 'updated' })
     })
 
     it('rejects NOT_FOUND if the updated comment is gone when fetched again', async () => {
-      commentQueries.getComments.mockResolvedValueOnce([{ id: 50, fileId: '5' }]).mockResolvedValueOnce([])
+      commentQueries.getComments.mockResolvedValueOnce([{ id: '50', fileId: '5' }]).mockResolvedValueOnce([])
       filesQueries.getSpaceFileId.mockResolvedValueOnce('5')
       commentQueries.updateComment.mockResolvedValueOnce(true)
 
-      await expect(commentsManager.updateComment(user, makeSpace(), { commentId: 50, fileId: '5', content: 'updated' })).rejects.toMatchObject({
+      await expect(commentsManager.updateComment(user, makeSpace(), { commentId: '50', fileId: '5', content: 'updated' })).rejects.toMatchObject({
         status: HttpStatus.NOT_FOUND,
         response: 'Comment not found'
       })
 
-      expect(commentQueries.updateComment).toHaveBeenCalledWith(42, 50, '5', 'updated')
-      expect(commentQueries.getComments).toHaveBeenNthCalledWith(2, 42, true, null, 50)
+      expect(commentQueries.updateComment).toHaveBeenCalledWith(42, '50', '5', 'updated')
+      expect(commentQueries.getComments).toHaveBeenNthCalledWith(2, 42, true, null, '50')
     })
   })
 
@@ -352,7 +352,7 @@ describe(CommentsManager.name, () => {
     it('rejects BAD_REQUEST if fileId mismatches', async () => {
       filesQueries.getSpaceFileId.mockResolvedValue('10')
 
-      await expect(commentsManager.deleteComment(user, makeSpace(), { commentId: 1, fileId: '11' } as any)).rejects.toMatchObject({
+      await expect(commentsManager.deleteComment(user, makeSpace(), { commentId: '1', fileId: '11' } as any)).rejects.toMatchObject({
         status: HttpStatus.BAD_REQUEST
       })
     })
@@ -360,7 +360,7 @@ describe(CommentsManager.name, () => {
     it('rejects BAD_REQUEST if file is not indexed (getSpaceFileId returns undefined)', async () => {
       filesQueries.getSpaceFileId.mockResolvedValue(undefined)
 
-      await expect(commentsManager.deleteComment(user, makeSpace(), { commentId: 1, fileId: '10' } as any)).rejects.toMatchObject({
+      await expect(commentsManager.deleteComment(user, makeSpace(), { commentId: '1', fileId: '10' } as any)).rejects.toMatchObject({
         status: HttpStatus.BAD_REQUEST
       })
     })
@@ -369,7 +369,7 @@ describe(CommentsManager.name, () => {
       filesQueries.getSpaceFileId.mockResolvedValue('10')
       commentQueries.deleteComment.mockResolvedValue(false)
 
-      await expect(commentsManager.deleteComment(user, makeSpace(), { commentId: 1, fileId: '10' } as any)).rejects.toMatchObject({
+      await expect(commentsManager.deleteComment(user, makeSpace(), { commentId: '1', fileId: '10' } as any)).rejects.toMatchObject({
         status: HttpStatus.FORBIDDEN
       })
     })
@@ -378,13 +378,13 @@ describe(CommentsManager.name, () => {
       filesQueries.getSpaceFileId.mockResolvedValue('10')
       commentQueries.deleteComment.mockResolvedValue(true)
 
-      await expect(commentsManager.deleteComment(user, makeSpace(), { commentId: 1, fileId: '10' } as any)).resolves.toBeUndefined()
+      await expect(commentsManager.deleteComment(user, makeSpace(), { commentId: '1', fileId: '10' } as any)).resolves.toBeUndefined()
     })
   })
 
   describe('getRecents', () => {
     it('delegates to commentQueries.getRecentsFromUser', async () => {
-      const recents = [{ id: 1 }, { id: 2 }]
+      const recents = [{ id: '1' }, { id: '2' }]
       commentQueries.getRecentsFromUser.mockResolvedValue(recents)
 
       const res = await commentsManager.getRecents(user, 5)
