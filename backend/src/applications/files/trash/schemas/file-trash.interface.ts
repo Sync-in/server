@@ -1,5 +1,5 @@
 export interface FileTrash {
-  id: number
+  id: string
   path: string
   isDir: boolean
   deletedAt?: Date

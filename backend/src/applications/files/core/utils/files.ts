@@ -26,6 +26,7 @@ import { DEFAULT_CHECKSUM_ALGORITHM, DEFAULT_HIGH_WATER_MARK, EXTRA_MIMES_TYPE, 
 import type { FileMoveCopyObserver } from '../interfaces/copy-move-file.interface.js'
 import type { FileDBProps } from '../interfaces/file-db-props.interface.js'
 import type { FileProps } from '../interfaces/file-props.interface.js'
+import type { FileStats, FileStatsOptions } from '../interfaces/file-stats.interface.js'
 import type { WriteFromStreamOptions, WriteUploadStreamOptions } from '../interfaces/write-stream.interface.js'
 import { DestinationChangedError, FileError, SourceCleanupError } from '../models/file-error.js'
 import { maxFileSizeExceededError } from './errors.js'
@@ -306,11 +307,37 @@ export function removeFiles(rPath: string): Promise<void> {
   return fs.rm(rPath, { force: true, recursive: true })
 }
 
+function dateFromStatTime(timeNs: bigint): Date {
+  // Match the rounding of Date fields returned by fs.stat in number mode.
+  const nanosecondsPerSecond = 1_000_000_000n
+  const remainder = timeNs % nanosecondsPerSecond
+  const nanoseconds = remainder < 0n ? remainder + nanosecondsPerSecond : remainder
+  const seconds = (timeNs - nanoseconds) / nanosecondsPerSecond
+  return new Date(Math.round(Number(seconds) * 1_000 + Number(nanoseconds) / 1_000_000))
+}
+
+export async function getFileStats(filePath: string, options?: FileStatsOptions): Promise<FileStats> {
+  const stats = options?.followSymlinks === false ? await fs.lstat(filePath, { bigint: true }) : await fs.stat(filePath, { bigint: true })
+  return {
+    ino: BigInt.asUintN(64, stats.ino).toString(),
+    size: Number(BigInt.asUintN(64, stats.size)),
+    get birthtime() {
+      return dateFromStatTime(stats.birthtimeNs)
+    },
+    get mtime() {
+      return dateFromStatTime(stats.mtimeNs)
+    },
+    isDirectory() {
+      return stats.isDirectory()
+    }
+  }
+}
+
 export async function getProps(rPath: string, fPath?: string, isDir?: boolean): Promise<FileProps> {
-  const stats = await fs.stat(rPath)
+  const stats = await getFileStats(rPath)
   const isDirectory = isDir === undefined ? stats.isDirectory() : isDir
   return {
-    id: String(-stats.ino),
+    id: stats.ino === '0' ? stats.ino : `-${stats.ino}`,
     path: dirName(fPath !== undefined ? fPath : rPath),
     name: fileName(fPath !== undefined ? fPath : rPath),
     isDir: isDirectory,

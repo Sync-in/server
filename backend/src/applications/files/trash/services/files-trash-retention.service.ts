@@ -7,7 +7,8 @@ import { users } from '../../../users/schemas/users.schema.js'
 import { and, eq, inArray, lte, SQL, sql } from 'drizzle-orm'
 import { USER_ROLE } from '../../../users/constants/user.js'
 import { UserModel } from '../../../users/models/user.model.js'
-import { isPathExists, isPathInside, removeFiles } from '../../core/utils/files.js'
+import type { FileStats } from '../../core/interfaces/file-stats.interface.js'
+import { getFileStats, isPathExists, isPathInside, removeFiles } from '../../core/utils/files.js'
 import { spaces } from '../../../spaces/schemas/spaces.schema.js'
 import { SpaceModel } from '../../../spaces/models/space.model.js'
 import { configuration } from '../../../../configuration/config.environment.js'
@@ -19,7 +20,6 @@ import { MySqlQueryResult } from 'drizzle-orm/mysql2'
 import { FileTrash, FileTrashCleanupResult, FileTrashRecordMetadata, FileTrashRecordMetadataMap } from '../schemas/file-trash.interface.js'
 import fs from 'fs/promises'
 import path from 'node:path'
-import { Stats } from 'node:fs'
 import type { FilesTrashRetentionConfig } from '../../files.config.js'
 import { FilesVersions } from '../../versions/services/files-versions.service.js'
 
@@ -102,7 +102,7 @@ export class FilesTrashRetention {
       tableName,
       batch.map((f) => f.id)
     )
-    const seenRecordIds: number[] = []
+    const seenRecordIds: FileTrash['id'][] = []
     let indexedRecords = 0
     let errorRecords = 0
 
@@ -199,9 +199,9 @@ export class FilesTrashRetention {
   }
 
   private async analyzeFile(realPath: string, context: FileTrashRetentionIndexContext): Promise<FileTrash | null> {
-    let stats: Stats
+    let stats: FileStats
     try {
-      stats = await fs.lstat(realPath)
+      stats = await getFileStats(realPath, { followSymlinks: false })
     } catch (e) {
       this.logger.warn({ tag: this.analyzeFile.name, msg: `unable to stats: ${realPath} - ${toErrorMessage(e)}` })
       return null
@@ -239,19 +239,17 @@ export class FilesTrashRetention {
     }
   }
 
-  private async getRecordMetadataByIds(tableName: string, ids: number[]): Promise<FileTrashRecordMetadataMap> {
+  private async getRecordMetadataByIds(tableName: string, ids: FileTrash['id'][]): Promise<FileTrashRecordMetadataMap> {
     if (!ids.length) {
       return new Map()
     }
-    const [r]: { id: number | string; path: string; isDir: boolean }[][] = (await this.db.execute(
-      sql`SELECT id, path, isDir FROM ${sql.identifier(tableName)} WHERE id IN (${idsSqlList(ids)})`
+    const [r]: { id: string; path: string; isDir: boolean }[][] = (await this.db.execute(
+      sql`SELECT CAST(id AS CHAR) AS id, path, isDir FROM ${sql.identifier(tableName)} WHERE id IN (${idsSqlList(ids)})`
     )) as MySqlQueryResult
-    return new Map(
-      r.map((row) => [Number(row.id), { path: row.path, isDir: Boolean(row.isDir) }] satisfies [FileTrash['id'], FileTrashRecordMetadata])
-    )
+    return new Map(r.map((row) => [row.id, { path: row.path, isDir: Boolean(row.isDir) }] satisfies [FileTrash['id'], FileTrashRecordMetadata]))
   }
 
-  private async markRecordsSeen(tableName: string, ids: number[], runId: string): Promise<boolean> {
+  private async markRecordsSeen(tableName: string, ids: FileTrash['id'][], runId: string): Promise<boolean> {
     if (!ids.length) return true
     try {
       await this.db.execute(sql`UPDATE ${sql.identifier(tableName)} SET seen_run_id = ${runId} WHERE id IN (${idsSqlList(ids)})`)
@@ -266,7 +264,7 @@ export class FilesTrashRetention {
     try {
       await this.db.execute(sql`
           INSERT INTO ${sql.identifier(tableName)} (id, path, isDir, seen_run_id)
-          VALUES ${sql`(${ft.id}, ${ft.path}, ${ft.isDir}, ${runId})`}
+          VALUES (${ft.id}, ${ft.path}, ${ft.isDir}, ${runId})
           -- If an inode is reused or moved inside trash, restart retention for the new metadata.
           ON DUPLICATE KEY UPDATE path    = VALUES(path),
                                   isDir   = VALUES(isDir),
@@ -308,7 +306,7 @@ export class FilesTrashRetention {
     // Process fixed-size pages. Filesystem failures are kept in DB and retried on a later run.
     // They are ignored only for the current run so later eligible records are not blocked.
     const result: FileTrashCleanupResult = { deletedRecords: 0, errorRecords: 0 }
-    const ignoredIds: number[] = []
+    const ignoredIds: FileTrash['id'][] = []
 
     while (true) {
       const expiredRecords = await this.getExpiredRecords(tableName, isDir, repository.retentionDays, [...ignoredIds])
@@ -316,7 +314,7 @@ export class FilesTrashRetention {
         break
       }
 
-      const deletedIds: number[] = []
+      const deletedIds: FileTrash['id'][] = []
       for (const record of expiredRecords) {
         if (await this.deleteTrashRecordFile(repository, record)) {
           deletedIds.push(record.id)
@@ -346,7 +344,12 @@ export class FilesTrashRetention {
     return result
   }
 
-  private async getExpiredRecords(tableName: string, isDir: boolean, retentionDays: number, ignoredIds: number[] = []): Promise<FileTrash[]> {
+  private async getExpiredRecords(
+    tableName: string,
+    isDir: boolean,
+    retentionDays: number,
+    ignoredIds: FileTrash['id'][] = []
+  ): Promise<FileTrash[]> {
     const ignoredRecordsFilter = ignoredIds.length ? sql`AND trash_record.id NOT IN (${idsSqlList(ignoredIds)})` : sql``
     const escapedRecordPath = sql`REPLACE(REPLACE(REPLACE(trash_record.path, '=', '=='), '%', '=%'), '_', '=_')`
     // Directories are eligible only after their indexed children are gone.
@@ -361,7 +364,7 @@ export class FilesTrashRetention {
       : sql``
     // Keep the predicate and ordering aligned with the (isDir, deletedAt) index.
     const req = sql`
-      SELECT trash_record.id, trash_record.path, trash_record.isDir, trash_record.deletedAt
+      SELECT CAST(trash_record.id AS CHAR) AS id, trash_record.path, trash_record.isDir, trash_record.deletedAt
       FROM ${sql.identifier(tableName)} AS trash_record
       WHERE trash_record.deletedAt < DATE_SUB(CURRENT_DATE, INTERVAL ${retentionDays} DAY)
         AND trash_record.isDir = ${isDir}
@@ -370,11 +373,11 @@ export class FilesTrashRetention {
       ORDER BY trash_record.deletedAt, trash_record.id
       LIMIT ${this.fileBatchSize}
     `
-    const [r]: { id: number | string; path: string; isDir: boolean; deletedAt: Date }[][] = (await this.db.execute(req)) as MySqlQueryResult
-    return r.map((row) => ({ id: Number(row.id), path: row.path, isDir: Boolean(row.isDir), deletedAt: row.deletedAt }) satisfies FileTrash)
+    const [r]: { id: string; path: string; isDir: boolean; deletedAt: Date }[][] = (await this.db.execute(req)) as MySqlQueryResult
+    return r.map((row) => ({ id: row.id, path: row.path, isDir: Boolean(row.isDir), deletedAt: row.deletedAt }) satisfies FileTrash)
   }
 
-  private async deleteRecordsByIds(tableName: string, ids: number[]): Promise<number | null> {
+  private async deleteRecordsByIds(tableName: string, ids: FileTrash['id'][]): Promise<number | null> {
     if (!ids.length) {
       return 0
     }
@@ -425,9 +428,9 @@ export class FilesTrashRetention {
   }
 }
 
-function idsSqlList(ids: number[]): SQL {
+function idsSqlList(ids: FileTrash['id'][]): SQL {
   return sql.join(
-    ids.map((id) => sql`${id}`),
+    ids.map((id) => sql`${BigInt(id)}`),
     sql`, `
   )
 }

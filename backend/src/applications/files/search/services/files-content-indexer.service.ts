@@ -1,7 +1,6 @@
 import { toErrorMessage } from '../../../../common/errors.js'
 import { Injectable, Logger } from '@nestjs/common'
 import fs from 'fs/promises'
-import { Stats } from 'node:fs'
 import path from 'node:path'
 import {
   CACHE_INDEXING_EVENT_LAST_RUN_KEY,
@@ -18,7 +17,8 @@ import { FilesContentStore } from '../models/files-content-store.js'
 import { FileContent, FileContentMetadata } from '../schemas/file-content.interface.js'
 import { docTextify } from '../utils/doc-textify/doc-textify.js'
 import { OCRManager } from '../utils/doc-textify/utils/ocr.js'
-import { getExtensionWithoutDot, getMimeType, isInternalStorageEntry } from '../../core/utils/files.js'
+import type { FileStats } from '../../core/interfaces/file-stats.interface.js'
+import { getExtensionWithoutDot, getFileStats, getMimeType, isInternalStorageEntry } from '../../core/utils/files.js'
 import { parseFileRepositoryKey } from '../../core/events/files-events.utils.js'
 import { FilesContentParser } from './files-content-parser.service.js'
 import { genIndexingKey, genRunId } from '../utils/indexing.js'
@@ -297,7 +297,7 @@ export class FilesContentIndexer {
       indexName,
       batch.map((f) => f.id)
     )
-    const seenRecordIds: number[] = []
+    const seenRecordIds: string[] = []
     let indexedRecords = 0
     let indexingErrors = 0
 
@@ -353,9 +353,9 @@ export class FilesContentIndexer {
     // ignore temporary documents
     if (fileName.startsWith('~$')) return null
 
-    let stats: Stats
+    let stats: FileStats
     try {
-      stats = await fs.stat(realPath)
+      stats = await getFileStats(realPath)
     } catch (e) {
       this.logger.warn({ tag: this.getFileMetadata.name, msg: `unable to stats: ${realPath} - ${toErrorMessage(e)}` })
       // unreadable or missing files are treated as unseen records

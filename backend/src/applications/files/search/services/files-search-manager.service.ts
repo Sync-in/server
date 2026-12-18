@@ -1,6 +1,5 @@
 import { HttpException, HttpStatus, Injectable, Logger } from '@nestjs/common'
 import fs from 'fs/promises'
-import { Stats } from 'node:fs'
 import path from 'node:path'
 import { toErrorMessage } from '../../../../common/errors.js'
 import { escapePath } from '../../../../common/functions.js'
@@ -12,7 +11,7 @@ import { UserModel } from '../../../users/models/user.model.js'
 import type { ValidatedSearchFilesDto } from '../../operations/dto/file-operations.dto.js'
 import { FilesContentStore } from '../models/files-content-store.js'
 import { FileContent } from '../schemas/file-content.interface.js'
-import { dirName, fileName, getMimeType, isInternalStorageEntry } from '../../core/utils/files.js'
+import { dirName, fileName, getFileStats, getMimeType, isInternalStorageEntry } from '../../core/utils/files.js'
 import { genRegexPositiveAndNegativeTerms, normalizeSearchLimit } from '../utils/files-search.js'
 import { FilesContentParser } from './files-content-parser.service.js'
 import { FILE_REPOSITORY } from '../../core/constants/operations.js'
@@ -117,7 +116,7 @@ export class FilesSearchManager {
   private async analyzeFile(realPath: string, pathPrefix: string, regexBasePath: RegExp, regexpTerms: RegExp): Promise<FileContent | null> {
     const filePath = realPath.replace(regexBasePath, '')
     if (!regexpTerms.test(filePath)) return null
-    const stats: Stats = await fs.stat(realPath)
+    const stats = await getFileStats(realPath)
     return {
       id: stats.ino,
       path: path.join(pathPrefix, dirName(filePath)),

@@ -1,5 +1,5 @@
 import { HttpStatus } from '@nestjs/common'
-import type { Stats } from 'node:fs'
+import type { BigIntStats } from 'node:fs'
 import fs, { access, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
@@ -225,22 +225,25 @@ describe(getMimeType.name, () => {
 })
 
 describe(getProps.name, () => {
-  it('uses numeric stats and exposes the provisional file id as a negative string', async () => {
+  it.each([
+    { ino: 9_007_199_254_740_993n, id: '-9007199254740993' },
+    { ino: 0n, id: '0' }
+  ])('returns file ID $id and rounds dates like numeric stats', async ({ ino, id }) => {
     const statSpy = vi.spyOn(fs, 'stat').mockResolvedValueOnce({
-      ino: 42,
-      size: 12,
-      birthtime: new Date(500),
-      mtime: new Date(1000),
+      ino,
+      size: 12n,
+      birthtimeNs: 500_000_000n,
+      mtimeNs: 999_600_000n,
       isDirectory: () => false
-    } as Stats)
+    } as BigIntStats)
     try {
       await expect(getProps('/docs/file.txt')).resolves.toMatchObject({
-        id: '-42',
+        id,
         size: 12,
         ctime: 500,
         mtime: 1000
       })
-      expect(statSpy).toHaveBeenCalledWith('/docs/file.txt')
+      expect(statSpy).toHaveBeenCalledWith('/docs/file.txt', { bigint: true })
     } finally {
       statSpy.mockRestore()
     }

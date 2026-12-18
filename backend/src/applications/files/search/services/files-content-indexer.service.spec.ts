@@ -47,7 +47,7 @@ interface FilesContentParserMock {
 }
 
 interface FileMetadataMock {
-  id: number
+  id: string
   path: string
   name: string
   mime: string
@@ -91,7 +91,7 @@ describe(FilesContentIndexer.name, () => {
   })
 
   const fileMetadata = (overrides: Partial<FileMetadataMock> = {}): FileMetadataMock => ({
-    id: 3,
+    id: '3',
     path: 'files/personal',
     name: 'new.txt',
     mime: 'text-plain',
@@ -376,11 +376,11 @@ describe(FilesContentIndexer.name, () => {
   })
 
   it('should insert parsed records, mark unchanged records and delete unseen entries in indexFiles', async () => {
-    filesIndexer.getRecordMetadataByIds.mockResolvedValueOnce(new Map([[2, { path: 'files/personal', name: 'keep.txt', size: 20 }]]))
+    filesIndexer.getRecordMetadataByIds.mockResolvedValueOnce(new Map([['2', { path: 'files/personal', name: 'keep.txt', size: 20 }]]))
     filesIndexer.deleteUnseenRecords.mockResolvedValueOnce(1)
     vi.spyOn(service as any, 'parseFileMetadata').mockImplementation(async function* () {
       yield fileMetadata({
-        id: 2,
+        id: '2',
         name: 'keep.txt',
         size: 20,
         realPath: '/root/keep.txt'
@@ -393,20 +393,20 @@ describe(FilesContentIndexer.name, () => {
 
     expect(filesIndexer.insertRecord).toHaveBeenCalledWith(
       'files_content_user_9',
-      expect.objectContaining({ id: 3, name: 'new.txt', content: 'indexed' }),
+      expect.objectContaining({ id: '3', name: 'new.txt', content: 'indexed' }),
       expect.any(String)
     )
-    expect(filesIndexer.markRecordsSeen).toHaveBeenCalledWith('files_content_user_9', [2], expect.any(String))
+    expect(filesIndexer.markRecordsSeen).toHaveBeenCalledWith('files_content_user_9', ['2'], expect.any(String))
     expect(filesIndexer.deleteUnseenRecords).toHaveBeenCalledWith('files_content_user_9', expect.any(String))
   })
 
   it('should not delete unseen records when marking seen records fails', async () => {
-    filesIndexer.getRecordMetadataByIds.mockResolvedValueOnce(new Map([[2, { path: 'files/personal', name: 'keep.txt', size: 20 }]]))
+    filesIndexer.getRecordMetadataByIds.mockResolvedValueOnce(new Map([['2', { path: 'files/personal', name: 'keep.txt', size: 20 }]]))
     filesIndexer.markRecordsSeen.mockResolvedValueOnce(false)
     vi.spyOn(service as any, 'parseFileMetadata').mockReturnValue(
       asyncGen([
         fileMetadata({
-          id: 2,
+          id: '2',
           name: 'keep.txt',
           size: 20,
           realPath: '/root/keep.txt'
@@ -429,7 +429,7 @@ describe(FilesContentIndexer.name, () => {
 
     expect(filesIndexer.insertRecord).toHaveBeenCalledWith(
       'files_content_user_11',
-      expect.objectContaining({ id: 3, name: 'new.txt', content: 'indexed' }),
+      expect.objectContaining({ id: '3', name: 'new.txt', content: 'indexed' }),
       expect.any(String)
     )
     expect(filesIndexer.markRecordsSeen).toHaveBeenCalledWith('files_content_user_11', [], expect.any(String))
@@ -437,7 +437,7 @@ describe(FilesContentIndexer.name, () => {
   })
 
   it('should keep existing records seen when insert fails', async () => {
-    filesIndexer.getRecordMetadataByIds.mockResolvedValueOnce(new Map([[3, { path: 'files/personal', name: 'old.txt', size: 1 }]]))
+    filesIndexer.getRecordMetadataByIds.mockResolvedValueOnce(new Map([['3', { path: 'files/personal', name: 'old.txt', size: 1 }]]))
     filesIndexer.insertRecord.mockResolvedValueOnce(false)
     filesIndexer.deleteUnseenRecords.mockResolvedValueOnce(1)
     vi.spyOn(service as any, 'parseFileMetadata').mockReturnValue(asyncGen([fileMetadata()]))
@@ -447,10 +447,10 @@ describe(FilesContentIndexer.name, () => {
 
     expect(filesIndexer.insertRecord).toHaveBeenCalledWith(
       'files_content_user_12',
-      expect.objectContaining({ id: 3, name: 'new.txt', content: 'indexed' }),
+      expect.objectContaining({ id: '3', name: 'new.txt', content: 'indexed' }),
       expect.any(String)
     )
-    expect(filesIndexer.markRecordsSeen).toHaveBeenCalledWith('files_content_user_12', [3], expect.any(String))
+    expect(filesIndexer.markRecordsSeen).toHaveBeenCalledWith('files_content_user_12', ['3'], expect.any(String))
     expect(filesIndexer.deleteUnseenRecords).toHaveBeenCalledWith('files_content_user_12', expect.any(String))
   })
 
@@ -465,7 +465,7 @@ describe(FilesContentIndexer.name, () => {
     readdirSpy.mockResolvedValueOnce([{ parentPath: '/root/sub', name: 'b.txt', isDirectory: () => false }] as any)
     vi.spyOn(service as any, 'getFileMetadata').mockImplementation((async (realPath: string) =>
       fileMetadata({
-        id: realPath.length,
+        id: String(realPath.length),
         name: path.basename(realPath),
         realPath
       })) as never)
@@ -491,20 +491,22 @@ describe(FilesContentIndexer.name, () => {
   it('should build file metadata in getFileMetadata for indexable files', async () => {
     const context = contentContext()
     vi.spyOn(fs, 'stat').mockResolvedValueOnce({
-      ino: 200,
-      size: 42,
-      mtime: new Date('2024-01-02T03:04:05.000Z')
+      ino: 9_007_199_254_740_993n,
+      size: 42n,
+      mtimeNs: 1_704_164_645_000_750_000n,
+      birthtimeNs: 0n,
+      isDirectory: () => false
     } as any)
 
     const fileMetadata = await (service as any).getFileMetadata('/data/base/sub/doc.txt', context, false)
 
     expect(fileMetadata).toEqual({
-      id: 200,
+      id: '9007199254740993',
       path: 'files/personal/sub',
       name: 'doc.txt',
       mime: 'text-plain',
       size: 42,
-      mtime: new Date('2024-01-02T03:04:05.000Z').getTime(),
+      mtime: new Date('2024-01-02T03:04:05.001Z').getTime(),
       realPath: '/data/base/sub/doc.txt',
       extension: 'txt'
     })
@@ -513,9 +515,11 @@ describe(FilesContentIndexer.name, () => {
   it('should build indexed file content from file metadata', async () => {
     const context = contentContext()
     vi.spyOn(fs, 'stat').mockResolvedValueOnce({
-      ino: 200,
-      size: 42,
-      mtime: new Date('2024-01-02T03:04:05.000Z')
+      ino: 200n,
+      size: 42n,
+      mtimeNs: 1_704_164_645_000_000_000n,
+      birthtimeNs: 0n,
+      isDirectory: () => false
     } as any)
     vi.spyOn(service as any, 'parseContent').mockResolvedValueOnce('indexed content')
 
@@ -523,7 +527,7 @@ describe(FilesContentIndexer.name, () => {
     const fileContent = await (service as any).buildFileContent(fileMetadata)
 
     expect(fileContent).toEqual({
-      id: 200,
+      id: '200',
       path: 'files/personal/sub',
       name: 'doc.txt',
       mime: 'text-plain',

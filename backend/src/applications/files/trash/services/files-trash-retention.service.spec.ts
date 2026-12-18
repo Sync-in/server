@@ -26,15 +26,7 @@ describe(FilesTrashRetention.name, () => {
       }
     })()
 
-  const sqlText = (query: any): string => {
-    if (typeof query === 'string') return query
-    if (Array.isArray(query)) return query.map(sqlText).join('')
-    if (Array.isArray(query?.value)) return query.value.join('')
-    if (Array.isArray(query?.queryChunks)) return query.queryChunks.map(sqlText).join('')
-    return ''
-  }
-
-  const fileTrash = (id: number, overrides: Partial<FileTrash> = {}): FileTrash => ({
+  const fileTrash = (id: string, overrides: Partial<FileTrash> = {}): FileTrash => ({
     id,
     path: `file-${id}.txt`,
     isDir: false,
@@ -109,7 +101,7 @@ describe(FilesTrashRetention.name, () => {
   })
 
   it('should process trash files by batches of 1000 and delete unseen records', async () => {
-    const files = Array.from({ length: 1001 }, (_, i) => fileTrash(i + 1))
+    const files = Array.from({ length: 1001 }, (_, i) => fileTrash(String(i + 1)))
     mockTrashPath(files)
     const indexTrashBatchSpy = vi.spyOn(service as any, 'indexTrashBatch').mockResolvedValue({ indexedRecords: 0, errorRecords: 0 })
     const deleteUnseenRecordsSpy = vi.spyOn(service as any, 'deleteUnseenRecords').mockResolvedValueOnce(2)
@@ -130,7 +122,7 @@ describe(FilesTrashRetention.name, () => {
   })
 
   it('should use the trash retention attached to each repository path', async () => {
-    mockTrashPath([fileTrash(1)], FILE_REPOSITORY.SPACE, 14)
+    mockTrashPath([fileTrash('1')], FILE_REPOSITORY.SPACE, 14)
     vi.spyOn(service as any, 'indexTrashBatch').mockResolvedValueOnce({ indexedRecords: 1, errorRecords: 0 })
     vi.spyOn(service as any, 'deleteUnseenRecords').mockResolvedValueOnce(0)
     const cleanupExpiredRecordsSpy = vi.spyOn(service as any, 'cleanupExpiredRecords').mockResolvedValueOnce({ deletedRecords: 0, errorRecords: 0 })
@@ -146,7 +138,7 @@ describe(FilesTrashRetention.name, () => {
   })
 
   it('should skip expired cleanup when unseen records cannot be deleted', async () => {
-    mockTrashPath([fileTrash(1)])
+    mockTrashPath([fileTrash('1')])
     vi.spyOn(service as any, 'indexTrashBatch').mockResolvedValueOnce({ indexedRecords: 1, errorRecords: 0 })
     vi.spyOn(service as any, 'deleteUnseenRecords').mockResolvedValueOnce(null)
     const cleanupExpiredRecordsSpy = vi.spyOn(service as any, 'cleanupExpiredRecords')
@@ -156,21 +148,27 @@ describe(FilesTrashRetention.name, () => {
     expect(cleanupExpiredRecordsSpy).not.toHaveBeenCalled()
   })
 
-  it('should parse directories, files and directory symlinks from trash paths', async () => {
+  it('should index symlinks with their own inode without following them', async () => {
     const trashPath = await fs.mkdtemp(path.join(os.tmpdir(), 'trash-retention-'))
     try {
       await fs.mkdir(path.join(trashPath, 'empty-dir'))
       await fs.mkdir(path.join(trashPath, 'nested-dir'))
       await fs.writeFile(path.join(trashPath, 'nested-dir', 'file.txt'), 'content')
-      await fs.symlink(path.join(trashPath, 'nested-dir'), path.join(trashPath, 'directory-link'))
+      await fs.symlink('nested-dir', path.join(trashPath, 'directory-link'), 'dir')
+      await fs.symlink('missing.txt', path.join(trashPath, 'dangling-link'), 'file')
+      const targetStats = await fs.stat(path.join(trashPath, 'nested-dir'), { bigint: true })
+      const linkStats = await fs.lstat(path.join(trashPath, 'directory-link'), { bigint: true })
+      const danglingStats = await fs.lstat(path.join(trashPath, 'dangling-link'), { bigint: true })
       const records = await collectParsedRecords(trashPath)
 
+      expect(records).toHaveLength(5)
       expect(records).toEqual(
         expect.arrayContaining([
           expect.objectContaining({ path: 'empty-dir', isDir: true }),
-          expect.objectContaining({ path: 'nested-dir', isDir: true }),
+          expect.objectContaining({ path: 'nested-dir', id: BigInt.asUintN(64, targetStats.ino).toString(), isDir: true }),
           expect.objectContaining({ path: 'nested-dir/file.txt', isDir: false }),
-          expect.objectContaining({ path: 'directory-link', isDir: false })
+          expect.objectContaining({ path: 'directory-link', id: BigInt.asUintN(64, linkStats.ino).toString(), isDir: false }),
+          expect.objectContaining({ path: 'dangling-link', id: BigInt.asUintN(64, danglingStats.ino).toString(), isDir: false })
         ])
       )
     } finally {
@@ -180,11 +178,12 @@ describe(FilesTrashRetention.name, () => {
 
   it('should insert changed records and mark unchanged records seen inside a batch', async () => {
     const runId = 'run-1'
-    const unchangedId = 2 ** 53
+    const unchangedId = '9007199254740993'
+    const changedId = '9007199254740992'
     db.execute.mockResolvedValueOnce([
       [
-        { id: String(unchangedId), path: `file-${unchangedId}.txt`, isDir: false },
-        { id: 2, path: 'old.txt', isDir: false }
+        { id: unchangedId, path: `file-${unchangedId}.txt`, isDir: false },
+        { id: changedId, path: 'old.txt', isDir: false }
       ]
     ])
     const insertRecordSpy = vi
@@ -194,27 +193,29 @@ describe(FilesTrashRetention.name, () => {
     const markRecordsSeenSpy = vi.spyOn(service as any, 'markRecordsSeen').mockResolvedValueOnce(true)
 
     await expect(
-      (service as any).indexTrashBatch('files_trash_user_1', runId, [fileTrash(unchangedId), fileTrash(2, { path: 'file-2.txt' }), fileTrash(3)])
+      (service as any).indexTrashBatch('files_trash_user_1', runId, [fileTrash(unchangedId), fileTrash(changedId), fileTrash('3')])
     ).resolves.toEqual({ indexedRecords: 2, errorRecords: 1 })
 
+    expect(dialect.sqlToQuery(db.execute.mock.calls[0][0]).params).toEqual([9007199254740993n, 9007199254740992n, 3n])
     expect(insertRecordSpy).toHaveBeenCalledTimes(2)
-    expect(insertRecordSpy).toHaveBeenCalledWith('files_trash_user_1', expect.objectContaining({ id: 2 }), runId)
-    expect(insertRecordSpy).toHaveBeenCalledWith('files_trash_user_1', expect.objectContaining({ id: 3 }), runId)
+    expect(insertRecordSpy).toHaveBeenCalledWith('files_trash_user_1', expect.objectContaining({ id: changedId }), runId)
+    expect(insertRecordSpy).toHaveBeenCalledWith('files_trash_user_1', expect.objectContaining({ id: '3' }), runId)
     expect(markRecordsSeenSpy).toHaveBeenCalledWith('files_trash_user_1', [unchangedId], runId)
   })
 
   it('should reset deletedAt when an existing record metadata changes', async () => {
     db.execute.mockResolvedValueOnce([{ affectedRows: 1 }])
 
-    await expect((service as any).insertRecord('files_trash_user_1', fileTrash(2, { path: 'file-2.txt' }), 'run-1')).resolves.toBe(true)
+    await expect((service as any).insertRecord('files_trash_user_1', fileTrash('18446744073709551615'), 'run-1')).resolves.toBe(true)
 
-    const query = sqlText(db.execute.mock.calls[0][0])
-    expect(query).toContain('ON DUPLICATE KEY UPDATE')
-    expect(query).toContain('deletedAt = CURRENT_DATE')
+    const query = dialect.sqlToQuery(db.execute.mock.calls[0][0])
+    expect(query.sql).toContain('ON DUPLICATE KEY UPDATE')
+    expect(query.sql).toContain('deletedAt = CURRENT_DATE')
+    expect(query.params[0]).toBe('18446744073709551615')
   })
 
   it('should delete expired records from filesystem and database', async () => {
-    const expiredRecords = [fileTrash(1), fileTrash(2, { path: 'nested' })]
+    const expiredRecords = [fileTrash('1'), fileTrash('2', { path: 'nested' })]
     const getExpiredRecordsSpy = vi
       .spyOn(service as any, 'getExpiredRecords')
       .mockResolvedValueOnce(expiredRecords)
@@ -231,9 +232,9 @@ describe(FilesTrashRetention.name, () => {
 
     expect(getExpiredRecordsSpy).toHaveBeenCalledTimes(3)
     expect(getExpiredRecordsSpy).toHaveBeenNthCalledWith(1, 'files_trash_user_1', false, 30, [])
-    expect(getExpiredRecordsSpy).toHaveBeenNthCalledWith(2, 'files_trash_user_1', false, 30, [2])
+    expect(getExpiredRecordsSpy).toHaveBeenNthCalledWith(2, 'files_trash_user_1', false, 30, ['2'])
     expect(getExpiredRecordsSpy).toHaveBeenNthCalledWith(3, 'files_trash_user_1', true, 30, [])
-    expect(deleteRecordsByIdsSpy).toHaveBeenCalledWith('files_trash_user_1', [1])
+    expect(deleteRecordsByIdsSpy).toHaveBeenCalledWith('files_trash_user_1', ['1'])
   })
 
   it.each([
@@ -241,7 +242,7 @@ describe(FilesTrashRetention.name, () => {
     { type: FILE_REPOSITORY.SPACE, id: '9007199254740993', scope: { spaceId: '9007199254740993' } }
   ])('should remove an expired $type trash file with its history', async ({ type, id, scope }) => {
     const trashPath = await fs.mkdtemp(path.join(os.tmpdir(), 'trash-retention-'))
-    const record = fileTrash(1)
+    const record = fileTrash('1')
     const filePath = path.join(trashPath, record.path)
     try {
       await fs.writeFile(filePath, 'content')
@@ -262,11 +263,13 @@ describe(FilesTrashRetention.name, () => {
   })
 
   it('should only query expired directories without indexed descendants', async () => {
-    db.execute.mockResolvedValueOnce([[]])
+    const record = fileTrash('9007199254740993', { path: 'expired', isDir: true, deletedAt: new Date('2026-01-01T00:00:00.000Z') })
+    db.execute.mockResolvedValueOnce([[record]])
 
-    await expect((service as any).getExpiredRecords('files_trash_user_1', true, 30)).resolves.toEqual([])
+    await expect((service as any).getExpiredRecords('files_trash_user_1', true, 30, ['9007199254740992'])).resolves.toEqual([record])
 
     const query = dialect.sqlToQuery(db.execute.mock.calls[0][0])
+    expect(query.params).toContain(9007199254740992n)
     expect(query.sql).toContain('NOT EXISTS')
     expect(query.sql).toContain('FROM `files_trash_user_1` AS child')
     expect(query.sql).toContain('child.path LIKE CONCAT')
@@ -275,8 +278,8 @@ describe(FilesTrashRetention.name, () => {
   })
 
   it('should resolve trash record paths inside the trash root only', () => {
-    expect((service as any).resolveTrashRecordPath('/trash', fileTrash(1, { path: 'root.txt' }))).toBe('/trash/root.txt')
-    expect((service as any).resolveTrashRecordPath('/trash', fileTrash(1, { path: 'nested/old.txt' }))).toBe('/trash/nested/old.txt')
-    expect(() => (service as any).resolveTrashRecordPath('/trash', fileTrash(2, { path: '../outside.txt' }))).toThrow('outside trash path')
+    expect((service as any).resolveTrashRecordPath('/trash', fileTrash('1', { path: 'root.txt' }))).toBe('/trash/root.txt')
+    expect((service as any).resolveTrashRecordPath('/trash', fileTrash('1', { path: 'nested/old.txt' }))).toBe('/trash/nested/old.txt')
+    expect(() => (service as any).resolveTrashRecordPath('/trash', fileTrash('2', { path: '../outside.txt' }))).toThrow('outside trash path')
   })
 })

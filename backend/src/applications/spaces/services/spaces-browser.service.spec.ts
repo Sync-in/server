@@ -1,4 +1,5 @@
 import { Test, TestingModule } from '@nestjs/testing'
+import type { BigIntStats } from 'node:fs'
 import fs from 'node:fs/promises'
 import { Cache } from '../../../infrastructure/cache/cache.service.js'
 import { DB_TOKEN_PROVIDER } from '../../../infrastructure/database/constants.js'
@@ -20,12 +21,12 @@ import { SpacesQueries } from './spaces-queries.service.js'
 describe(SpacesBrowser.name, () => {
   let spacesBrowserService: SpacesBrowser
   const directoryStats = {
-    ino: 1,
-    size: 0,
-    birthtime: new Date(0),
-    mtime: new Date(0),
+    ino: 1n,
+    size: 0n,
+    birthtimeNs: 0n,
+    mtimeNs: 0n,
     isDirectory: () => true
-  } as any
+  } as BigIntStats
 
   beforeAll(async () => {
     const module: TestingModule = await Test.createTestingModule({
@@ -230,12 +231,12 @@ describe(SpacesBrowser.name, () => {
       { name: '.visible', isDirectory: () => false, isFile: () => true }
     ] as any)
     vi.spyOn(fs, 'stat').mockResolvedValue({
-      ino: 1,
-      size: 7,
-      birthtime: new Date(0),
-      mtime: new Date(0),
+      ino: 1n,
+      size: 7n,
+      birthtimeNs: 0n,
+      mtimeNs: 0n,
       isDirectory: () => false
-    } as any)
+    } as BigIntStats)
     const names: string[] = []
 
     for await (const file of (spacesBrowserService as any).parsePath({ realPath: '/storage', relativeUrl: '/space' })) {

@@ -17,11 +17,11 @@ export abstract class FilesContentStore {
 
   abstract searchRecords(indexNames: string[], search: string, limit: number): Promise<FileContent[]>
 
-  abstract getRecordMetadataByIds(indexName: string, ids: number[]): Promise<FileContentRecordMetadataMap>
+  abstract getRecordMetadataByIds(indexName: string, ids: string[]): Promise<FileContentRecordMetadataMap>
 
-  abstract markRecordsSeen(indexName: string, ids: number[], runId: string): Promise<boolean>
+  abstract markRecordsSeen(indexName: string, ids: string[], runId: string): Promise<boolean>
 
-  abstract deleteRecords(indexName: string, ids: number[]): Promise<void>
+  abstract deleteRecords(indexName: string, ids: string[]): Promise<void>
 
   abstract deleteUnseenRecords(indexName: string, runId: string): Promise<number>
 

@@ -19,7 +19,7 @@ describe(FilesContentStoreMySQL.name, () => {
   }
 
   const mockSingleSearchRecord = (content: string): void => {
-    const id = 1
+    const id = '1'
     const sourceIndex = 'files_content_u_1'
     db.execute
       .mockResolvedValueOnce([[{ id, sourceIndex, score: 1 }]])
@@ -148,7 +148,7 @@ describe(FilesContentStoreMySQL.name, () => {
         filesIndexerMySQL.insertRecord(
           'files_content_u_1',
           {
-            id: 42,
+            id: '9007199254740993',
             path: '/docs',
             name: 'file.txt',
             mime: 'text/plain',
@@ -160,6 +160,7 @@ describe(FilesContentStoreMySQL.name, () => {
         )
       ).resolves.toBe(true)
       expect(db.execute).toHaveBeenCalledTimes(1)
+      expect(dialect.sqlToQuery(db.execute.mock.calls[0][0]).params).toContain('9007199254740993')
     })
 
     it('should catch and log errors', async () => {
@@ -168,7 +169,7 @@ describe(FilesContentStoreMySQL.name, () => {
         filesIndexerMySQL.insertRecord(
           'files_content_u_1',
           {
-            id: 1,
+            id: '1',
             path: '/',
             name: 'a',
             mime: 'text/plain',
@@ -191,10 +192,10 @@ describe(FilesContentStoreMySQL.name, () => {
     })
 
     it('should return a map of id to basic stats for ids', async () => {
-      db.execute.mockResolvedValueOnce([[{ id: 1, path: '/a', name: 'a.txt', size: 10 }]])
+      db.execute.mockResolvedValueOnce([[{ id: '1', path: '/a', name: 'a.txt', size: 10 }]])
 
-      const map = await filesIndexerMySQL.getRecordMetadataByIds('files_content_u_1', [1])
-      expect(map.get(1)).toEqual({ path: '/a', name: 'a.txt', size: 10 })
+      const map = await filesIndexerMySQL.getRecordMetadataByIds('files_content_u_1', ['1'])
+      expect(map.get('1')).toEqual({ path: '/a', name: 'a.txt', size: 10 })
       expect(db.execute).toHaveBeenCalledTimes(1)
     })
   })
@@ -207,13 +208,13 @@ describe(FilesContentStoreMySQL.name, () => {
 
     it('should update seen_run_id for ids', async () => {
       db.execute.mockResolvedValueOnce([{}])
-      await expect(filesIndexerMySQL.markRecordsSeen('files_content_u_1', [1, 2], 'run-1')).resolves.toBe(true)
+      await expect(filesIndexerMySQL.markRecordsSeen('files_content_u_1', ['1', '2'], 'run-1')).resolves.toBe(true)
       expect(db.execute).toHaveBeenCalledTimes(1)
     })
 
     it('should return false when update fails', async () => {
       db.execute.mockRejectedValueOnce(new Error('update failed'))
-      await expect(filesIndexerMySQL.markRecordsSeen('files_content_u_1', [1, 2], 'run-1')).resolves.toBe(false)
+      await expect(filesIndexerMySQL.markRecordsSeen('files_content_u_1', ['1', '2'], 'run-1')).resolves.toBe(false)
       expect(db.execute).toHaveBeenCalledTimes(1)
     })
   })
@@ -221,7 +222,7 @@ describe(FilesContentStoreMySQL.name, () => {
   describe('deleteRecords', () => {
     it('should delete ids and warn if affectedRows mismatch', async () => {
       db.execute.mockResolvedValueOnce([{ affectedRows: 1 }]) // ask delete 2 but only 1 deleted
-      await filesIndexerMySQL.deleteRecords('files_content_u_1', [1, 2])
+      await filesIndexerMySQL.deleteRecords('files_content_u_1', ['1', '2'])
       expect(db.execute).toHaveBeenCalledTimes(1)
     })
 
@@ -229,7 +230,7 @@ describe(FilesContentStoreMySQL.name, () => {
       const warnSpy = vi.spyOn(filesIndexerMySQL['logger'], 'warn').mockImplementation(() => undefined)
       db.execute.mockResolvedValueOnce([{ affectedRows: 2 }])
 
-      await filesIndexerMySQL.deleteRecords('files_content_u_1', [1, 2])
+      await filesIndexerMySQL.deleteRecords('files_content_u_1', ['1', '2'])
 
       expect(db.execute).toHaveBeenCalledTimes(1)
       expect(warnSpy).not.toHaveBeenCalled()
@@ -238,7 +239,7 @@ describe(FilesContentStoreMySQL.name, () => {
 
     it('should catch errors', async () => {
       db.execute.mockRejectedValueOnce(new Error('delete failed'))
-      await filesIndexerMySQL.deleteRecords('files_content_u_1', [1])
+      await filesIndexerMySQL.deleteRecords('files_content_u_1', ['1'])
       expect(db.execute).toHaveBeenCalledTimes(1)
     })
   })
@@ -331,7 +332,7 @@ describe(FilesContentStoreMySQL.name, () => {
     it('should load final content across indexes, preserve score order, and highlight matches', async () => {
       const rows = [
         {
-          id: 3,
+          id: '9007199254740993',
           path: '/docs',
           name: 'alpha.txt',
           mime: 'text/plain',
@@ -340,7 +341,7 @@ describe(FilesContentStoreMySQL.name, () => {
           score: 10
         },
         {
-          id: 3,
+          id: '9007199254740993',
           path: '/docs',
           name: 'beta.txt',
           mime: 'text/plain',
@@ -351,8 +352,8 @@ describe(FilesContentStoreMySQL.name, () => {
       ]
       db.execute.mockResolvedValueOnce([
         [
-          { id: 3, sourceIndex: 'files_content_u_1', score: 10 },
-          { id: 3, sourceIndex: 'files_content_s_2', score: 5 }
+          { id: '9007199254740993', sourceIndex: 'files_content_u_1', score: 10 },
+          { id: '9007199254740993', sourceIndex: 'files_content_s_2', score: 5 }
         ]
       ])
       db.execute.mockResolvedValueOnce([
@@ -371,10 +372,16 @@ describe(FilesContentStoreMySQL.name, () => {
       expect(candidatesQuery).not.toContain('content,')
       expect(recordsQuery).toContain('path')
       expect(recordsQuery).toContain('content')
+      expect(dialect.sqlToQuery(db.execute.mock.calls[1][0]).params).toEqual([
+        'files_content_u_1',
+        9_007_199_254_740_993n,
+        'files_content_s_2',
+        9_007_199_254_740_993n
+      ])
       expect(res.length).toBe(2)
-      expect(res.map(({ name, score }) => [name, score])).toEqual([
-        ['alpha.txt', 10],
-        ['beta.txt', 5]
+      expect(res.map(({ id, name, score }) => [id, name, score])).toEqual([
+        ['9007199254740993', 'alpha.txt', 10],
+        ['9007199254740993', 'beta.txt', 5]
       ])
       expect(res[0].content).toBeUndefined()
       expect(Array.isArray(res[0].matches)).toBe(true)

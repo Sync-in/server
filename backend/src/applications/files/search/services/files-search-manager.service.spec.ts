@@ -28,7 +28,7 @@ describe(FilesSearchManager.name, () => {
   let contentIndexingEnabled: boolean
 
   const fileContent = (name: string) => ({
-    id: name.length,
+    id: String(name.length),
     path: `files/personal/${name}`,
     name,
     mime: 'text-plain',
@@ -183,7 +183,7 @@ describe(FilesSearchManager.name, () => {
   it('should stop filename search when the limit is reached', async () => {
     filesParser.allPaths.mockResolvedValue([
       {
-        id: 5,
+        id: '5',
         type: FILE_REPOSITORY.USER,
         paths: [
           { realPath: '/root/file-a.txt', pathPrefix: 'files/personal', isDir: false },
@@ -219,21 +219,22 @@ describe(FilesSearchManager.name, () => {
 
   it('should analyze a matching file and return its metadata', async () => {
     vi.spyOn(fs, 'stat').mockResolvedValueOnce({
-      ino: 42,
-      size: 512,
-      mtime: new Date('2024-01-02T03:04:05.000Z'),
+      ino: 9_007_199_254_740_993n,
+      size: 512n,
+      mtimeNs: 1_704_164_645_000_750_000n,
+      birthtimeNs: 0n,
       isDirectory: () => false
     } as any)
 
     const result = await (service as any).analyzeFile('/base/docs/readme.txt', 'files/personal', /^\/?base\/?/, /readme/i)
 
     expect(result).toEqual({
-      id: 42,
+      id: '9007199254740993',
       path: 'files/personal/docs',
       name: 'readme.txt',
       mime: 'text-plain',
       size: 512,
-      mtime: new Date('2024-01-02T03:04:05.000Z').getTime()
+      mtime: new Date('2024-01-02T03:04:05.001Z').getTime()
     })
   })
 
