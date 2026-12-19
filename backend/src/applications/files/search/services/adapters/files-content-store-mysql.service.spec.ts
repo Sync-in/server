@@ -20,10 +20,11 @@ describe(FilesContentStoreMySQL.name, () => {
 
   const mockSingleSearchRecord = (content: string): void => {
     const id = '1'
+    const dev = '2'
     const sourceIndex = 'files_content_u_1'
     db.execute
-      .mockResolvedValueOnce([[{ id, sourceIndex, score: 1 }]])
-      .mockResolvedValueOnce([[{ id, sourceIndex, path: '/docs', name: 'document.txt', mime: 'text/plain', mtime: 1730000000000, content }]])
+      .mockResolvedValueOnce([[{ id, dev, sourceIndex, score: 1 }]])
+      .mockResolvedValueOnce([[{ id, dev, sourceIndex, path: '/docs', name: 'document.txt', mime: 'text/plain', mtime: 1730000000000, content }]])
   }
 
   beforeAll(async () => {
@@ -100,6 +101,8 @@ describe(FilesContentStoreMySQL.name, () => {
 
       const query = dialect.sqlToQuery(db.execute.mock.calls[0][0])
       const statement = query.sql.replace(/\s+/g, ' ').trim()
+      expect(statement).toContain('id bigint unsigned NOT NULL, dev bigint unsigned DEFAULT NULL,')
+      expect(statement).toContain('UNIQUE KEY id_dev_unique (id, dev)')
       expect(statement).toContain(`path varchar(4096) CHARACTER SET ${DB_CHARSET} COLLATE ${DB_PATH_COLLATION} NOT NULL`)
       expect(statement).toContain(`name varchar(255) CHARACTER SET ${DB_CHARSET} COLLATE ${DB_PATH_COLLATION} NOT NULL`)
       expect(statement).toContain('content LONGTEXT,')
@@ -149,6 +152,7 @@ describe(FilesContentStoreMySQL.name, () => {
           'files_content_u_1',
           {
             id: '9007199254740993',
+            dev: '9007199254740995',
             path: '/docs',
             name: 'file.txt',
             mime: 'text/plain',
@@ -160,7 +164,9 @@ describe(FilesContentStoreMySQL.name, () => {
         )
       ).resolves.toBe(true)
       expect(db.execute).toHaveBeenCalledTimes(1)
-      expect(dialect.sqlToQuery(db.execute.mock.calls[0][0]).params).toContain('9007199254740993')
+      const { sql, params } = dialect.sqlToQuery(db.execute.mock.calls[0][0])
+      expect(sql).toContain('(id, dev, path, name, mime, size, mtime, content, seen_run_id)')
+      expect(params.slice(0, 2)).toEqual(['9007199254740993', '9007199254740995'])
     })
 
     it('should catch and log errors', async () => {
@@ -170,6 +176,7 @@ describe(FilesContentStoreMySQL.name, () => {
           'files_content_u_1',
           {
             id: '1',
+            dev: '2',
             path: '/',
             name: 'a',
             mime: 'text/plain',
@@ -191,12 +198,49 @@ describe(FilesContentStoreMySQL.name, () => {
       expect(db.execute).toHaveBeenCalledTimes(0)
     })
 
-    it('should return a map of id to basic stats for ids', async () => {
-      db.execute.mockResolvedValueOnce([[{ id: '1', path: '/a', name: 'a.txt', size: 10 }]])
+    it('should retain metadata for all devices sharing an inode', async () => {
+      db.execute.mockResolvedValueOnce([
+        [
+          { id: '9007199254740993', dev: '2', path: '/a', name: 'a.txt', size: '10', mtime: '1730000000000', seenRunId: 'old-run' },
+          { id: '9007199254740993', dev: null, path: '/b', name: 'b.txt', size: '12', mtime: '1730000000001', seenRunId: null }
+        ]
+      ])
 
-      const map = await filesIndexerMySQL.getRecordMetadataByIds('files_content_u_1', ['1'])
-      expect(map.get('1')).toEqual({ path: '/a', name: 'a.txt', size: 10 })
+      const map = await filesIndexerMySQL.getRecordMetadataByIds('files_content_u_1', ['9007199254740993'])
+      expect(map.get('9007199254740993')).toEqual([
+        { id: '9007199254740993', dev: '2', path: '/a', name: 'a.txt', size: 10, mtime: 1730000000000, seenRunId: 'old-run' },
+        { id: '9007199254740993', dev: null, path: '/b', name: 'b.txt', size: 12, mtime: 1730000000001, seenRunId: null }
+      ])
       expect(db.execute).toHaveBeenCalledTimes(1)
+      expect(dialect.sqlToQuery(db.execute.mock.calls[0][0]).params).toEqual([9_007_199_254_740_993n])
+    })
+  })
+
+  describe('reconcileRecord', () => {
+    it.each([
+      { affectedRows: 1, reconciled: true },
+      { affectedRows: 0, reconciled: false }
+    ])('updates the old identity and scan marker together ($affectedRows affected)', async ({ affectedRows, reconciled }) => {
+      db.execute.mockResolvedValueOnce([{ affectedRows }])
+      const record = {
+        id: '9007199254740993',
+        dev: null,
+        path: '/docs',
+        name: 'file.txt',
+        size: 12,
+        mtime: 1730000000000,
+        seenRunId: 'old-run'
+      }
+
+      await expect(filesIndexerMySQL.reconcileRecord('files_content_u_1', record, '9007199254740995', 'run-1')).resolves.toBe(reconciled)
+
+      expect(db.execute).toHaveBeenCalledTimes(1)
+      const { sql, params } = dialect.sqlToQuery(db.execute.mock.calls[0][0])
+      expect(sql).toMatch(/SET\s+dev = \?,\s*seen_run_id = \?/)
+      expect(sql).toContain('AND dev <=> ?')
+      expect(sql).toContain('AND seen_run_id <=> ?')
+      expect(sql).toContain('BINARY path = ? AND BINARY name = ?')
+      expect(params).toEqual([9_007_199_254_740_995n, 'run-1', 9_007_199_254_740_993n, null, 'old-run', '/docs', 'file.txt', 12, 1730000000000])
     })
   })
 
@@ -206,40 +250,29 @@ describe(FilesContentStoreMySQL.name, () => {
       expect(db.execute).toHaveBeenCalledTimes(0)
     })
 
-    it('should update seen_run_id for ids', async () => {
+    it('should bind a shared device once when marking its inodes seen', async () => {
       db.execute.mockResolvedValueOnce([{}])
-      await expect(filesIndexerMySQL.markRecordsSeen('files_content_u_1', ['1', '2'], 'run-1')).resolves.toBe(true)
+      await expect(
+        filesIndexerMySQL.markRecordsSeen(
+          'files_content_u_1',
+          [
+            { id: '1', dev: '3' },
+            { id: '1', dev: null },
+            { id: '2', dev: '3' },
+            { id: '1', dev: '0' }
+          ],
+          'run-1'
+        )
+      ).resolves.toBe(true)
       expect(db.execute).toHaveBeenCalledTimes(1)
+      const { sql, params } = dialect.sqlToQuery(db.execute.mock.calls[0][0])
+      expect(sql).toContain('WHERE (id IN (?, ?) AND dev = ?) OR (id IN (?) AND dev IS NULL) OR (id IN (?) AND dev = ?)')
+      expect(params).toEqual(['run-1', 1n, 2n, 3n, 1n, 1n, 0n])
     })
 
     it('should return false when update fails', async () => {
       db.execute.mockRejectedValueOnce(new Error('update failed'))
-      await expect(filesIndexerMySQL.markRecordsSeen('files_content_u_1', ['1', '2'], 'run-1')).resolves.toBe(false)
-      expect(db.execute).toHaveBeenCalledTimes(1)
-    })
-  })
-
-  describe('deleteRecords', () => {
-    it('should delete ids and warn if affectedRows mismatch', async () => {
-      db.execute.mockResolvedValueOnce([{ affectedRows: 1 }]) // ask delete 2 but only 1 deleted
-      await filesIndexerMySQL.deleteRecords('files_content_u_1', ['1', '2'])
-      expect(db.execute).toHaveBeenCalledTimes(1)
-    })
-
-    it('should not warn when all requested ids are deleted', async () => {
-      const warnSpy = vi.spyOn(filesIndexerMySQL['logger'], 'warn').mockImplementation(() => undefined)
-      db.execute.mockResolvedValueOnce([{ affectedRows: 2 }])
-
-      await filesIndexerMySQL.deleteRecords('files_content_u_1', ['1', '2'])
-
-      expect(db.execute).toHaveBeenCalledTimes(1)
-      expect(warnSpy).not.toHaveBeenCalled()
-      warnSpy.mockRestore()
-    })
-
-    it('should catch errors', async () => {
-      db.execute.mockRejectedValueOnce(new Error('delete failed'))
-      await filesIndexerMySQL.deleteRecords('files_content_u_1', ['1'])
+      await expect(filesIndexerMySQL.markRecordsSeen('files_content_u_1', [{ id: '1', dev: '3' }], 'run-1')).resolves.toBe(false)
       expect(db.execute).toHaveBeenCalledTimes(1)
     })
   })
@@ -333,33 +366,44 @@ describe(FilesContentStoreMySQL.name, () => {
       const rows = [
         {
           id: '9007199254740993',
-          path: '/docs',
+          dev: '9007199254740995',
+          path: '/a',
           name: 'alpha.txt',
           mime: 'text/plain',
           mtime: 1730000000000,
-          content: 'Alpha foo bar. Something about Foo again; BAR appears too.',
-          score: 10
+          content: 'Alpha foo bar. Something about Foo again; BAR appears too.'
         },
         {
           id: '9007199254740993',
-          path: '/docs',
+          dev: '9007199254740996',
+          path: '/b',
           name: 'beta.txt',
           mime: 'text/plain',
           mtime: 1730000000001,
-          content: 'Nothing to see here except foo once.',
-          score: 5
+          content: 'Nothing to see here except foo once.'
+        },
+        {
+          id: '9007199254740993',
+          dev: null,
+          path: '/c',
+          name: 'gamma.txt',
+          mime: 'text/plain',
+          mtime: 1730000000002,
+          content: 'Gamma and foo.'
         }
       ]
       db.execute.mockResolvedValueOnce([
         [
-          { id: '9007199254740993', sourceIndex: 'files_content_u_1', score: 10 },
-          { id: '9007199254740993', sourceIndex: 'files_content_s_2', score: 5 }
+          { id: '9007199254740993', dev: '9007199254740995', sourceIndex: 'files_content_u_1', score: 10 },
+          { id: '9007199254740993', dev: null, sourceIndex: 'files_content_s_2', score: 7 },
+          { id: '9007199254740993', dev: '9007199254740996', sourceIndex: 'files_content_u_1', score: 5 }
         ]
       ])
       db.execute.mockResolvedValueOnce([
         [
-          { ...rows[1], sourceIndex: 'files_content_s_2' },
-          { ...rows[0], sourceIndex: 'files_content_u_1' }
+          { ...rows[1], sourceIndex: 'files_content_u_1' },
+          { ...rows[0], sourceIndex: 'files_content_u_1' },
+          { ...rows[2], sourceIndex: 'files_content_s_2' }
         ]
       ])
 
@@ -370,19 +414,32 @@ describe(FilesContentStoreMySQL.name, () => {
       const recordsQuery = sqlText(db.execute.mock.calls[1][0])
       expect(candidatesQuery).not.toContain('path')
       expect(candidatesQuery).not.toContain('content,')
+      expect(candidatesQuery).toContain('CAST(dev AS CHAR) AS dev')
       expect(recordsQuery).toContain('path')
       expect(recordsQuery).toContain('content')
-      expect(dialect.sqlToQuery(db.execute.mock.calls[1][0]).params).toEqual([
+      expect(recordsQuery).toContain('CAST(dev AS CHAR) AS dev')
+      const query = dialect.sqlToQuery(db.execute.mock.calls[1][0])
+      expect(query.sql).toContain('WHERE (id IN (?) AND dev = ?) OR (id IN (?) AND dev = ?)')
+      expect(query.sql).toContain('WHERE (id IN (?) AND dev IS NULL)')
+      expect(query.params).toEqual([
         'files_content_u_1',
         9_007_199_254_740_993n,
+        9_007_199_254_740_995n,
+        9_007_199_254_740_993n,
+        9_007_199_254_740_996n,
         'files_content_s_2',
         9_007_199_254_740_993n
       ])
-      expect(res.length).toBe(2)
-      expect(res.map(({ id, name, score }) => [id, name, score])).toEqual([
-        ['9007199254740993', 'alpha.txt', 10],
-        ['9007199254740993', 'beta.txt', 5]
+      expect(res.map(({ path, name, score }) => [path, name, score])).toEqual([
+        ['/a', 'alpha.txt', 10],
+        ['/c', 'gamma.txt', 7],
+        ['/b', 'beta.txt', 5]
       ])
+      for (const record of res) {
+        expect(record).not.toHaveProperty('id')
+        expect(record).not.toHaveProperty('dev')
+        expect(record).not.toHaveProperty('sourceIndex')
+      }
       expect(res[0].content).toBeUndefined()
       expect(Array.isArray(res[0].matches)).toBe(true)
       expect(res[0].matches!.length).toBeGreaterThan(0)

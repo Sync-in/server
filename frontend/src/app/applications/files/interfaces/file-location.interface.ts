@@ -28,8 +28,7 @@ export interface FileLocationOptions {
   displayRootName?: string
 }
 
-export interface FileLocationProps<TId extends number | string> {
-  id: TId
+export interface FileLocationProps {
   path: string
   name: string
   mime: string

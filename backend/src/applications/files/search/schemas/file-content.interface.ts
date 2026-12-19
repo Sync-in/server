@@ -1,5 +1,4 @@
 export interface FileContent {
-  id: string
   path: string
   name: string
   mime: string
@@ -13,13 +12,4 @@ export interface FileContent {
   score?: number
   // used for search display
   displayRootName?: string
-}
-
-export type FileContentRecordMetadata = Pick<FileContent, 'name' | 'path' | 'size'>
-
-export type FileContentRecordMetadataMap = Map<FileContent['id'], FileContentRecordMetadata>
-
-export type FileContentMetadata = Omit<FileContent, 'content' | 'matches' | 'score'> & {
-  realPath: string
-  extension: string
 }

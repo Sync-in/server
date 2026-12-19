@@ -118,7 +118,6 @@ export class FilesSearchManager {
     if (!regexpTerms.test(filePath)) return null
     const stats = await getFileStats(realPath)
     return {
-      id: stats.ino,
       path: path.join(pathPrefix, dirName(filePath)),
       name: fileName(filePath),
       mime: getMimeType(realPath, stats.isDirectory()),

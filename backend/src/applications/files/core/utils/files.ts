@@ -320,6 +320,9 @@ export async function getFileStats(filePath: string, options?: FileStatsOptions)
   const stats = options?.followSymlinks === false ? await fs.lstat(filePath, { bigint: true }) : await fs.stat(filePath, { bigint: true })
   return {
     ino: BigInt.asUintN(64, stats.ino).toString(),
+    get dev() {
+      return BigInt.asUintN(64, stats.dev).toString()
+    },
     size: Number(BigInt.asUintN(64, stats.size)),
     get birthtime() {
       return dateFromStatTime(stats.birthtimeNs)

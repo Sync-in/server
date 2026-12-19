@@ -12,9 +12,14 @@ import {
   CACHE_INDEXING_RUNNING_TTL,
   INDEXABLE_EXTENSIONS
 } from '../constants/indexing.js'
+import type {
+  FileContentIdentity,
+  FileContentMetadata,
+  FileContentRecordMetadata,
+  IndexedFileContent
+} from '../interfaces/file-content-index.interface.js'
 import { FileContentIndexContext, FileParseContext } from '../interfaces/file-parse-index.js'
 import { FilesContentStore } from '../models/files-content-store.js'
-import { FileContent, FileContentMetadata } from '../schemas/file-content.interface.js'
 import { docTextify } from '../utils/doc-textify/doc-textify.js'
 import { OCRManager } from '../utils/doc-textify/utils/ocr.js'
 import type { FileStats } from '../../core/interfaces/file-stats.interface.js'
@@ -293,32 +298,44 @@ export class FilesContentIndexer {
       return { indexedRecords: 0, indexingErrors: 0 }
     }
 
-    const dbRecords = await this.filesContentStore.getRecordMetadataByIds(
-      indexName,
-      batch.map((f) => f.id)
-    )
-    const seenRecordIds: string[] = []
+    const dbRecords = await this.filesContentStore.getRecordMetadataByIds(indexName, [...new Set(batch.map((file) => file.id))])
+    const seenRecords: FileContentIdentity[] = []
     let indexedRecords = 0
     let indexingErrors = 0
 
     for (const fileMetadata of batch) {
-      const dbRecord = dbRecords.get(fileMetadata.id)
-      if (dbRecord && dbRecord.size === fileMetadata.size && dbRecord.path === fileMetadata.path && dbRecord.name === fileMetadata.name) {
-        seenRecordIds.push(fileMetadata.id)
-        continue
+      const records = dbRecords.get(fileMetadata.id)
+      const dbRecord = records?.find((record) => record.dev === fileMetadata.dev)
+      if (dbRecord) {
+        // Reserve the row in memory before flushing the seen markers at the end of the batch.
+        dbRecord.seenRunId = runId
+        if (matchesFileLocationAndSize(dbRecord, fileMetadata)) {
+          seenRecords.push({ id: fileMetadata.id, dev: fileMetadata.dev })
+          continue
+        }
+      } else if (records) {
+        // A device change can mean the volume was replaced. Check mtime as well and leave rows already seen on their device.
+        const [candidate, otherCandidate] = records.filter(
+          (record) => record.seenRunId !== runId && record.mtime === fileMetadata.mtime && matchesFileLocationAndSize(record, fileMetadata)
+        )
+        if (candidate && !otherCandidate && (await this.filesContentStore.reconcileRecord(indexName, candidate, fileMetadata.dev, runId))) {
+          records[records.indexOf(candidate)] = { ...candidate, dev: fileMetadata.dev, seenRunId: runId }
+          indexedRecords++
+          continue
+        }
       }
 
-      if ((await this.filesContentStore.insertRecord(indexName, await this.buildFileContent(fileMetadata), runId)) === false) {
+      if (!(await this.filesContentStore.insertRecord(indexName, await this.buildFileContent(fileMetadata), runId))) {
         indexingErrors++
         if (dbRecord) {
           // keep the previous record if refreshing its content failed
-          seenRecordIds.push(fileMetadata.id)
+          seenRecords.push({ id: fileMetadata.id, dev: fileMetadata.dev })
         }
       }
       indexedRecords++
     }
 
-    if (!(await this.filesContentStore.markRecordsSeen(indexName, seenRecordIds, runId))) {
+    if (!(await this.filesContentStore.markRecordsSeen(indexName, seenRecords, runId))) {
       throw new Error(`${indexName} - unable to mark records as seen`)
     }
     return { indexedRecords, indexingErrors }
@@ -370,6 +387,7 @@ export class FilesContentIndexer {
 
     return {
       id: stats.ino,
+      dev: stats.dev,
       path: filePath,
       name: fileName,
       mime: getMimeType(realPath, false),
@@ -380,9 +398,10 @@ export class FilesContentIndexer {
     }
   }
 
-  private async buildFileContent(fileMetadata: FileContentMetadata): Promise<FileContent> {
+  private async buildFileContent(fileMetadata: FileContentMetadata): Promise<IndexedFileContent> {
     return {
       id: fileMetadata.id,
+      dev: fileMetadata.dev,
       path: fileMetadata.path,
       name: fileMetadata.name,
       mime: fileMetadata.mime,
@@ -412,4 +431,8 @@ export class FilesContentIndexer {
     }
     return null
   }
+}
+
+function matchesFileLocationAndSize(record: FileContentRecordMetadata, file: FileContentMetadata): boolean {
+  return record.size === file.size && record.path === file.path && record.name === file.name
 }

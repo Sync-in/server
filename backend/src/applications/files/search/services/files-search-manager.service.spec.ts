@@ -28,7 +28,6 @@ describe(FilesSearchManager.name, () => {
   let contentIndexingEnabled: boolean
 
   const fileContent = (name: string) => ({
-    id: String(name.length),
     path: `files/personal/${name}`,
     name,
     mime: 'text-plain',
@@ -229,7 +228,6 @@ describe(FilesSearchManager.name, () => {
     const result = await (service as any).analyzeFile('/base/docs/readme.txt', 'files/personal', /^\/?base\/?/, /readme/i)
 
     expect(result).toEqual({
-      id: '9007199254740993',
       path: 'files/personal/docs',
       name: 'readme.txt',
       mime: 'text-plain',

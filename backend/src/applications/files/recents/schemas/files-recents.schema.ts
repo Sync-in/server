@@ -8,7 +8,7 @@ import { users } from '../../../users/schemas/users.schema.js'
 export const filesRecents = mysqlTable(
   'files_recents',
   {
-    id: bigIntColumn('id', { mode: 'string', unsigned: false }),
+    id: bigIntColumn('id', { mode: 'string', unsigned: false }).notNull(),
     ownerId: bigIntColumn('ownerId', { mode: 'string', unsigned: true }).references(() => users.id, { onDelete: 'cascade' }),
     spaceId: bigIntColumn('spaceId', { mode: 'string', unsigned: true }).references(() => spaces.id, { onDelete: 'cascade' }),
     shareId: bigIntColumn('shareId', { mode: 'string', unsigned: true }).references(() => shares.id, { onDelete: 'cascade' }),

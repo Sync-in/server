@@ -330,13 +330,7 @@ export class FilesQueries {
       .from(filesRecents)
       .leftJoin(spaces, eq(spaces.id, filesRecents.spaceId))
       .leftJoin(shares, eq(shares.id, filesRecents.shareId))
-      .where(
-        and(
-          isNotNull(filesRecents.id),
-          or(...where),
-          showHiddenFiles ? undefined : notLike(sql`CONCAT('/', ${filesRecents.path}, '/', ${filesRecents.name})`, '%/.%')
-        )
-      )
+      .where(and(or(...where), showHiddenFiles ? undefined : notLike(sql`CONCAT('/', ${filesRecents.path}, '/', ${filesRecents.name})`, '%/.%')))
       .groupBy(filesRecents.id)
       .orderBy(desc(filesRecents.mtime))
       .limit(recentsLimit) as Promise<FileRecent[]>
@@ -347,7 +341,7 @@ export class FilesQueries {
     return this.db
       .select(getTableColumns(filesRecents))
       .from(filesRecents)
-      .where(and(isNotNull(filesRecents.id), ...where)) as Promise<StoredFileRecent[]>
+      .where(and(...where)) as Promise<StoredFileRecent[]>
   }
 
   async deleteRecents(locations: FileRecentLocation[]): Promise<void> {
