@@ -17,7 +17,7 @@ import { SpaceGuard } from '../spaces/guards/space.guard.js'
 import type { SpaceEnv } from '../spaces/models/space-env.model.js'
 import { UserPermissionsGuard } from '../users/guards/permissions.guard.js'
 import { SYNC_ROUTE } from './constants/routes.js'
-import { CHECK_SERVER_RESP, SYNC_IN_SERVER_AGENT } from './constants/sync.js'
+import { SYNC_IN_SERVER_AGENT } from './constants/sync.js'
 import { SyncDiffGzipBodyInterceptor } from './interceptors/sync-diff-gzip-body.interceptor.js'
 import { SyncClientsManager } from './services/sync-clients-manager.service.js'
 import { SyncManager } from './services/sync-manager.service.js'
@@ -101,7 +101,7 @@ describe('Sync (e2e)', () => {
     syncManager.diff.mockReset().mockResolvedValue(undefined)
   })
 
-  it('GET handshake should identify the Sync server', async () => {
+  it('GET handshake should identify the Sync server and protocol', async () => {
     const response = await app.inject({
       method: 'GET',
       url: `${SYNC_ROUTE.BASE}/${SYNC_ROUTE.HANDSHAKE}`,
@@ -109,7 +109,7 @@ describe('Sync (e2e)', () => {
     })
 
     expect(response.statusCode).toBe(HttpStatus.OK)
-    expect(response.json()).toEqual(CHECK_SERVER_RESP)
+    expect(response.json()).toEqual({ server: 'sync-in', syncProtocol: 3 })
   })
 
   it('GET handshake should reject an unknown client', async () => {

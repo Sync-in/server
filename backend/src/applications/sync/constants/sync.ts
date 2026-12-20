@@ -1,7 +1,7 @@
 import { SPACE_ALIAS, SPACE_REPOSITORY } from '../../spaces/constants/spaces.js'
 
 export const SYNC_IN_SERVER_AGENT = 'sync-in' as const
-export const CHECK_SERVER_RESP = { server: SYNC_IN_SERVER_AGENT } as const
+export const CHECK_SERVER_RESP = { server: SYNC_IN_SERVER_AGENT, syncProtocol: 3 } as const
 export const SYNC_CHECKSUM_ALG = 'sha512-256'
 export const SYNC_DIFF_DONE = 'done'
 
