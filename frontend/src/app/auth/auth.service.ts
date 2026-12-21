@@ -2,13 +2,7 @@ import { HttpClient, HttpErrorResponse } from '@angular/common/http'
 import { inject, Injectable } from '@angular/core'
 import { Router } from '@angular/router'
 import { CLIENT_MISSING_ERROR, CLIENT_TOKEN_EXPIRED_ERROR } from '@sync-in-server/backend/src/applications/sync/constants/auth'
-import { API_SYNC_AUTH_COOKIE, API_SYNC_REGISTER_AUTH } from '@sync-in-server/backend/src/applications/sync/constants/routes'
-import type { SyncClientAuthDto } from '@sync-in-server/backend/src/applications/sync/dtos/sync-client-auth.dto'
-import type {
-  SyncClientAuthCookie,
-  SyncClientAuthenticatedRegistration,
-  SyncClientAuthRegistration
-} from '@sync-in-server/backend/src/applications/sync/interfaces/sync-client-auth.interface'
+import type { SyncClientAuthenticatedRegistration } from '@sync-in-server/backend/src/applications/sync/interfaces/sync-client-auth.interface'
 import { API_ADMIN_IMPERSONATE_LOGOUT } from '@sync-in-server/backend/src/applications/users/constants/routes'
 import {
   API_AUTH_LOGIN,
@@ -242,36 +236,18 @@ export class AuthService {
 
   private authDesktopClient(): Observable<boolean> {
     return this.electron.authenticate().pipe(
-      switchMap((auth: SyncClientAuthCookie | SyncClientAuthDto) => {
-        if (this.isSyncClientAuthCookie(auth)) {
-          // Updated desktop already performed /auth/cookie and only returns the session payload.
-          return of(this.applyDesktopAuthCookie(auth))
-        }
-        // Older desktop fallback: Angular still receives the raw client credential and posts it itself.
-        return this.authLegacyDesktopClient(auth)
-      }),
+      map((auth) => this.applyDesktopAuthCookie(auth)),
       catchError((e) => this.handleDesktopAuthError(e))
     )
   }
 
   private authOIDCDesktopClient(): Observable<boolean> {
     return this.electron.authenticate().pipe(
-      switchMap((auth: SyncClientAuthCookie | SyncClientAuthDto) => {
-        if (this.isSyncClientAuthCookie(auth)) {
-          // Existing desktop client was authenticated directly by the updated desktop.
-          return of(this.applyDesktopAuthCookie(auth))
-        }
-        if (!auth.clientId || auth.tokenHasExpired) {
-          // Older desktop fallback for registration/renewal after OIDC login.
-          return this.authLegacyOIDCDesktopClient(auth)
-        } else {
-          return this.authDesktopClient()
-        }
-      }),
+      map((auth) => this.applyDesktopAuthCookie(auth)),
       catchError((e) => {
         const message = this.desktopAuthErrorMessage(e)
         if (message === CLIENT_MISSING_ERROR || message === CLIENT_TOKEN_EXPIRED_ERROR) {
-          // Updated desktop needs the authenticated browser session to register or renew its client token.
+          // Use the authenticated browser session to register the desktop or renew its client token.
           return this.electron.registerAuthenticatedClient().pipe(
             switchMap((registration: SyncClientAuthenticatedRegistration) => {
               console.debug(`${this.authOIDCDesktopClient.name} - desktop client registration stored for ${registration.clientId}`)
@@ -299,74 +275,12 @@ export class AuthService {
     )
   }
 
-  private authLegacyDesktopClient(auth: SyncClientAuthDto): Observable<boolean> {
-    // Transitional path for older desktops; remove once every supported desktop uses AUTHENTICATION_COOKIE.
-    if (!auth.clientId) {
-      console.debug(`${this.authDesktopClient.name} - client must be registered`)
-      this.logout(true)
-      return of(false)
+  private applyDesktopAuthCookie(r: LoginResponseDto): boolean {
+    if (r === null) {
+      throw new Error('Empty desktop authentication response')
     }
-    return this.http.post<SyncClientAuthCookie>(API_SYNC_AUTH_COOKIE, auth).pipe(
-      map((r: SyncClientAuthCookie) => {
-        const authenticated = this.applyDesktopAuthCookie(r)
-        if (r?.client_token_update) {
-          this.electron.send(EVENT.SERVER.AUTHENTICATION_TOKEN_UPDATE, r.client_token_update)
-        }
-        return authenticated
-      }),
-      catchError((e: HttpErrorResponse) => {
-        const message = this.desktopAuthErrorMessage(e)
-        console.debug(`${this.authDesktopClient.name} - ${message}`)
-        if (this.isTemporaryHttpError(e)) {
-          return of(false)
-        }
-        if (message === CLIENT_TOKEN_EXPIRED_ERROR) {
-          this.electron.send(EVENT.SERVER.AUTHENTICATION_TOKEN_EXPIRED)
-        } else {
-          this.electron.send(EVENT.SERVER.AUTHENTICATION_FAILED)
-        }
-        this.logout(true, message === CLIENT_TOKEN_EXPIRED_ERROR)
-        return of(false)
-      })
-    )
-  }
-
-  private authLegacyOIDCDesktopClient(auth: SyncClientAuthDto): Observable<boolean> {
-    // Transitional path for older desktops; the frontend still completes /register/auth and sends the token back to desktop.
-    return this.http.post<SyncClientAuthRegistration>(API_SYNC_REGISTER_AUTH, auth).pipe(
-      switchMap((externalAuth: SyncClientAuthRegistration) =>
-        this.electron.externalRegister(externalAuth).pipe(
-          switchMap((success: boolean) => {
-            if (success) {
-              console.debug(`${this.authOIDCDesktopClient.name} - ${auth.clientId ? 'client was registered' : 'client token renewed'}`)
-              return this.authDesktopClient()
-            }
-            this.logout(true, true)
-            return of(false)
-          })
-        )
-      ),
-      catchError((e: HttpErrorResponse) => {
-        const message = this.desktopAuthErrorMessage(e)
-        console.error(`${this.authOIDCDesktopClient.name} - ${message}`)
-        if (this.handleRetryableDesktopAuthError(e)) {
-          return of(false)
-        }
-        this.logout(true)
-        return of(false)
-      })
-    )
-  }
-
-  private applyDesktopAuthCookie(r: SyncClientAuthCookie): boolean {
-    this.accessExpiration = r.token.access_expiration
-    this.refreshExpiration = r.token.refresh_expiration
-    this.initUser(r)
+    this.initUserFromResponse(r)
     return true
-  }
-
-  private isSyncClientAuthCookie(auth: SyncClientAuthCookie | SyncClientAuthDto): auth is SyncClientAuthCookie {
-    return !!auth && typeof (auth as SyncClientAuthCookie).token === 'object'
   }
 
   private handleDesktopAuthError(e: unknown): Observable<boolean> {
@@ -376,12 +290,11 @@ export class AuthService {
       return of(false)
     }
     this.notifyDesktopRateLimit(e)
-    if (message === CLIENT_TOKEN_EXPIRED_ERROR) {
-      this.electron.send(EVENT.SERVER.AUTHENTICATION_TOKEN_EXPIRED)
-    } else if (message !== CLIENT_MISSING_ERROR) {
+    const expired = message === CLIENT_TOKEN_EXPIRED_ERROR
+    if (!expired && message !== CLIENT_MISSING_ERROR) {
       this.electron.send(EVENT.SERVER.AUTHENTICATION_FAILED)
     }
-    this.logout(true, message === CLIENT_TOKEN_EXPIRED_ERROR)
+    this.logout(true, expired)
     return of(false)
   }
 
