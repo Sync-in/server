@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm'
-import { bigint, char, datetime, index, mysqlTable } from 'drizzle-orm/mysql-core'
+import { char, datetime, index, mysqlTable } from 'drizzle-orm/mysql-core'
 import { bigIntColumn, jsonColumn } from '../../../infrastructure/database/columns.js'
 import { files } from '../../files/core/schemas/files.schema.js'
 import { shares } from '../../shares/schemas/shares.schema.js'
@@ -20,7 +20,7 @@ import { syncClients } from './sync-clients.schema.js'
 export const syncPaths = mysqlTable(
   'sync_paths',
   {
-    id: bigint('id', { mode: 'number', unsigned: true }).autoincrement().primaryKey(),
+    id: bigIntColumn('id', { mode: 'string', unsigned: true }).autoincrement().primaryKey(),
     clientId: char('clientId', { length: 36 })
       .references(() => syncClients.id, { onDelete: 'cascade' })
       .notNull(),

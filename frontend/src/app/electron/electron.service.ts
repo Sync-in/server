@@ -35,7 +35,7 @@ export class Electron {
   public readonly enabled = checkIfElectronApp()
   public readonly ipcRenderer = this.enabled ? window.ipcRenderer : null
   private readonly store = inject(StoreService)
-  private syncTasksCount: Record<number, number> = {}
+  private syncTasksCount: Record<string, number> = {}
 
   constructor() {
     this.store.isElectronApp.set(this.enabled)
@@ -159,7 +159,7 @@ export class Electron {
   }
 
   private setSyncTasksCount(syncTask: SyncTask) {
-    if (!this.store.clientSyncs().find((sync) => sync.syncPathId === syncTask.syncPathId)) {
+    if (!this.store.clientSyncs().some((sync) => sync.syncPathId === syncTask.syncPathId)) {
       syncTask.nbTasks = 0
     }
     this.store.clientSyncTask.set(syncTask)

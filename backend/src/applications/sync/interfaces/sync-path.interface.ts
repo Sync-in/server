@@ -5,7 +5,7 @@ import type { SyncPath } from '../schemas/sync-path.interface.js'
 export type SyncDBProps = Partial<Pick<SyncPath, 'ownerId' | 'spaceId' | 'spaceRootId' | 'shareId' | 'fileId'>>
 
 export interface SyncPathSettings {
-  id?: number
+  id?: string
   name: string
   localPath: string
   remotePath: string
@@ -22,7 +22,7 @@ export interface SyncPathSettings {
 }
 
 export interface SyncPathFromClient extends SyncPathSettings {
-  id: number
+  id: string
   firstSync: boolean
   mainError: string
   lastErrors: string[]
@@ -30,10 +30,10 @@ export interface SyncPathFromClient extends SyncPathSettings {
   remoteSize?: number | null
 }
 
-export type ExistingSyncPathDto = SyncPathDto & { id: number }
+export type ExistingSyncPathDto = SyncPathDto & { id: string }
 
 export interface SyncPathsDiff {
   add: SyncPathSettings[]
-  update: ({ id: number } & Partial<Omit<SyncPathSettings, 'id'>>)[]
-  delete: number[]
+  update: ({ id: string } & Partial<Omit<SyncPathSettings, 'id'>>)[]
+  delete: string[]
 }

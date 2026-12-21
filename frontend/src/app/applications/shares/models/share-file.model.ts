@@ -17,7 +17,7 @@ export class ShareFileModel implements ShareFile {
   parent: ShareFile['parent']
   file: FileSpace
   counts: { users: number; groups: number; links: number; shares: number }
-  syncs: { clientId: string; clientName: string; id: number }[] = []
+  syncs: ShareFile['syncs'] = []
   hasComments: boolean
 
   // Computed

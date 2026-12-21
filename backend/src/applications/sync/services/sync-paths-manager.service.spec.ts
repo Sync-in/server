@@ -194,10 +194,10 @@ describe(SyncPathsManager.name, () => {
       syncQueries.getClient.mockResolvedValue({ id: 'client-1' })
       // Spy on private getDBProps to simplify
       const getDBPropsSpy = vi.spyOn<any, any>(service as any, 'getDBProps').mockResolvedValue({ ownerId: '1' })
-      syncQueries.createPath.mockResolvedValue(123)
+      syncQueries.createPath.mockResolvedValue('9007199254740993')
 
       const res = await service.createPath(req, { remotePath: 'client/remote', permissions: 'client-perms' } as any)
-      expect(res).toEqual({ id: 123, permissions: 'env-perms' })
+      expect(res).toEqual({ id: '9007199254740993', permissions: 'env-perms' })
       expect(syncQueries.createPath).toHaveBeenCalledWith(
         'client-1',
         { ownerId: '1' },
@@ -214,7 +214,7 @@ describe(SyncPathsManager.name, () => {
       vi.mocked(getEnvPermissions).mockReturnValue('env-perms')
       syncQueries.getClient.mockResolvedValue({ id: 'client-1' })
       vi.spyOn<any, any>(service as any, 'getDBProps').mockResolvedValue({ ownerId: '1' })
-      syncQueries.createPath.mockResolvedValue(124)
+      syncQueries.createPath.mockResolvedValue('124')
 
       await service.createPath(req, { remotePath: 'client/remote', ignoreDelete: true } as any)
 
@@ -224,8 +224,8 @@ describe(SyncPathsManager.name, () => {
 
   describe('deletePath', () => {
     it.each([
-      { user: { id: '1', clientId: undefined } as any, id: 10, status: HttpStatus.BAD_REQUEST, msg: 'Client id is missing' },
-      { user: { id: '1', clientId: 'c1' } as any, id: 10, status: HttpStatus.FORBIDDEN }
+      { user: { id: '1', clientId: undefined } as any, id: '10', status: HttpStatus.BAD_REQUEST, msg: 'Client id is missing' },
+      { user: { id: '1', clientId: 'c1' } as any, id: '10', status: HttpStatus.FORBIDDEN }
     ])('should handle errors (status=$status)', async ({ user, id, status, msg }) => {
       if (status === HttpStatus.FORBIDDEN) syncQueries.clientExistsForOwner.mockResolvedValue(false)
       await expect(service.deletePath(user, id)).rejects.toMatchObject(msg ? { status, message: msg } : { status })
@@ -235,27 +235,27 @@ describe(SyncPathsManager.name, () => {
       const user: any = { id: '1', clientId: 'c1' }
       syncQueries.clientExistsForOwner.mockResolvedValue(true)
       syncQueries.deletePath.mockRejectedValue(new Error('db'))
-      await expect(service.deletePath(user, 10)).rejects.toMatchObject({
+      await expect(service.deletePath(user, '10')).rejects.toMatchObject({
         status: HttpStatus.BAD_REQUEST,
         message: 'Unable to remove path'
       })
-      expect(syncQueries.deletePath).toHaveBeenCalledWith('c1', 10)
+      expect(syncQueries.deletePath).toHaveBeenCalledWith('c1', '10')
     })
 
     it('should delete path successfully when allowed', async () => {
       const user: any = { id: '1', clientId: undefined }
       syncQueries.clientExistsForOwner.mockResolvedValue(true)
       syncQueries.deletePath.mockResolvedValue(undefined)
-      await expect(service.deletePath(user, 10, 'cX')).resolves.toBeUndefined()
-      expect(syncQueries.deletePath).toHaveBeenCalledWith('cX', 10)
-      expect(syncQueries.clearCachePathSettings).toHaveBeenCalledWith('cX', 10)
+      await expect(service.deletePath(user, '10', 'cX')).resolves.toBeUndefined()
+      expect(syncQueries.deletePath).toHaveBeenCalledWith('cX', '10')
+      expect(syncQueries.clearCachePathSettings).toHaveBeenCalledWith('cX', '10')
     })
   })
 
   describe('updatePath', () => {
     it('should throw FORBIDDEN when client does not belong to owner', async () => {
       syncQueries.clientExistsForOwner.mockResolvedValue(false)
-      await expect(service.updatePath({ id: '1' } as any, 'c1', 5, {} as any)).rejects.toMatchObject({
+      await expect(service.updatePath({ id: '1' } as any, 'c1', '5', {} as any)).rejects.toMatchObject({
         status: HttpStatus.FORBIDDEN
       })
     })
@@ -263,16 +263,16 @@ describe(SyncPathsManager.name, () => {
     it('should throw NOT_FOUND when path settings do not exist', async () => {
       syncQueries.clientExistsForOwner.mockResolvedValue(true)
       syncQueries.getPathSettings.mockResolvedValue(null)
-      await expect(service.updatePath({ id: '1' } as any, 'c1', 5, {} as any)).rejects.toMatchObject({
+      await expect(service.updatePath({ id: '1' } as any, 'c1', '5', {} as any)).rejects.toMatchObject({
         status: HttpStatus.NOT_FOUND,
         message: 'Sync path not found'
       })
     })
 
-    it('should update path settings, set new timestamp, clear cache and return updated settings', async () => {
+    it('should update path settings, preserve the path ID and clear the cache', async () => {
       syncQueries.clientExistsForOwner.mockResolvedValue(true)
       syncQueries.getPathSettings.mockResolvedValue({
-        id: 5,
+        id: '5',
         timestamp: 500,
         lastSync: 1,
         remotePath: '/a',
@@ -282,37 +282,37 @@ describe(SyncPathsManager.name, () => {
       syncQueries.updatePathSettings.mockResolvedValue(undefined)
       vi.mocked(currentTimeStamp).mockReturnValue(4242)
 
-      const out = await service.updatePath({ id: '1' } as any, 'c1', 5, { id: 666, lastSync: 3, permissions: 'new' } as any)
+      const out = await service.updatePath({ id: '1' } as any, 'c1', '5', { id: '666', lastSync: 3, permissions: 'new' } as any)
       expect(syncQueries.updatePathSettings).toHaveBeenCalledWith(
         'c1',
-        5,
-        expect.objectContaining({ id: 5, lastSync: 3, timestamp: 4242, permissions: 'new', ignoreDelete: true })
+        '5',
+        expect.objectContaining({ id: '5', lastSync: 3, timestamp: 4242, permissions: 'new', ignoreDelete: true })
       )
-      expect(syncQueries.clearCachePathSettings).toHaveBeenCalledWith('c1', 5)
-      expect(out).toEqual(expect.objectContaining({ id: 5, lastSync: 3, timestamp: 4242, permissions: 'new', ignoreDelete: true }))
+      expect(syncQueries.clearCachePathSettings).toHaveBeenCalledWith('c1', '5')
+      expect(out).toEqual(expect.objectContaining({ id: '5', lastSync: 3, timestamp: 4242, permissions: 'new', ignoreDelete: true }))
     })
 
     it('should disable ignoreDelete when false is explicitly provided', async () => {
       syncQueries.clientExistsForOwner.mockResolvedValue(true)
-      syncQueries.getPathSettings.mockResolvedValue({ id: 5, timestamp: 500, ignoreDelete: true })
+      syncQueries.getPathSettings.mockResolvedValue({ id: '5', timestamp: 500, ignoreDelete: true })
       syncQueries.updatePathSettings.mockResolvedValue(undefined)
       vi.mocked(currentTimeStamp).mockReturnValue(4242)
 
-      const out = await service.updatePath({ id: '1' } as any, 'c1', 5, { ignoreDelete: false } as any)
+      const out = await service.updatePath({ id: '1' } as any, 'c1', '5', { ignoreDelete: false } as any)
 
-      expect(syncQueries.updatePathSettings).toHaveBeenCalledWith('c1', 5, expect.objectContaining({ ignoreDelete: false }))
+      expect(syncQueries.updatePathSettings).toHaveBeenCalledWith('c1', '5', expect.objectContaining({ ignoreDelete: false }))
       expect(out.ignoreDelete).toBe(false)
     })
 
     it('should clear cache and throw INTERNAL_SERVER_ERROR when update fails', async () => {
       syncQueries.clientExistsForOwner.mockResolvedValue(true)
-      syncQueries.getPathSettings.mockResolvedValue({ id: 5, timestamp: 500, lastSync: 1 })
+      syncQueries.getPathSettings.mockResolvedValue({ id: '5', timestamp: 500, lastSync: 1 })
       syncQueries.updatePathSettings.mockRejectedValue(new Error('db'))
-      await expect(service.updatePath({ id: '1' } as any, 'c1', 5, {} as any)).rejects.toMatchObject({
+      await expect(service.updatePath({ id: '1' } as any, 'c1', '5', {} as any)).rejects.toMatchObject({
         status: HttpStatus.INTERNAL_SERVER_ERROR,
         message: 'Unable to update path'
       })
-      expect(syncQueries.clearCachePathSettings).toHaveBeenCalledWith('c1', 5)
+      expect(syncQueries.clearCachePathSettings).toHaveBeenCalledWith('c1', '5')
     })
   })
 
@@ -338,20 +338,20 @@ describe(SyncPathsManager.name, () => {
 
     it('should mark client paths as deleted and notify when no corresponding server paths (server remotePath undefined)', async () => {
       syncQueries.clientExistsForOwner.mockResolvedValue(true)
-      syncQueries.getPaths.mockResolvedValue([{ id: 2, settings: { timestamp: 1, lastSync: 1 }, remotePath: undefined }])
-      const clientPaths = [{ id: 1, remotePath: 'SPACES/a', timestamp: 1, lastSync: 1, permissions: 'p' } as any]
+      syncQueries.getPaths.mockResolvedValue([{ id: '2', settings: { timestamp: 1, lastSync: 1 }, remotePath: undefined }])
+      const clientPaths = [{ id: '1', remotePath: 'SPACES/a', timestamp: 1, lastSync: 1, permissions: 'p' } as any]
 
       const res = await service.updatePaths(userWith('c1') as any, clientPaths)
-      expect(res.delete).toEqual([1])
+      expect(res.delete).toEqual(['1'])
       expect(notificationsManager.create).toHaveBeenCalledTimes(1)
     })
 
     it('should propagate spaceEnv errors as BAD_REQUEST', async () => {
       syncQueries.clientExistsForOwner.mockResolvedValue(true)
-      syncQueries.getPaths.mockResolvedValue([{ id: 1, settings: { timestamp: 1, lastSync: 1 }, remotePath: 'SPACES/x' }])
+      syncQueries.getPaths.mockResolvedValue([{ id: '1', settings: { timestamp: 1, lastSync: 1 }, remotePath: 'SPACES/x' }])
       spacesManager.spaceEnv.mockRejectedValue(new Error('boom'))
       await expect(
-        service.updatePaths(userWith('c1') as any, [{ id: 1, remotePath: 'SPACES/x', timestamp: 1, lastSync: 1, permissions: 'p' } as any])
+        service.updatePaths(userWith('c1') as any, [{ id: '1', remotePath: 'SPACES/x', timestamp: 1, lastSync: 1, permissions: 'p' } as any])
       ).rejects.toMatchObject({
         status: HttpStatus.BAD_REQUEST,
         message: 'boom'
@@ -360,74 +360,74 @@ describe(SyncPathsManager.name, () => {
 
     it('should skip server path when space is null and mark client item as deleted', async () => {
       syncQueries.clientExistsForOwner.mockResolvedValue(true)
-      syncQueries.getPaths.mockResolvedValue([{ id: 2, settings: { timestamp: 1, lastSync: 1 }, remotePath: 'SPACES/x' }])
+      syncQueries.getPaths.mockResolvedValue([{ id: '2', settings: { timestamp: 1, lastSync: 1 }, remotePath: 'SPACES/x' }])
       spacesManager.spaceEnv.mockResolvedValue(null)
       const res = await service.updatePaths(userWith('c1') as any, [
-        { id: 2, remotePath: 'SPACES/x', timestamp: 1, lastSync: 1, permissions: 'p' } as any
+        { id: '2', remotePath: 'SPACES/x', timestamp: 1, lastSync: 1, permissions: 'p' } as any
       ])
-      expect(res.delete).toEqual([2])
+      expect(res.delete).toEqual(['2'])
       expect(notificationsManager.create).toHaveBeenCalledTimes(1)
     })
 
     it('should add server-only path to client with server permissions', async () => {
       syncQueries.clientExistsForOwner.mockResolvedValue(true)
-      syncQueries.getPaths.mockResolvedValue([{ id: 3, settings: { timestamp: 1, lastSync: 1 }, remotePath: 'SPACES/x' }])
+      syncQueries.getPaths.mockResolvedValue([{ id: '3', settings: { timestamp: 1, lastSync: 1 }, remotePath: 'SPACES/x' }])
       spacesManager.spaceEnv.mockResolvedValue({ envPermissions: 'perm-xyz' })
       const res = await service.updatePaths(userWith('c1') as any, [])
       expect(res.add).toHaveLength(1)
-      expect(res.add[0]).toEqual(expect.objectContaining({ id: 3, remotePath: 'SPACES/x', permissions: 'perm-xyz' }))
+      expect(res.add[0]).toEqual(expect.objectContaining({ id: '3', remotePath: 'SPACES/x', permissions: 'perm-xyz' }))
     })
 
     it('should update server settings from client when client is newer (no hasUpdates)', async () => {
       syncQueries.clientExistsForOwner.mockResolvedValue(true)
-      syncQueries.getPaths.mockResolvedValue([{ id: 5, settings: { timestamp: 1, lastSync: 1, foo: 'server' }, remotePath: 'SPACES/x' }])
+      syncQueries.getPaths.mockResolvedValue([{ id: '5', settings: { timestamp: 1, lastSync: 1, foo: 'server' }, remotePath: 'SPACES/x' }])
       spacesManager.spaceEnv.mockResolvedValue({ envPermissions: 'p' })
 
-      const client = [{ id: 5, timestamp: 10, lastSync: 2, remotePath: 'SPACES/x', permissions: 'p', foo: 'client' } as any]
+      const client = [{ id: '5', timestamp: 10, lastSync: 2, remotePath: 'SPACES/x', permissions: 'p', foo: 'client' } as any]
       await service.updatePaths(userWith('c1') as any, client)
 
-      expect(syncQueries.updatePathSettings).toHaveBeenCalledWith('c1', 5, expect.objectContaining({ foo: 'client', lastSync: 2 }))
+      expect(syncQueries.updatePathSettings).toHaveBeenCalledWith('c1', '5', expect.objectContaining({ foo: 'client', lastSync: 2 }))
       // No client update instructions because hasUpdates=false and serverNewer=false
     })
 
     it('should preserve ignoreDelete when a newer legacy client omits it', async () => {
       syncQueries.clientExistsForOwner.mockResolvedValue(true)
-      syncQueries.getPaths.mockResolvedValue([{ id: 5, settings: { timestamp: 1, lastSync: 1, ignoreDelete: true }, remotePath: 'SPACES/x' }])
+      syncQueries.getPaths.mockResolvedValue([{ id: '5', settings: { timestamp: 1, lastSync: 1, ignoreDelete: true }, remotePath: 'SPACES/x' }])
       spacesManager.spaceEnv.mockResolvedValue({ envPermissions: 'p' })
 
-      const client = [{ id: 5, timestamp: 10, lastSync: 2, remotePath: 'SPACES/x', permissions: 'p' } as any]
+      const client = [{ id: '5', timestamp: 10, lastSync: 2, remotePath: 'SPACES/x', permissions: 'p' } as any]
       await service.updatePaths(userWith('c1') as any, client)
 
-      expect(syncQueries.updatePathSettings).toHaveBeenCalledWith('c1', 5, expect.objectContaining({ ignoreDelete: true }))
+      expect(syncQueries.updatePathSettings).toHaveBeenCalledWith('c1', '5', expect.objectContaining({ ignoreDelete: true }))
     })
 
     it('should disable ignoreDelete when a newer client explicitly sends false', async () => {
       syncQueries.clientExistsForOwner.mockResolvedValue(true)
-      syncQueries.getPaths.mockResolvedValue([{ id: 5, settings: { timestamp: 1, lastSync: 1, ignoreDelete: true }, remotePath: 'SPACES/x' }])
+      syncQueries.getPaths.mockResolvedValue([{ id: '5', settings: { timestamp: 1, lastSync: 1, ignoreDelete: true }, remotePath: 'SPACES/x' }])
       spacesManager.spaceEnv.mockResolvedValue({ envPermissions: 'p' })
 
-      const client = [{ id: 5, timestamp: 10, lastSync: 2, remotePath: 'SPACES/x', permissions: 'p', ignoreDelete: false } as any]
+      const client = [{ id: '5', timestamp: 10, lastSync: 2, remotePath: 'SPACES/x', permissions: 'p', ignoreDelete: false } as any]
       await service.updatePaths(userWith('c1') as any, client)
 
-      expect(syncQueries.updatePathSettings).toHaveBeenCalledWith('c1', 5, expect.objectContaining({ ignoreDelete: false }))
+      expect(syncQueries.updatePathSettings).toHaveBeenCalledWith('c1', '5', expect.objectContaining({ ignoreDelete: false }))
     })
 
     it('should push server-newer updates to client and also remotePath/permissions corrections', async () => {
       syncQueries.clientExistsForOwner.mockResolvedValue(true)
-      syncQueries.getPaths.mockResolvedValue([{ id: 7, settings: { timestamp: 20, lastSync: 5, srv: true }, remotePath: 'SPACES/correct' }])
+      syncQueries.getPaths.mockResolvedValue([{ id: '7', settings: { timestamp: 20, lastSync: 5, srv: true }, remotePath: 'SPACES/correct' }])
       spacesManager.spaceEnv.mockResolvedValue({ envPermissions: 'permX' })
 
-      const client = [{ id: 7, timestamp: 10, lastSync: 5, remotePath: 'SPACES/wrong', permissions: 'old' } as any]
+      const client = [{ id: '7', timestamp: 10, lastSync: 5, remotePath: 'SPACES/wrong', permissions: 'old' } as any]
       const res = await service.updatePaths(userWith('c1') as any, client)
 
       // Should have two client updates: one full server settings + corrections, and one corrections-only
       expect(res.update).toEqual(
         expect.arrayContaining([
-          expect.objectContaining({ id: 7, srv: true, remotePath: 'SPACES/correct', permissions: 'permX' }),
-          expect.objectContaining({ id: 7, remotePath: 'SPACES/correct', permissions: 'permX' })
+          expect.objectContaining({ id: '7', srv: true, remotePath: 'SPACES/correct', permissions: 'permX' }),
+          expect.objectContaining({ id: '7', remotePath: 'SPACES/correct', permissions: 'permX' })
         ])
       )
-      expect(syncQueries.updatePathSettings).toHaveBeenCalledWith('c1', 7, expect.objectContaining({ lastSync: 5 }))
+      expect(syncQueries.updatePathSettings).toHaveBeenCalledWith('c1', '7', expect.objectContaining({ lastSync: 5 }))
       // clear cache called for each update instruction
       expect(syncQueries.clearCachePathSettings).toHaveBeenCalledTimes(res.update.length)
       for (const u of res.update) {
@@ -437,20 +437,20 @@ describe(SyncPathsManager.name, () => {
 
     it('should trigger update when lastSync differs even if timestamps and settings match', async () => {
       syncQueries.clientExistsForOwner.mockResolvedValue(true)
-      syncQueries.getPaths.mockResolvedValue([{ id: 9, settings: { timestamp: 10, lastSync: 1, flag: 'S' }, remotePath: 'SPACES/x' }])
+      syncQueries.getPaths.mockResolvedValue([{ id: '9', settings: { timestamp: 10, lastSync: 1, flag: 'S' }, remotePath: 'SPACES/x' }])
       spacesManager.spaceEnv.mockResolvedValue({ envPermissions: 'p' })
 
-      const client = [{ id: 9, timestamp: 10, lastSync: 2, remotePath: 'SPACES/x', permissions: 'p', flag: 'S' } as any]
+      const client = [{ id: '9', timestamp: 10, lastSync: 2, remotePath: 'SPACES/x', permissions: 'p', flag: 'S' } as any]
       await service.updatePaths(userWith('c1') as any, client)
-      expect(syncQueries.updatePathSettings).toHaveBeenCalledWith('c1', 9, expect.objectContaining({ lastSync: 2 }))
+      expect(syncQueries.updatePathSettings).toHaveBeenCalledWith('c1', '9', expect.objectContaining({ lastSync: 2 }))
     })
 
     it('should perform no changes when client and server are identical (no-op branch)', async () => {
       syncQueries.clientExistsForOwner.mockResolvedValue(true)
-      syncQueries.getPaths.mockResolvedValue([{ id: 12, settings: { timestamp: 5, lastSync: 7, flag: 'A' }, remotePath: 'SPACES/x' }])
+      syncQueries.getPaths.mockResolvedValue([{ id: '12', settings: { timestamp: 5, lastSync: 7, flag: 'A' }, remotePath: 'SPACES/x' }])
       spacesManager.spaceEnv.mockResolvedValue({ envPermissions: 'p' })
 
-      const client = [{ id: 12, timestamp: 5, lastSync: 7, remotePath: 'SPACES/x', permissions: 'p', flag: 'A' } as any]
+      const client = [{ id: '12', timestamp: 5, lastSync: 7, remotePath: 'SPACES/x', permissions: 'p', flag: 'A' } as any]
       const res = await service.updatePaths(userWith('c1') as any, client)
 
       expect(res).toEqual({ add: [], update: [], delete: [] })
@@ -460,28 +460,28 @@ describe(SyncPathsManager.name, () => {
     it('should correct client info while keeping server settings when timestamps are equal (hasUpdates=true)', async () => {
       syncQueries.clientExistsForOwner.mockResolvedValue(true)
       // Server has srv='S', client has wrong remotePath/permissions and extra clientOnly flag
-      syncQueries.getPaths.mockResolvedValue([{ id: 13, settings: { timestamp: 5, lastSync: 1, srv: 'S' }, remotePath: 'SPACES/correct' }])
+      syncQueries.getPaths.mockResolvedValue([{ id: '13', settings: { timestamp: 5, lastSync: 1, srv: 'S' }, remotePath: 'SPACES/correct' }])
       spacesManager.spaceEnv.mockResolvedValue({ envPermissions: 'permX' })
 
-      const client = [{ id: 13, timestamp: 5, lastSync: 1, remotePath: 'SPACES/wrong', permissions: 'old', clientOnly: 'C' } as any]
+      const client = [{ id: '13', timestamp: 5, lastSync: 1, remotePath: 'SPACES/wrong', permissions: 'old', clientOnly: 'C' } as any]
       const res = await service.updatePaths(userWith('c1') as any, client)
 
       // Server uses its own settings base (srv: 'S') with corrections applied
       expect(syncQueries.updatePathSettings).toHaveBeenCalledWith(
         'c1',
-        13,
+        '13',
         expect.objectContaining({ srv: 'S', lastSync: 1, remotePath: 'SPACES/correct', permissions: 'permX' })
       )
       // Client should receive corrections for remotePath and permissions
-      expect(res.update).toEqual(expect.arrayContaining([expect.objectContaining({ id: 13, remotePath: 'SPACES/correct', permissions: 'permX' })]))
+      expect(res.update).toEqual(expect.arrayContaining([expect.objectContaining({ id: '13', remotePath: 'SPACES/correct', permissions: 'permX' })]))
     })
 
     it('should log error when updatePathSettings rejects inside updatePaths', async () => {
       syncQueries.clientExistsForOwner.mockResolvedValue(true)
-      syncQueries.getPaths.mockResolvedValue([{ id: 11, settings: { timestamp: 1, lastSync: 1 }, remotePath: 'SPACES/x' }])
+      syncQueries.getPaths.mockResolvedValue([{ id: '11', settings: { timestamp: 1, lastSync: 1 }, remotePath: 'SPACES/x' }])
       spacesManager.spaceEnv.mockResolvedValue({ envPermissions: 'p' })
       // Force client newer to trigger updatePathSettings
-      const client = [{ id: 11, timestamp: 10, lastSync: 2, remotePath: 'SPACES/x', permissions: 'p' } as any]
+      const client = [{ id: '11', timestamp: 10, lastSync: 2, remotePath: 'SPACES/x', permissions: 'p' } as any]
       syncQueries.updatePathSettings.mockRejectedValueOnce(new Error('db-fail'))
       const loggerSpy = vi.spyOn((service as any).logger, 'error').mockImplementation(() => undefined)
 
@@ -498,12 +498,12 @@ describe(SyncPathsManager.name, () => {
       // No server paths: will mark client path as deleted and call notify
       syncQueries.getPaths.mockResolvedValue([])
       const loggerSpy = vi.spyOn((service as any).logger, 'error').mockImplementation(() => undefined)
-      const client = [{ id: 1, remotePath: 'BAD/a/b', timestamp: 1, lastSync: 1, permissions: 'p' } as any]
+      const client = [{ id: '1', remotePath: 'BAD/a/b', timestamp: 1, lastSync: 1, permissions: 'p' } as any]
 
       const res = await service.updatePaths(userWith('c1') as any, client)
       await flush()
 
-      expect(res.delete).toEqual([1])
+      expect(res.delete).toEqual(['1'])
       expect(loggerSpy).toHaveBeenCalled()
       expect(loggerSpy.mock.calls.some(([payload]) => (payload as { tag?: string })?.tag === 'updatePaths')).toBe(true)
       expect(notificationsManager.create).not.toHaveBeenCalled()
@@ -513,14 +513,14 @@ describe(SyncPathsManager.name, () => {
       syncQueries.clientExistsForOwner.mockResolvedValue(true)
       syncQueries.getPaths.mockResolvedValue([])
       // Valid remotePath to build URL correctly
-      const client = [{ id: 2, remotePath: 'SPACES/a', timestamp: 1, lastSync: 1, permissions: 'p' } as any]
+      const client = [{ id: '2', remotePath: 'SPACES/a', timestamp: 1, lastSync: 1, permissions: 'p' } as any]
       const loggerSpy = vi.spyOn((service as any).logger, 'error').mockImplementation(() => undefined)
       notificationsManager.create.mockRejectedValueOnce(new Error('notify-fail'))
 
       const res = await service.updatePaths(userWith('c1') as any, client)
       await flush()
 
-      expect(res.delete).toEqual([2])
+      expect(res.delete).toEqual(['2'])
       expect(loggerSpy).toHaveBeenCalled()
       // error comes from notify() catch
       expect(loggerSpy.mock.calls.some(([payload]) => (payload as { tag?: string })?.tag === 'notify')).toBe(true)

@@ -794,7 +794,7 @@ export class SharesQueries {
         syncs: withDetails
           ? sql`IF (${sql.placeholder('withSyncs')},
                    (SELECT ${concatDistinctObjectsInArray(syncPaths.id, {
-                     id: syncPaths.id,
+                     id: sql`CAST(${syncPaths.id} AS CHAR)`,
                      clientId: syncClients.id,
                      clientName: sql`JSON_VALUE(${syncClients.info}, '$.node')`
                    })}

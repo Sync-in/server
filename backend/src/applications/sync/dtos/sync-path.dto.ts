@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { integerNumberSchema } from '../../../configuration/config.schema.js'
+import { unsignedBigIntIdSchema } from '../../../infrastructure/database/identifiers.js'
 import { SYNC_PATH_CONFLICT_MODE, SYNC_PATH_DIFF_MODE, SYNC_PATH_MODE, SYNC_PATH_SCHEDULER_UNIT } from '../constants/sync.js'
 import { SYNC_MAX_PATH_FILTER_LENGTH, SYNC_MAX_PATH_FILTERS } from '../utils/path-filters/constants.js'
 
@@ -13,7 +13,7 @@ const syncPathLastSyncSchema = z.union([z.string(), z.number(), z.date()])
 const lowerCaseEnum = <T extends Record<string, string>>(values: T) => z.string().toLowerCase().pipe(z.enum(values))
 
 export const syncPathSchema = z.object({
-  id: integerNumberSchema.nullish(),
+  id: unsignedBigIntIdSchema.nullish(),
   name: z.string().min(1),
   localPath: z.string().min(1),
   remotePath: z.string().min(1),
@@ -46,4 +46,4 @@ type SyncPathUpdateSchemaOutput = z.infer<typeof syncPathUpdateSchema>
 
 export type SyncPathUpdateDto = SyncPathUpdateSchemaOutput & Required<Pick<SyncPathUpdateSchemaOutput, SyncPathRequiredKey>>
 
-export const syncPathsSchema = z.array(syncPathSchema)
+export const syncPathsSchema = z.array(syncPathSchema.extend({ id: unsignedBigIntIdSchema }))

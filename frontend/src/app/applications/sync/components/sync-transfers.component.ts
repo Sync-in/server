@@ -84,7 +84,6 @@ export class SyncTransfersComponent {
     date: [{ prop: 'timestamp', type: 'date' }]
   }
   protected sortTable = new SortTable(this.constructor.name, this.sortSettings)
-  private focusOnSyncPathErrorsId: number = null
   private search: string = null
   private query: string = null
 
@@ -100,15 +99,11 @@ export class SyncTransfersComponent {
       const search = this.navbarSearch.viewFilter()
       untracked(() => this.doSearch(search))
     })
-    this.checkRouteState()
-    if (this.focusOnSyncPathErrorsId) {
-      const syncPath = this.store.clientSyncPaths().find((s) => s.id === this.focusOnSyncPathErrorsId)
-      if (syncPath) {
-        this.syncPathSelected.set(syncPath)
-        this.onSelectAction('ERROR')
-      } else {
-        this.refresh()
-      }
+    const routeState = this.router.currentNavigation()?.extras.state as { id?: string }
+    const syncPath = routeState?.id ? this.store.clientSyncPaths().find((path) => path.id === routeState.id) : undefined
+    if (syncPath) {
+      this.syncPathSelected.set(syncPath)
+      this.onSelectAction('ERROR')
     } else {
       this.refresh()
     }
@@ -176,12 +171,5 @@ export class SyncTransfersComponent {
       this.query = null
     }
     this.refresh()
-  }
-
-  private checkRouteState() {
-    const routeState = this.router.currentNavigation()?.extras.state as { id: number; withSettings: boolean }
-    if (routeState?.id) {
-      this.focusOnSyncPathErrorsId = routeState.id
-    }
   }
 }

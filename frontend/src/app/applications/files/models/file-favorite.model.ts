@@ -15,7 +15,7 @@ export class FileFavoriteModel extends FileLocationModel implements FileFavorite
   shares: FileFavorite['shares'] = []
   links: FileFavorite['shares'] = []
   spaces: FileFavorite['spaces'] = []
-  syncs: { clientId: string; clientName: string; id: number }[] = []
+  syncs: FileFavorite['syncs'] = []
   isDisabled: boolean
   hTimeAgo: string
   nbBadges = 0

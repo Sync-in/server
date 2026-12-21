@@ -332,14 +332,14 @@ describe(SyncManager.name, () => {
   describe('diff', () => {
     it('should fail when clientId is missing', async () => {
       const res = makeReply()
-      await expect(service.diff({ id: '1' } as any, 1, {} as any, res as any)).rejects.toMatchObject({ status: HttpStatus.BAD_REQUEST })
+      await expect(service.diff({ id: '1' } as any, '1', {} as any, res as any)).rejects.toMatchObject({ status: HttpStatus.BAD_REQUEST })
     })
 
     it('should fail when path settings not found', async () => {
       const res = makeReply()
       const user = { id: '1', clientId: 9 } as any
       syncQueries.getPathSettings.mockResolvedValue(undefined)
-      await expect(service.diff(user, 1, {} as any, res as any)).rejects.toMatchObject({ status: HttpStatus.NOT_FOUND })
+      await expect(service.diff(user, '1', {} as any, res as any)).rejects.toMatchObject({ status: HttpStatus.NOT_FOUND })
     })
 
     it('should map space resolution errors to BAD_REQUEST', async () => {
@@ -348,7 +348,7 @@ describe(SyncManager.name, () => {
       syncQueries.getPathSettings.mockResolvedValue({ remotePath: '/base' })
       spacesManager.resolveAccessibleSpace.mockRejectedValue(new Error('boom'))
 
-      await expect(service.diff(user, 1, {} as any, res as any)).rejects.toMatchObject({ status: HttpStatus.BAD_REQUEST, message: 'boom' })
+      await expect(service.diff(user, '1', {} as any, res as any)).rejects.toMatchObject({ status: HttpStatus.BAD_REQUEST, message: 'boom' })
     })
 
     it('should reject an invalid configured path before resolving it', async () => {
@@ -359,7 +359,7 @@ describe(SyncManager.name, () => {
         throw new Error('Repository not found : unknown')
       })
 
-      await expect(service.diff(user, 1, {} as any, res as any)).rejects.toMatchObject({
+      await expect(service.diff(user, '1', {} as any, res as any)).rejects.toMatchObject({
         status: HttpStatus.BAD_REQUEST,
         message: 'Repository not found : unknown'
       })
@@ -378,7 +378,7 @@ describe(SyncManager.name, () => {
       const error = new HttpException(message, status)
       spacesManager.resolveAccessibleSpace.mockRejectedValueOnce(error)
 
-      await expect(service.diff(user, 1, {} as any, res as any)).rejects.toBe(error)
+      await expect(service.diff(user, '1', {} as any, res as any)).rejects.toBe(error)
 
       expect(isPathExists).not.toHaveBeenCalled()
       expect(res.raw.writeHead).not.toHaveBeenCalled()
@@ -391,7 +391,7 @@ describe(SyncManager.name, () => {
       syncQueries.getPathSettings.mockResolvedValue({ remotePath: '/base' })
       spacesManager.resolveAccessibleSpace.mockResolvedValue({ realPath: '/base', url: '/space', quotaIsExceeded: true })
 
-      await expect(service.diff(user, 1, {} as any, res as any)).rejects.toMatchObject({ status: HttpStatus.INSUFFICIENT_STORAGE })
+      await expect(service.diff(user, '1', {} as any, res as any)).rejects.toMatchObject({ status: HttpStatus.INSUFFICIENT_STORAGE })
     })
 
     it('should fail when remote path does not exist', async () => {
@@ -401,7 +401,7 @@ describe(SyncManager.name, () => {
       spacesManager.resolveAccessibleSpace.mockResolvedValue({ realPath: '/base', url: '/space', quotaIsExceeded: false })
       vi.mocked(isPathExists).mockResolvedValue(false)
 
-      await expect(service.diff(user, 1, {} as any, res as any)).rejects.toMatchObject({
+      await expect(service.diff(user, '1', {} as any, res as any)).rejects.toMatchObject({
         status: HttpStatus.NOT_FOUND,
         message: 'Remote path not found : /base'
       })
@@ -415,7 +415,7 @@ describe(SyncManager.name, () => {
       vi.mocked(isPathExists).mockResolvedValue(true)
       vi.mocked(isPathIsDir).mockResolvedValue(false)
 
-      await expect(service.diff(user, 1, {} as any, res as any)).rejects.toMatchObject({
+      await expect(service.diff(user, '1', {} as any, res as any)).rejects.toMatchObject({
         status: HttpStatus.BAD_REQUEST,
         message: 'Remote path must be a directory'
       })
@@ -437,7 +437,7 @@ describe(SyncManager.name, () => {
       }
       vi.spyOn(service as any, 'parseSyncPath').mockImplementation(() => gen())
 
-      await service.diff(user, 1, { secureDiff: false } as any, res as any)
+      await service.diff(user, '1', { secureDiff: false } as any, res as any)
 
       expect(spacesManager.resolveAccessibleSpace).toHaveBeenCalledWith(user, ['files', 'personal', 'base'])
       expect(res.raw.writeHead).toHaveBeenCalledWith(200, {
@@ -463,7 +463,7 @@ describe(SyncManager.name, () => {
         throw new Error('parse error')
       })
 
-      await service.diff(user, 1, {} as any, res as any)
+      await service.diff(user, '1', {} as any, res as any)
 
       expect(res.raw.write).toHaveBeenCalledWith('parse error\n')
       expect(res.status).toHaveBeenCalledWith(HttpStatus.INTERNAL_SERVER_ERROR)

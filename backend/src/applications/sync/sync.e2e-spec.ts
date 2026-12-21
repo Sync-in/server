@@ -24,7 +24,7 @@ import { SyncManager } from './services/sync-manager.service.js'
 import { SyncPathsManager } from './services/sync-paths-manager.service.js'
 import { SyncController } from './sync.controller.js'
 
-const DIFF_PATH_ID = 42
+const DIFF_PATH_ID = '9007199254740993'
 const DIFF_URL = `${SYNC_ROUTE.BASE}/${SYNC_ROUTE.OPERATION}/${SYNC_ROUTE.DIFF}/${DIFF_PATH_ID}`
 const UPLOAD_DESTINATION = 'files/personal/upload-session-e2e.bin'
 const SYNC_USER = { id: '1', login: 'sync-e2e' }
@@ -126,7 +126,7 @@ describe('Sync (e2e)', () => {
     })
   })
 
-  it('POST diff should pass a regular JSON body through the interceptor', async () => {
+  it('POST diff should pass a regular JSON body and the exact 64-bit path ID', async () => {
     const response = await app.inject({
       method: 'POST',
       url: DIFF_URL,

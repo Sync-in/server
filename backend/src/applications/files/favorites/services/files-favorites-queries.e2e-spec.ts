@@ -6,7 +6,7 @@ import type { Cache } from '../../../../infrastructure/cache/cache.service.js'
 import { DB_TOKEN_PROVIDER } from '../../../../infrastructure/database/constants.js'
 import { DatabaseModule } from '../../../../infrastructure/database/database.module.js'
 import type { DBSchema } from '../../../../infrastructure/database/interfaces/database.interface.js'
-import { dbGetInsertedId, dbGetInsertedUnsignedId } from '../../../../infrastructure/database/utils.js'
+import { dbGetInsertedUnsignedId } from '../../../../infrastructure/database/utils.js'
 import { comments } from '../../../comments/schemas/comments.schema.js'
 import { CommentsQueries } from '../../../comments/services/comments-queries.service.js'
 import { sharesMembers } from '../../../shares/schemas/shares-members.schema.js'
@@ -50,7 +50,7 @@ describe('Files favorites queries (e2e)', () => {
   let movedFileId: string
   let trashedFileId: string
   let directTrashedFileId: string
-  let syncPathId: number
+  let syncPathId: string
 
   const suffix = randomUUID().replaceAll('-', '').slice(0, 12)
   const rootName = `favorite-root-[${suffix}`
@@ -132,7 +132,7 @@ describe('Files favorites queries (e2e)', () => {
         version: 'test'
       }
     })
-    syncPathId = dbGetInsertedId(
+    syncPathId = dbGetInsertedUnsignedId(
       await db.insert(syncPaths).values({
         clientId: syncClientId,
         ownerId,

@@ -75,7 +75,7 @@ export class SyncClientsComponent {
   private readonly layout = inject(LayoutService)
   private readonly syncService = inject(SyncService)
   private focusOnSelectId: string
-  private focusOnSelectPathId: number
+  private focusOnSelectPathId: string
 
   constructor() {
     this.layout.setBreadcrumbIcon(USER_ICON.CLIENTS)
@@ -85,7 +85,7 @@ export class SyncClientsComponent {
       translating: true,
       sameLink: true
     })
-    const routeState = this.router.currentNavigation()?.extras.state as { clientId: string; pathId?: number }
+    const routeState = this.router.currentNavigation()?.extras.state as { clientId: string; pathId?: string }
     if (routeState?.clientId) {
       this.focusOnSelectId = routeState.clientId
       this.focusOnSelectPathId = routeState.pathId

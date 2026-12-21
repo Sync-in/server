@@ -59,7 +59,7 @@ export class FilesQueries {
         }),
         ...(details?.syncs && {
           syncs: concatDistinctObjectsInArray(syncPaths.id, {
-            id: syncPaths.id,
+            id: sql`CAST(${syncPaths.id} AS CHAR)`,
             clientId: syncClients.id,
             clientName: sql`JSON_VALUE(${syncClients.info}, '$.node')`
           })

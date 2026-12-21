@@ -1,4 +1,4 @@
 export interface SyncTask {
-  syncPathId: number
+  syncPathId: string
   nbTasks: number
 }

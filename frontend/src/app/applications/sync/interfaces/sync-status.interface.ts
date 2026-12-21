@@ -1,5 +1,5 @@
 export interface SyncStatus {
-  syncPathId: number
+  syncPathId: string
   state: boolean
   reportOnly: boolean
   mainError?: string

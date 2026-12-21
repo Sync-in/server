@@ -119,7 +119,7 @@ export class SyncManager {
     }
   }
 
-  async diff(user: UserModel, pathId: number, syncDiff: SyncDiffDto, res: FastifyReply): Promise<void> {
+  async diff(user: UserModel, pathId: string, syncDiff: SyncDiffDto, res: FastifyReply): Promise<void> {
     if (!user.clientId) {
       throw new HttpException('Client id is missing', HttpStatus.BAD_REQUEST)
     }

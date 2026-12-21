@@ -60,7 +60,7 @@ export class FileModel implements FileProps {
   shares: FileProps['shares'] = []
   links: FileProps['shares'] = []
   spaces: FileProps['spaces'] = []
-  syncs: { clientId: string; clientName: string; id: number }[] = []
+  syncs: FileProps['syncs'] = []
   comments: CommentModel[]
 
   // Computed

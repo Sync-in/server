@@ -30,7 +30,7 @@ export class SyncPathsManager {
     private readonly notificationsManager: NotificationsManager
   ) {}
 
-  async createPath(req: FastifySpaceRequest, syncPathDto: SyncPathDto): Promise<{ id: number; permissions: string }> {
+  async createPath(req: FastifySpaceRequest, syncPathDto: SyncPathDto): Promise<{ id: string; permissions: string }> {
     if (!req.user.clientId) {
       throw new HttpException('Client id is missing', HttpStatus.BAD_REQUEST)
     }
@@ -63,7 +63,7 @@ export class SyncPathsManager {
     return { id: pathId, permissions: syncPathDto.permissions }
   }
 
-  async deletePath(user: UserModel, pathId: number, clientId?: string): Promise<void> {
+  async deletePath(user: UserModel, pathId: string, clientId?: string): Promise<void> {
     clientId = user.clientId || clientId
     if (!clientId) {
       throw new HttpException('Client id is missing', HttpStatus.BAD_REQUEST)
@@ -82,7 +82,7 @@ export class SyncPathsManager {
     }
   }
 
-  async updatePath(user: UserModel, clientId: string, pathId: number, syncPathUpdateDto: SyncPathUpdateDto): Promise<SyncPathSettings> {
+  async updatePath(user: UserModel, clientId: string, pathId: string, syncPathUpdateDto: SyncPathUpdateDto): Promise<SyncPathSettings> {
     if (!(await this.syncQueries.clientExistsForOwner(user.id, clientId))) {
       throw new HttpException('You are not allowed to do this action', HttpStatus.FORBIDDEN)
     }
@@ -120,21 +120,21 @@ export class SyncPathsManager {
     if (!(await this.syncQueries.clientExistsForOwner(user.id, user.clientId))) {
       throw new HttpException('You are not allowed to do this action', HttpStatus.FORBIDDEN)
     }
-    const clientPathIds: number[] = syncPathsDto.map((p) => p.id)
-    const clientPathsById = new Map<number, ExistingSyncPathDto>()
+    const clientPathIds = syncPathsDto.map((p) => p.id)
+    const clientPathsById = new Map<string, ExistingSyncPathDto>()
     for (const clientPath of syncPathsDto) {
       if (!clientPathsById.has(clientPath.id)) {
         clientPathsById.set(clientPath.id, clientPath)
       }
     }
-    const serverPathIds = new Set<number>()
+    const serverPathIds = new Set<string>()
 
     const clientDiff: SyncPathsDiff = {
       add: [],
       update: [],
       delete: []
     }
-    const serverPaths: { id: number; settings: SyncPathSettings; remotePath: string }[] = await this.syncQueries.getPaths(user.clientId)
+    const serverPaths = await this.syncQueries.getPaths(user.clientId)
     for (const serverPath of serverPaths) {
       if (!serverPath.remotePath) {
         // unable to determine path, will be stored as deleted
