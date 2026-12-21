@@ -17,12 +17,12 @@ import { DB_TEXT_COLLATION } from '../../../infrastructure/database/constants.js
 export const groups = mysqlTable(
   'groups',
   {
-    id: bigIntColumn('id', { mode: 'string', unsigned: true }).autoincrement().primaryKey(),
+    id: bigIntColumn('id', { unsigned: true }).autoincrement().primaryKey(),
     name: collatedVarchar('name', { length: 255, collation: DB_TEXT_COLLATION }).notNull(),
     description: collatedVarchar('description', { length: 255, collation: DB_TEXT_COLLATION }),
     type: tinyint('type', { unsigned: true }).default(0).notNull(),
     visibility: tinyint('visibility', { unsigned: true }).default(0).notNull(),
-    parentId: bigIntColumn('parentId', { mode: 'string', unsigned: true }).references((): AnyMySqlColumn => groups.id, { onDelete: 'set null' }),
+    parentId: bigIntColumn('parentId', { unsigned: true }).references((): AnyMySqlColumn => groups.id, { onDelete: 'set null' }),
     permissions: varchar('permissions', { length: 255 }).default('').notNull(),
     createdAt: datetime('createdAt', { mode: 'date' })
       .default(sql`CURRENT_TIMESTAMP`)

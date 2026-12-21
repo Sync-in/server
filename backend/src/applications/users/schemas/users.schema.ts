@@ -27,7 +27,7 @@ import { UserSecrets } from '../interfaces/user-secrets.interface.js'
 export const users = mysqlTable(
   'users',
   {
-    id: bigIntColumn('id', { mode: 'string', unsigned: true }).autoincrement().primaryKey(),
+    id: bigIntColumn('id', { unsigned: true }).autoincrement().primaryKey(),
     email: collatedVarchar('email', { length: 255, collation: DB_TEXT_COLLATION }).notNull(),
     login: collatedVarchar('login', { length: 255, collation: DB_TEXT_COLLATION }).notNull(),
     externalId: collatedVarchar('externalId', { length: 255, collation: DB_BINARY_COLLATION }),

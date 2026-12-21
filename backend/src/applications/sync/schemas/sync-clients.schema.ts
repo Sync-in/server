@@ -8,7 +8,7 @@ export const syncClients = mysqlTable(
   'sync_clients',
   {
     id: char('id', { length: 36 }).primaryKey(),
-    ownerId: bigIntColumn('ownerId', { mode: 'string', unsigned: true })
+    ownerId: bigIntColumn('ownerId', { unsigned: true })
       .references(() => users.id, { onDelete: 'cascade' })
       .notNull(),
     token: char('token', { length: 36 }).notNull(),

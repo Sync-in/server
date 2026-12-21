@@ -17,11 +17,11 @@ import { spaces } from './spaces.schema.js'
 export const spacesRoots = mysqlTable(
   'spaces_roots',
   {
-    id: bigIntColumn('id', { mode: 'string', unsigned: true }).autoincrement().primaryKey(),
-    spaceId: bigIntColumn('spaceId', { mode: 'string', unsigned: true })
+    id: bigIntColumn('id', { unsigned: true }).autoincrement().primaryKey(),
+    spaceId: bigIntColumn('spaceId', { unsigned: true })
       .references(() => spaces.id, { onDelete: 'cascade' })
       .notNull(),
-    fileId: bigIntColumn('fileId', { mode: 'string', unsigned: true }).references(() => files.id, { onDelete: 'cascade' }),
+    fileId: bigIntColumn('fileId', { unsigned: true }).references(() => files.id, { onDelete: 'cascade' }),
     alias: collatedVarchar('alias', { length: 255, collation: DB_PATH_COLLATION }).notNull(),
     name: collatedVarchar('name', { length: 255, collation: DB_PATH_COLLATION }).notNull(),
     externalPath: collatedVarchar('externalPath', { length: 4096, collation: DB_PATH_COLLATION }),

@@ -7,10 +7,10 @@ import { files } from '../../core/schemas/files.schema.js'
 export const filesFavorites = mysqlTable(
   'files_favorites',
   {
-    userId: bigIntColumn('userId', { mode: 'string', unsigned: true })
+    userId: bigIntColumn('userId', { unsigned: true })
       .references(() => users.id, { onDelete: 'cascade' })
       .notNull(),
-    fileId: bigIntColumn('fileId', { mode: 'string', unsigned: true })
+    fileId: bigIntColumn('fileId', { unsigned: true })
       .references(() => files.id, { onDelete: 'cascade' })
       .notNull(),
     createdAt: datetime('createdAt', { mode: 'date' })

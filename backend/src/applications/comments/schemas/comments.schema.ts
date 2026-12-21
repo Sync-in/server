@@ -15,11 +15,11 @@ It is however possible to comment on files included in these roots.
 export const comments = mysqlTable(
   'comments',
   {
-    id: bigIntColumn('id', { mode: 'string', unsigned: true }).autoincrement().primaryKey(),
-    userId: bigIntColumn('userId', { mode: 'string', unsigned: true })
+    id: bigIntColumn('id', { unsigned: true }).autoincrement().primaryKey(),
+    userId: bigIntColumn('userId', { unsigned: true })
       .references(() => users.id, { onDelete: 'cascade' })
       .notNull(),
-    fileId: bigIntColumn('fileId', { mode: 'string', unsigned: true })
+    fileId: bigIntColumn('fileId', { unsigned: true })
       .references(() => files.id, { onDelete: 'cascade' })
       .notNull(),
     content: text().notNull(),

@@ -11,9 +11,9 @@ import { users } from '../../users/schemas/users.schema.js'
 export const links = mysqlTable(
   'links',
   {
-    id: bigIntColumn('id', { mode: 'string', unsigned: true }).autoincrement().primaryKey(),
+    id: bigIntColumn('id', { unsigned: true }).autoincrement().primaryKey(),
     uuid: collatedVarchar('uuid', { length: 32, collation: DB_BINARY_COLLATION }).notNull(),
-    userId: bigIntColumn('userId', { mode: 'string', unsigned: true })
+    userId: bigIntColumn('userId', { unsigned: true })
       .references(() => users.id, { onDelete: 'cascade' })
       .notNull(),
     name: collatedVarchar('name', { length: 255, collation: DB_TEXT_COLLATION }).notNull(),

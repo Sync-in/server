@@ -6,10 +6,10 @@ import { users } from './users.schema.js'
 export const usersGuests = mysqlTable(
   'users_guests',
   {
-    userId: bigIntColumn('userId', { mode: 'string', unsigned: true })
+    userId: bigIntColumn('userId', { unsigned: true })
       .references(() => users.id, { onDelete: 'cascade' })
       .notNull(),
-    guestId: bigIntColumn('guestId', { mode: 'string', unsigned: true })
+    guestId: bigIntColumn('guestId', { unsigned: true })
       .references(() => users.id, { onDelete: 'cascade' })
       .notNull(),
     createdAt: datetime('createdAt', { mode: 'date' })

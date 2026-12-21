@@ -20,15 +20,15 @@ import { syncClients } from './sync-clients.schema.js'
 export const syncPaths = mysqlTable(
   'sync_paths',
   {
-    id: bigIntColumn('id', { mode: 'string', unsigned: true }).autoincrement().primaryKey(),
+    id: bigIntColumn('id', { unsigned: true }).autoincrement().primaryKey(),
     clientId: char('clientId', { length: 36 })
       .references(() => syncClients.id, { onDelete: 'cascade' })
       .notNull(),
-    ownerId: bigIntColumn('ownerId', { mode: 'string', unsigned: true }).references(() => users.id, { onDelete: 'cascade' }),
-    spaceId: bigIntColumn('spaceId', { mode: 'string', unsigned: true }).references(() => spaces.id, { onDelete: 'cascade' }),
-    spaceRootId: bigIntColumn('spaceRootId', { mode: 'string', unsigned: true }).references(() => spacesRoots.id, { onDelete: 'cascade' }),
-    shareId: bigIntColumn('shareId', { mode: 'string', unsigned: true }).references(() => shares.id, { onDelete: 'cascade' }),
-    fileId: bigIntColumn('fileId', { mode: 'string', unsigned: true }).references(() => files.id, { onDelete: 'cascade' }),
+    ownerId: bigIntColumn('ownerId', { unsigned: true }).references(() => users.id, { onDelete: 'cascade' }),
+    spaceId: bigIntColumn('spaceId', { unsigned: true }).references(() => spaces.id, { onDelete: 'cascade' }),
+    spaceRootId: bigIntColumn('spaceRootId', { unsigned: true }).references(() => spacesRoots.id, { onDelete: 'cascade' }),
+    shareId: bigIntColumn('shareId', { unsigned: true }).references(() => shares.id, { onDelete: 'cascade' }),
+    fileId: bigIntColumn('fileId', { unsigned: true }).references(() => files.id, { onDelete: 'cascade' }),
     settings: jsonColumn<SyncPathSettings>()('settings').notNull(),
     createdAt: datetime('createdAt', { mode: 'date' })
       .default(sql`CURRENT_TIMESTAMP`)

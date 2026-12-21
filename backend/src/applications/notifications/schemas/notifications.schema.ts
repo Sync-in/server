@@ -7,9 +7,9 @@ import type { NotificationContent } from '../interfaces/notification-properties.
 export const notifications = mysqlTable(
   'notifications',
   {
-    id: bigIntColumn('id', { mode: 'string', unsigned: true }).autoincrement().primaryKey(),
-    fromUserId: bigIntColumn('fromUserId', { mode: 'string', unsigned: true }).references(() => users.id, { onDelete: 'cascade' }),
-    toUserId: bigIntColumn('toUserId', { mode: 'string', unsigned: true })
+    id: bigIntColumn('id', { unsigned: true }).autoincrement().primaryKey(),
+    fromUserId: bigIntColumn('fromUserId', { unsigned: true }).references(() => users.id, { onDelete: 'cascade' }),
+    toUserId: bigIntColumn('toUserId', { unsigned: true })
       .references(() => users.id, { onDelete: 'cascade' })
       .notNull(),
     content: jsonColumn<NotificationContent>()('content').notNull(),

@@ -253,15 +253,16 @@ describe(isCrossDevice.name, () => {
     vi.restoreAllMocks()
   })
 
-  it('compares the source device with the nearest existing destination parent', async () => {
-    vi.spyOn(fs, 'lstat').mockResolvedValueOnce({ dev: 1 } as any)
-    const statSpy = vi.spyOn(fs, 'stat').mockResolvedValueOnce({ dev: 2 } as any)
+  it('compares exact device IDs with the nearest existing destination parent', async () => {
+    const lstatSpy = vi.spyOn(fs, 'lstat').mockResolvedValueOnce({ dev: 9_007_199_254_740_992n } as any)
+    const statSpy = vi.spyOn(fs, 'stat').mockResolvedValueOnce({ dev: 9_007_199_254_740_993n } as any)
     vi.spyOn(fs, 'access').mockRejectedValueOnce(new Error()).mockRejectedValueOnce(new Error()).mockResolvedValueOnce(undefined)
     const dstPath = path.join(path.sep, 'missing', 'parent', 'destination.txt')
 
     await expect(isCrossDevice('/source.txt', dstPath)).resolves.toBe(true)
 
-    expect(statSpy).toHaveBeenCalledWith(path.parse(dstPath).root)
+    expect(lstatSpy).toHaveBeenCalledWith('/source.txt', { bigint: true })
+    expect(statSpy).toHaveBeenCalledWith(path.parse(dstPath).root, { bigint: true })
   })
 })
 
@@ -325,8 +326,8 @@ describe(moveFiles.name, () => {
     const source = path.join(tmpDir, 'source.txt')
     const destination = path.join(tmpDir, 'destination.txt')
     await writeFile(source, 'complete')
-    const parentStats = await fs.stat(tmpDir)
-    parentStats.dev += 1
+    const parentStats = await fs.stat(tmpDir, { bigint: true })
+    parentStats.dev += 1n
     const statParent = vi.spyOn(fs, 'stat').mockResolvedValueOnce(parentStats)
     const cause = new Error('Unable to remove the source')
     const remove = vi.spyOn(fs, 'rm').mockRejectedValueOnce(cause)

@@ -13,10 +13,10 @@ import { users } from './users.schema.js'
 export const usersGroups = mysqlTable(
   'users_groups',
   {
-    userId: bigIntColumn('userId', { mode: 'string', unsigned: true })
+    userId: bigIntColumn('userId', { unsigned: true })
       .references(() => users.id, { onDelete: 'cascade' })
       .notNull(),
-    groupId: bigIntColumn('groupId', { mode: 'string', unsigned: true })
+    groupId: bigIntColumn('groupId', { unsigned: true })
       .references(() => groups.id, { onDelete: 'cascade' })
       .notNull(),
     role: tinyint('role', { unsigned: true }).default(0).notNull(),

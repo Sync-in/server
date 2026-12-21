@@ -13,13 +13,13 @@ import { shares } from './shares.schema.js'
 export const sharesMembers = mysqlTable(
   'shares_members',
   {
-    id: bigIntColumn('id', { mode: 'string', unsigned: true }).autoincrement().primaryKey(),
-    shareId: bigIntColumn('shareId', { mode: 'string', unsigned: true })
+    id: bigIntColumn('id', { unsigned: true }).autoincrement().primaryKey(),
+    shareId: bigIntColumn('shareId', { unsigned: true })
       .references(() => shares.id, { onDelete: 'cascade' })
       .notNull(),
-    userId: bigIntColumn('userId', { mode: 'string', unsigned: true }).references(() => users.id, { onDelete: 'cascade' }),
-    groupId: bigIntColumn('groupId', { mode: 'string', unsigned: true }).references(() => groups.id, { onDelete: 'cascade' }),
-    linkId: bigIntColumn('linkId', { mode: 'string', unsigned: true }).references(() => links.id, { onDelete: 'cascade' }),
+    userId: bigIntColumn('userId', { unsigned: true }).references(() => users.id, { onDelete: 'cascade' }),
+    groupId: bigIntColumn('groupId', { unsigned: true }).references(() => groups.id, { onDelete: 'cascade' }),
+    linkId: bigIntColumn('linkId', { unsigned: true }).references(() => links.id, { onDelete: 'cascade' }),
     permissions: varchar('permissions', { length: 32 }).default(''),
     createdAt: datetime('createdAt', { mode: 'date' })
       .default(sql`CURRENT_TIMESTAMP`)

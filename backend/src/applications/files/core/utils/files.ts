@@ -122,7 +122,10 @@ export async function existingParentPath(rPath: string): Promise<string> {
 }
 
 export async function isCrossDevice(srcPath: string, dstPath: string): Promise<boolean> {
-  const [srcStats, dstParentStats] = await Promise.all([fs.lstat(srcPath), existingParentPath(dstPath).then((parentPath) => fs.stat(parentPath))])
+  const [srcStats, dstParentStats] = await Promise.all([
+    fs.lstat(srcPath, { bigint: true }),
+    existingParentPath(dstPath).then((parentPath) => fs.stat(parentPath, { bigint: true }))
+  ])
   return srcStats.dev !== dstParentStats.dev
 }
 

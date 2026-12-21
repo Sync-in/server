@@ -1,12 +1,5 @@
 import { type ColumnBaseConfig, entityKind } from 'drizzle-orm'
-import {
-  type AnyMySqlTable,
-  bigint,
-  customType,
-  type MySqlBigInt53BuilderInitial,
-  MySqlColumnBuilderWithAutoIncrement,
-  MySqlColumnWithAutoIncrement
-} from 'drizzle-orm/mysql-core'
+import { type AnyMySqlTable, customType, MySqlColumnBuilderWithAutoIncrement, MySqlColumnWithAutoIncrement } from 'drizzle-orm/mysql-core'
 import { DB_CHARSET } from './constants.js'
 import type { MySqlBigIntStringConfig } from './interfaces/database.interface.js'
 
@@ -43,10 +36,8 @@ class MySqlBigIntStringBuilder<TName extends string> extends MySqlColumnBuilderW
   }
 }
 
-export function bigIntColumn<TName extends string>(name: TName, config: { mode: 'string'; unsigned?: boolean }): MySqlBigIntStringBuilder<TName>
-export function bigIntColumn<TName extends string>(name: TName, config: { mode: 'number'; unsigned?: boolean }): MySqlBigInt53BuilderInitial<TName>
-export function bigIntColumn(name: string, { mode, unsigned = false }: { mode: 'string' | 'number'; unsigned?: boolean }) {
-  return mode === 'string' ? new MySqlBigIntStringBuilder(name, unsigned) : bigint(name, { mode, unsigned })
+export function bigIntColumn<TName extends string>(name: TName, { unsigned }: { unsigned: boolean }): MySqlBigIntStringBuilder<TName> {
+  return new MySqlBigIntStringBuilder(name, unsigned)
 }
 
 export const collatedVarchar = customType<{

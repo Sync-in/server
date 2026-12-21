@@ -15,7 +15,7 @@ import { SPACE_PERMS_SEP } from '../constants/spaces.js'
 export const spaces = mysqlTable(
   'spaces',
   {
-    id: bigIntColumn('id', { mode: 'string', unsigned: true }).autoincrement().primaryKey(),
+    id: bigIntColumn('id', { unsigned: true }).autoincrement().primaryKey(),
     alias: collatedVarchar('alias', { length: 255, collation: DB_PATH_COLLATION }).notNull(),
     name: collatedVarchar('name', { length: 255, collation: DB_PATH_COLLATION }).notNull(),
     description: varchar('description', { length: 255 }),

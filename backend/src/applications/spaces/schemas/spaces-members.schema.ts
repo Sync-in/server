@@ -15,13 +15,13 @@ import { spaces } from './spaces.schema.js'
 export const spacesMembers = mysqlTable(
   'spaces_members',
   {
-    id: bigIntColumn('id', { mode: 'string', unsigned: true }).autoincrement().primaryKey(),
-    spaceId: bigIntColumn('spaceId', { mode: 'string', unsigned: true })
+    id: bigIntColumn('id', { unsigned: true }).autoincrement().primaryKey(),
+    spaceId: bigIntColumn('spaceId', { unsigned: true })
       .references(() => spaces.id, { onDelete: 'cascade' })
       .notNull(),
-    userId: bigIntColumn('userId', { mode: 'string', unsigned: true }).references(() => users.id, { onDelete: 'cascade' }),
-    groupId: bigIntColumn('groupId', { mode: 'string', unsigned: true }).references(() => groups.id, { onDelete: 'cascade' }),
-    linkId: bigIntColumn('linkId', { mode: 'string', unsigned: true }).references(() => links.id, { onDelete: 'cascade' }),
+    userId: bigIntColumn('userId', { unsigned: true }).references(() => users.id, { onDelete: 'cascade' }),
+    groupId: bigIntColumn('groupId', { unsigned: true }).references(() => groups.id, { onDelete: 'cascade' }),
+    linkId: bigIntColumn('linkId', { unsigned: true }).references(() => links.id, { onDelete: 'cascade' }),
     role: tinyint('role', { unsigned: true }).default(0).notNull(),
     permissions: varchar('permissions', { length: 32 }).default(''),
     createdAt: datetime('createdAt', { mode: 'date' })
