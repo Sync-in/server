@@ -42,19 +42,18 @@ export class FilesTreeDialogComponent {
           return
         }
       }
-      const fileSelected = file
-      let alreadySelected = this.currentRoots.find((r) => r.file.id === fileSelected.id)
+      let alreadySelected = this.currentRoots.find((r) => file.id != null && r.file.id === file.id)
       if (alreadySelected) {
         this.errorSelection.set(this.layout.translateString('This item is already selected'))
         this.selection.set(null)
       } else {
-        alreadySelected = this.currentRoots.find((r) => fileSelected.path.startsWith(r.file.path))
+        alreadySelected = this.currentRoots.find((r) => file.path.startsWith(r.file.path))
         if (alreadySelected) {
           this.errorSelection.set(`${this.layout.translateString('Parent item is already selected')}: ${alreadySelected.file.path}`)
           this.selection.set(null)
         } else {
           this.errorSelection.set(null)
-          this.selection.set(fileSelected)
+          this.selection.set(file)
         }
       }
     } else {
@@ -65,7 +64,7 @@ export class FilesTreeDialogComponent {
 
   onSubmit() {
     this.submitEvent.emit({
-      id: this.selection()!.id,
+      id: this.selection()!.id ?? undefined,
       name: this.selection()!.name,
       path: this.selection()!.path,
       mime: this.selection()!.mime,

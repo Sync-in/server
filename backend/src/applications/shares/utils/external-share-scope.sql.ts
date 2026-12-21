@@ -4,8 +4,8 @@ import { shares } from '../schemas/shares.schema.js'
 
 export interface ExternalShareScopeSQL {
   table: SQL
-  targetShareId: SQL<number>
-  storageShareId: SQL<number | null>
+  targetShareId: SQL<string>
+  storageShareId: SQL<string | null>
 }
 
 interface ExternalShareScopeOptions {
@@ -18,8 +18,8 @@ export function externalShareScopeSQL(targetShares: SQLWrapper, scopeAlias: stri
   // `parentId` and `externalPath`.
   const parentShareAlias = `${scopeAlias}ParentShare`
   const parentShare: any = alias(shares, parentShareAlias)
-  const resolvedTargetShareId = sql<number>`${sql.identifier('resolvedShares')}.${sql.identifier('targetShareId')}`
-  const resolvedStorageShareId = sql<number | null>`${sql.identifier('resolvedShares')}.${sql.identifier('storageShareId')}`
+  const resolvedTargetShareId = sql<string>`${sql.identifier('resolvedShares')}.${sql.identifier('targetShareId')}`
+  const resolvedStorageShareId = sql<string | null>`${sql.identifier('resolvedShares')}.${sql.identifier('storageShareId')}`
   const ancestorTargetFilter =
     options.mapExternalRootToSelf === false ? sql`WHERE targetShares.externalPath IS NOT NULL AND targetShares.parentId IS NOT NULL` : sql``
   const externalRootTargetFilter = options.mapExternalRootToSelf === false ? sql`AND ancestors.id <> ancestors.targetShareId` : sql``
@@ -79,7 +79,7 @@ export function externalShareScopeSQL(targetShares: SQLWrapper, scopeAlias: stri
 
   return {
     table,
-    targetShareId: sql<number>`${sql.identifier(scopeAlias)}.${sql.identifier('targetShareId')}`,
-    storageShareId: sql<number | null>`${sql.identifier(scopeAlias)}.${sql.identifier('storageShareId')}`
+    targetShareId: sql<string>`${sql.identifier(scopeAlias)}.${sql.identifier('targetShareId')}`,
+    storageShareId: sql<string | null>`${sql.identifier(scopeAlias)}.${sql.identifier('storageShareId')}`.mapWith(shares.id)
   }
 }

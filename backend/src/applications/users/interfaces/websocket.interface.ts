@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { USER_ONLINE_STATUS } from '../constants/user.js'
 
 export interface UserOnline {
-  id: number
+  id: string
   login: string
   email: string
   fullName: string
@@ -10,7 +10,7 @@ export interface UserOnline {
 }
 
 export interface EventUpdateOnlineStatus {
-  userId: number
+  userId: string
   status: USER_ONLINE_STATUS
 }
 

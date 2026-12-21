@@ -23,6 +23,7 @@ import { mimeDirectory } from '../../../files/files.constants'
 import { FileModel } from '../../../files/models/file.model'
 import { LinksService } from '../../../links/services/links.service'
 import { ExternalFilePathEvent, SpaceRootPathDialogComponent } from '../../../spaces/components/dialogs/space-root-path-dialog.component'
+import type { SpaceModel } from '../../../spaces/models/space.model'
 import { SpacesService } from '../../../spaces/services/spaces.service'
 import { SPACES_ICON } from '../../../spaces/spaces.constants'
 import { UserSearchComponent } from '../../../users/components/utils/user-search.component'
@@ -58,8 +59,8 @@ import { AdminService } from '../../../admin/admin.service'
 export class ShareDialogComponent implements OnInit {
   @Input() share: ShareModel
   @Input() file: FileSpace & Pick<FileModel, 'root'>
-  @Input() parentShareId: number = null
-  @Input() parentSpaceId: number = null
+  @Input() parentShareId: ShareModel['id'] | null = null
+  @Input() parentSpaceId: SpaceModel['id'] | null = null
   @Input() isSharesRepo = false
   @Input() inSharesList = false
   @Input() allowFilesOptions = true
@@ -201,7 +202,7 @@ export class ShareDialogComponent implements OnInit {
           this.layout.sendNotification('error', 'Delete share', this.share.name, e)
         }
       })
-    } else if (this.share.id === 0) {
+    } else if (this.share.id === '') {
       // create
       this.sharesService.createShare(this.share).subscribe({
         next: (share: ShareModel) => {

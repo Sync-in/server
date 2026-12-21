@@ -8,7 +8,7 @@ import { OwnerType } from '../../users/interfaces/owner.interface'
 import { userAvatarUrl } from '../../users/user.functions'
 
 export class CommentRecentModel implements CommentRecent {
-  id: number
+  id: CommentRecent['id']
   content: string
   modifiedAt: Date
   author: OwnerType

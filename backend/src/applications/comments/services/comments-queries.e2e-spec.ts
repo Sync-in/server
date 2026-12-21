@@ -6,7 +6,7 @@ import type { Cache } from '../../../infrastructure/cache/cache.service.js'
 import { DB_TOKEN_PROVIDER } from '../../../infrastructure/database/constants.js'
 import { DatabaseModule } from '../../../infrastructure/database/database.module.js'
 import type { DBSchema } from '../../../infrastructure/database/interfaces/database.interface.js'
-import { dbGetInsertedId } from '../../../infrastructure/database/utils.js'
+import { dbGetInsertedUnsignedId } from '../../../infrastructure/database/utils.js'
 import { files } from '../../files/core/schemas/files.schema.js'
 import { FilesQueries } from '../../files/core/services/files-queries.service.js'
 import { sharesMembers } from '../../shares/schemas/shares-members.schema.js'
@@ -24,10 +24,11 @@ describe('Comments queries (e2e)', () => {
   let module: TestingModule
   let db: DBSchema
   let commentsQueries: CommentsQueries
-  let ownerId: number
-  let memberId: number
-  let spaceId: number
-  let shareId: number
+  let ownerId: string
+  let memberId: string
+  let spaceId: string
+  let shareId: string
+  let anchoredCommentId: string
 
   const suffix = randomUUID().replaceAll('-', '').slice(0, 12)
   const rootName = `comments-root-[${suffix}`
@@ -51,14 +52,14 @@ describe('Comments queries (e2e)', () => {
     const sharesQueries = new SharesQueries(db, noCache)
     commentsQueries = new CommentsQueries(db, spacesQueries, sharesQueries)
 
-    ownerId = dbGetInsertedId(
+    ownerId = dbGetInsertedUnsignedId(
       await db.insert(users).values({
         login: `e2e-comments-owner-${suffix}`,
         email: `e2e-comments-owner-${suffix}@example.test`,
         password: 'password'
       })
     )
-    memberId = dbGetInsertedId(
+    memberId = dbGetInsertedUnsignedId(
       await db.insert(users).values({
         login: `e2e-comments-member-${suffix}`,
         email: `e2e-comments-member-${suffix}@example.test`,
@@ -66,26 +67,26 @@ describe('Comments queries (e2e)', () => {
       })
     )
 
-    const rootFileId = dbGetInsertedId(await db.insert(files).values({ ownerId, path: '.', name: rootName, isDir: true }))
-    const anchoredFileId = dbGetInsertedId(
+    const rootFileId = dbGetInsertedUnsignedId(await db.insert(files).values({ ownerId, path: '.', name: rootName, isDir: true }))
+    const anchoredFileId = dbGetInsertedUnsignedId(
       await db
         .insert(files)
         .values({ ownerId, path: `${caseEquivalentRootName}/${nestedName}`, name: 'anchored.txt', isDir: false, mime: 'text/plain' })
     )
-    const siblingFileId = dbGetInsertedId(
+    const siblingFileId = dbGetInsertedUnsignedId(
       await db.insert(files).values({ ownerId, path: `${siblingRootName}/${nestedName}`, name: 'outside.txt', isDir: false, mime: 'text/plain' })
     )
-    spaceId = dbGetInsertedId(await db.insert(spaces).values({ alias: spaceAlias, name: 'Comments space' }))
-    const nativeFileId = dbGetInsertedId(
+    spaceId = dbGetInsertedUnsignedId(await db.insert(spaces).values({ alias: spaceAlias, name: 'Comments space' }))
+    const nativeFileId = dbGetInsertedUnsignedId(
       await db.insert(files).values({ spaceId, path: 'native-folder', name: 'native.txt', isDir: false, mime: 'text/plain' })
     )
     await db.insert(spacesRoots).values({ spaceId, fileId: rootFileId, alias: 'anchor', name: 'Anchor' })
     await db.insert(spacesMembers).values({ spaceId, userId: memberId, permissions: 'a:d:m:so' })
 
-    shareId = dbGetInsertedId(await db.insert(shares).values({ ownerId, fileId: rootFileId, alias: shareAlias, name: 'Comments share' }))
+    shareId = dbGetInsertedUnsignedId(await db.insert(shares).values({ ownerId, fileId: rootFileId, alias: shareAlias, name: 'Comments share' }))
     await db.insert(sharesMembers).values({ shareId, userId: memberId, permissions: 'd:m' })
+    anchoredCommentId = await commentsQueries.createComment(ownerId, anchoredFileId, 'Anchored comment')
     await db.insert(comments).values([
-      { userId: ownerId, fileId: anchoredFileId, content: 'Anchored comment' },
       { userId: ownerId, fileId: nativeFileId, content: 'Native space comment' },
       { userId: ownerId, fileId: siblingFileId, content: 'Sibling comment' }
     ])
@@ -95,7 +96,7 @@ describe('Comments queries (e2e)', () => {
     try {
       if (shareId) await db.delete(shares).where(eq(shares.id, shareId))
       if (spaceId) await db.delete(spaces).where(eq(spaces.id, spaceId))
-      const userIds = [ownerId, memberId].filter((id): id is number => Number.isInteger(id))
+      const userIds = [ownerId, memberId].filter((id): id is string => typeof id === 'string')
       if (userIds.length) await db.delete(users).where(inArray(users.id, userIds))
     } finally {
       await module?.close()
@@ -110,6 +111,7 @@ describe('Comments queries (e2e)', () => {
     expect(recentComments).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
+          id: anchoredCommentId,
           content: 'Anchored comment',
           file: expect.objectContaining({ path: `files/${spaceAlias}/anchor/${nestedName}`, name: 'anchored.txt' })
         }),
@@ -127,6 +129,7 @@ describe('Comments queries (e2e)', () => {
     expect(recentComments.some(({ content }) => content === 'Sibling comment')).toBe(false)
     expect(recentComments).toEqual([
       expect.objectContaining({
+        id: anchoredCommentId,
         content: 'Anchored comment',
         file: expect.objectContaining({ path: `shares/${shareAlias}/${nestedName}`, name: 'anchored.txt' })
       })

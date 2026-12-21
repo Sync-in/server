@@ -6,8 +6,8 @@ import { FileProps } from '../../files/core/interfaces/file-props.interface.js'
 import { genEtag } from '../../files/core/utils/files.js'
 import { PROPFIND_COLLECTION, SUPPORTED_LOCKS } from '../utils/webdav.js'
 
-export class WebDAVFile implements Omit<FileProps, 'path' | 'mime'> {
-  id!: number
+export class WebDAVFile implements Omit<FileProps, 'id' | 'path' | 'mime'> {
+  id!: FileProps['id'] | number
   name!: string
   isDir!: boolean
   size!: number
@@ -19,7 +19,11 @@ export class WebDAVFile implements Omit<FileProps, 'path' | 'mime'> {
   alias!: string
   href: string
 
-  constructor(props: Omit<FileProps, 'path' | 'mime'> & { alias?: string; mime?: string }, currentUrl: string, isCurrent = false) {
+  constructor(
+    props: Omit<FileProps, 'id' | 'path' | 'mime'> & { id?: FileProps['id'] | number; alias?: string; mime?: string },
+    currentUrl: string,
+    isCurrent = false
+  ) {
     Object.assign(this, props)
     if (props?.root?.alias) {
       this.alias = props.root.alias

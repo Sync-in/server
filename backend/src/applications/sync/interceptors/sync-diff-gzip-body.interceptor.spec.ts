@@ -9,8 +9,8 @@ import {
   SyncDiffGzipBodyInterceptor
 } from './sync-diff-gzip-body.interceptor.js'
 
-const EXPECTED_MAX_COMPRESSED_SYNC_DIFF_BODY_SIZE = 25 * 1024 * 1024
-const EXPECTED_MAX_DECOMPRESSED_SYNC_DIFF_BODY_SIZE = 50 * 1024 * 1024
+const EXPECTED_MAX_COMPRESSED_SYNC_DIFF_BODY_SIZE = 50 * 1024 * 1024
+const EXPECTED_MAX_DECOMPRESSED_SYNC_DIFF_BODY_SIZE = 100 * 1024 * 1024
 
 describe('SyncDiffGzipBodyInterceptor', () => {
   let interceptor: SyncDiffGzipBodyInterceptor

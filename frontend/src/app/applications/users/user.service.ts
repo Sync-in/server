@@ -175,27 +175,27 @@ export class UserService {
     return this.http.post<GroupMember>(API_USERS_MY_GROUPS, userCreateOrUpdateGroupDto).pipe(map((g) => new MemberModel(g)))
   }
 
-  updatePersonalGroup(groupId: number, userCreateOrUpdateGroupDto: UserCreateOrUpdateGroupDto): Observable<MemberModel> {
+  updatePersonalGroup(groupId: string, userCreateOrUpdateGroupDto: UserCreateOrUpdateGroupDto): Observable<MemberModel> {
     return this.http.put<GroupMember>(`${API_USERS_MY_GROUPS}/${groupId}`, userCreateOrUpdateGroupDto).pipe(map((g) => new MemberModel(g)))
   }
 
-  leavePersonalGroup(groupId: number): Observable<void> {
+  leavePersonalGroup(groupId: string): Observable<void> {
     return this.http.delete<void>(`${API_USERS_MY_GROUPS_LEAVE}/${groupId}`)
   }
 
-  addUsersToGroup(groupId: number, userIds: number[]): Observable<void> {
+  addUsersToGroup(groupId: string, userIds: string[]): Observable<void> {
     return this.http.patch<void>(`${API_USERS_MY_GROUPS}/${groupId}/${USERS_ROUTE.USERS}`, userIds)
   }
 
-  deletePersonalGroup(groupId: number): Observable<void> {
+  deletePersonalGroup(groupId: string): Observable<void> {
     return this.http.delete<void>(`${API_USERS_MY_GROUPS}/${groupId}`)
   }
 
-  updateUserFromPersonalGroup(groupId: number, userId: number, updateUserFromGroupDto: UpdateUserFromGroupDto): Observable<void> {
+  updateUserFromPersonalGroup(groupId: string, userId: string, updateUserFromGroupDto: UpdateUserFromGroupDto): Observable<void> {
     return this.http.patch<void>(`${API_USERS_MY_GROUPS}/${groupId}/${USERS_ROUTE.USERS}/${userId}`, updateUserFromGroupDto)
   }
 
-  removeUserFromGroup(groupId: number, userId: number): Observable<void> {
+  removeUserFromGroup(groupId: string, userId: string): Observable<void> {
     return this.http.delete<void>(`${API_USERS_MY_GROUPS}/${groupId}/${USERS_ROUTE.USERS}/${userId}`)
   }
 
@@ -203,7 +203,7 @@ export class UserService {
     return this.http.get<GuestUser[]>(API_USERS_MY_GUESTS).pipe(map((guests) => guests.map((g) => new GuestUserModel(g))))
   }
 
-  getGuest(guestId: number): Observable<GuestUserModel> {
+  getGuest(guestId: string): Observable<GuestUserModel> {
     return this.http.get<GuestUser>(`${API_USERS_MY_GUESTS}/${guestId}`).pipe(map((g) => new GuestUserModel(g)))
   }
 
@@ -211,11 +211,11 @@ export class UserService {
     return this.http.post<GuestUser>(API_USERS_MY_GUESTS, createUserDto).pipe(map((g) => new GuestUserModel(g)))
   }
 
-  updateGuest(guestId: number, updateUserDto: UpdateUserDto): Observable<GuestUserModel | null> {
+  updateGuest(guestId: string, updateUserDto: UpdateUserDto): Observable<GuestUserModel | null> {
     return this.http.put<GuestUser>(`${API_USERS_MY_GUESTS}/${guestId}`, updateUserDto).pipe(map((g) => (g ? new GuestUserModel(g) : null)))
   }
 
-  deleteGuest(guestId: number): Observable<void> {
+  deleteGuest(guestId: string): Observable<void> {
     return this.http.delete<void>(`${API_USERS_MY_GUESTS}/${guestId}`)
   }
 
@@ -391,7 +391,7 @@ export class UserService {
     return this.http.post<TwoFaVerifyResult>(API_TWO_FA_DISABLE, twoFaVerifyDto)
   }
 
-  adminResetUser2Fa(userId: number, twoFaHeaders: HttpHeaders): Observable<TwoFaVerifyResult> {
+  adminResetUser2Fa(userId: string, twoFaHeaders: HttpHeaders): Observable<TwoFaVerifyResult> {
     return this.http.post<TwoFaVerifyResult>(`${API_TWO_FA_ADMIN_RESET_USER}/${userId}`, null, { headers: twoFaHeaders })
   }
 

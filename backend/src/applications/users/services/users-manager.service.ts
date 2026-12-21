@@ -67,7 +67,7 @@ export class UsersManager {
     private readonly sharesQueries: SharesQueries
   ) {}
 
-  async fromUserId(id: number): Promise<UserModel | null> {
+  async fromUserId(id: string): Promise<UserModel | null> {
     const user = await this.usersQueries.from(id)
     return user ? new UserModel(user, true) : null
   }
@@ -220,7 +220,7 @@ export class UsersManager {
     return { user: user, server: serverConfig }
   }
 
-  async compareUserPassword(userId: number, password: string): Promise<boolean> {
+  async compareUserPassword(userId: string, password: string): Promise<boolean> {
     return this.usersQueries.compareUserPassword(userId, password)
   }
 
@@ -315,7 +315,7 @@ export class UsersManager {
     }
   }
 
-  async updateSecrets(userId: number, secrets: UserSecrets) {
+  async updateSecrets(userId: string, secrets: UserSecrets) {
     try {
       await this.usersQueries.mutateUserSecrets(userId, (userSecrets) => ({
         result: undefined,
@@ -330,7 +330,7 @@ export class UsersManager {
     }
   }
 
-  consumeRecoveryCode(userId: number, encryptedCode: string): Promise<boolean> {
+  consumeRecoveryCode(userId: string, encryptedCode: string): Promise<boolean> {
     // Only the transaction that still finds the code can consume it successfully.
     return this.usersQueries.mutateUserSecrets(userId, (secrets) => {
       const recoveryCodes = Array.isArray(secrets.recoveryCodes) ? secrets.recoveryCodes : []
@@ -515,11 +515,11 @@ export class UsersManager {
       .catch((e: Error) => this.logger.error({ tag: this.setOnlineStatus.name, msg: toErrorMessage(e) }))
   }
 
-  getOnlineUsers(userIds: number[]): Promise<UserOnline[]> {
+  getOnlineUsers(userIds: string[]): Promise<UserOnline[]> {
     return this.usersQueries.getOnlineUsers(userIds)
   }
 
-  async usersWhitelist(userId: number): Promise<number[]> {
+  async usersWhitelist(userId: string): Promise<string[]> {
     return this.usersQueries.usersWhitelist(userId)
   }
 
@@ -534,9 +534,9 @@ export class UsersManager {
     return { parentGroup: undefined, members: await this.usersQueries.browseRootGroups(user.id) }
   }
 
-  async getGroup(user: UserModel, groupId: number, withMembers?: true, asAdmin?: boolean): Promise<GroupWithMembers>
-  async getGroup(user: UserModel, groupId: number, withMembers: false, asAdmin?: boolean): Promise<GroupMember>
-  async getGroup(user: UserModel, groupId: number, withMembers = true, asAdmin = false): Promise<GroupMember | GroupWithMembers> {
+  async getGroup(user: UserModel, groupId: string, withMembers?: true, asAdmin?: boolean): Promise<GroupWithMembers>
+  async getGroup(user: UserModel, groupId: string, withMembers: false, asAdmin?: boolean): Promise<GroupMember>
+  async getGroup(user: UserModel, groupId: string, withMembers = true, asAdmin = false): Promise<GroupMember | GroupWithMembers> {
     const group = withMembers
       ? await this.usersQueries.getGroupWithMembers(user.id, groupId, asAdmin)
       : await this.usersQueries.getGroup(user.id, groupId, asAdmin)
@@ -555,7 +555,7 @@ export class UsersManager {
       throw new HttpException('Name already used', HttpStatus.BAD_REQUEST)
     }
     try {
-      const groupId: number = await this.usersQueries.createPersonalGroup(user.id, userCreateOrUpdateGroupDto)
+      const groupId: string = await this.usersQueries.createPersonalGroup(user.id, userCreateOrUpdateGroupDto)
       this.logger.log({ tag: this.createPersonalGroup.name, msg: `group (${groupId}) was created : ${JSON.stringify(userCreateOrUpdateGroupDto)}` })
       // clear user whitelists
       void this.usersQueries.clearWhiteListCaches([user.id])
@@ -569,7 +569,7 @@ export class UsersManager {
     }
   }
 
-  async updatePersonalGroup(user: UserModel, groupId: number, userCreateOrUpdateGroupDto: UserCreateOrUpdateGroupDto): Promise<GroupMember> {
+  async updatePersonalGroup(user: UserModel, groupId: string, userCreateOrUpdateGroupDto: UserCreateOrUpdateGroupDto): Promise<GroupMember> {
     if (!Object.keys(userCreateOrUpdateGroupDto).length) {
       throw new HttpException('No changes to update', HttpStatus.BAD_REQUEST)
     }
@@ -588,11 +588,11 @@ export class UsersManager {
     return this.getGroup(user, groupId, false, user.isAdmin)
   }
 
-  async addUsersToGroup(user: UserModel, groupId: number, userIds: number[]): Promise<void> {
+  async addUsersToGroup(user: UserModel, groupId: string, userIds: string[]): Promise<void> {
     const currentGroup: GroupWithMembers = await this.getGroup(user, groupId)
     // only users can be added to users groups
     // guests and users can be added to personal groups
-    const userWhiteList: number[] = await this.usersQueries.usersWhitelist(
+    const userWhiteList: string[] = await this.usersQueries.usersWhitelist(
       user.id,
       currentGroup.type === MEMBER_TYPE.GROUP ? USER_ROLE.USER : undefined
     )
@@ -604,7 +604,7 @@ export class UsersManager {
     return this.usersQueries.updateGroupMembers(groupId, { add: userIds.map((id) => ({ id: id, groupRole: USER_GROUP_ROLE.MEMBER })) })
   }
 
-  async updateUserFromPersonalGroup(user: UserModel, groupId: number, userId: number, updateUserFromGroupDto: UpdateUserFromGroupDto): Promise<void> {
+  async updateUserFromPersonalGroup(user: UserModel, groupId: string, userId: string, updateUserFromGroupDto: UpdateUserFromGroupDto): Promise<void> {
     const currentGroup: GroupWithMembers = await this.getGroup(user, groupId)
     if (currentGroup.type !== MEMBER_TYPE.PGROUP) {
       throw new HttpException('You are not allowed to do this action', HttpStatus.FORBIDDEN)
@@ -626,7 +626,7 @@ export class UsersManager {
     }
   }
 
-  async removeUserFromGroup(user: UserModel, groupId: number, userId: number): Promise<void> {
+  async removeUserFromGroup(user: UserModel, groupId: string, userId: string): Promise<void> {
     const currentGroup: GroupWithMembers = await this.getGroup(user, groupId)
     const userToRemove = currentGroup.members.find((m) => m.id === userId)
     if (!userToRemove) {
@@ -643,7 +643,7 @@ export class UsersManager {
     return this.usersQueries.updateGroupMembers(groupId, { remove: [userId] })
   }
 
-  async leavePersonalGroup(user: UserModel, groupId: number): Promise<void> {
+  async leavePersonalGroup(user: UserModel, groupId: string): Promise<void> {
     const currentGroup = await this.usersQueries.getGroupWithMembers(user.id, groupId, true)
     if (!currentGroup || currentGroup.type === MEMBER_TYPE.GROUP) {
       throw new HttpException('You are not allowed to do this action', HttpStatus.FORBIDDEN)
@@ -666,7 +666,7 @@ export class UsersManager {
     }
   }
 
-  async deletePersonalGroup(user: UserModel, groupId: number): Promise<void> {
+  async deletePersonalGroup(user: UserModel, groupId: string): Promise<void> {
     if (!(await this.usersQueries.canDeletePersonalGroup(user.id, groupId))) {
       throw new HttpException('You are not allowed to do this action', HttpStatus.FORBIDDEN)
     }
@@ -682,7 +682,7 @@ export class UsersManager {
     return this.usersQueries.listGuests(null, user.id)
   }
 
-  async getGuest(user: UserModel, guestId: number): Promise<GuestUser> {
+  async getGuest(user: UserModel, guestId: string): Promise<GuestUser> {
     const guest = await this.usersQueries.listGuests(guestId, user.id)
     this.adminUsersManager.checkUser(guest, true)
     return guest
@@ -708,7 +708,7 @@ export class UsersManager {
     return this.adminUsersManager.createUserOrGuest(createGuestDto, USER_ROLE.GUEST, true)
   }
 
-  async updateGuest(user: UserModel, guestId: number, updateGuestDto: UpdateUserDto): Promise<GuestUser | null> {
+  async updateGuest(user: UserModel, guestId: string, updateGuestDto: UpdateUserDto): Promise<GuestUser | null> {
     if (!Object.keys(updateGuestDto).length) {
       throw new HttpException('No changes to update', HttpStatus.BAD_REQUEST)
     }
@@ -736,7 +736,7 @@ export class UsersManager {
     return guest.managers!.find((m) => m.id === user.id) ? guest : null
   }
 
-  async deleteGuest(user: UserModel, guestId: number): Promise<void> {
+  async deleteGuest(user: UserModel, guestId: string): Promise<void> {
     const guest = await this.usersQueries.isGuestManager(user.id, guestId)
     if (!guest) {
       throw new HttpException('You are not allowed to do this action', HttpStatus.FORBIDDEN)

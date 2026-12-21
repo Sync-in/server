@@ -30,7 +30,7 @@ import { genWebDAVAuthCacheKey } from './utils/auth-cache.js'
 
 const browserRefreshResponseSchema = z.object({
   user: z.object({
-    id: z.number().int()
+    id: z.string()
   }),
   token: z.object({
     access_expiration: z.number().int(),

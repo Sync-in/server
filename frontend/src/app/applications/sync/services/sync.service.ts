@@ -62,11 +62,11 @@ export class SyncService {
     return this.http.delete<void>(`${API_SYNC_CLIENTS}/${clientId}`)
   }
 
-  updateSyncPath(clientId: string, pathId: number, pathSettings: Partial<SyncPathSettings>): Observable<void> {
+  updateSyncPath(clientId: string, pathId: string, pathSettings: Partial<SyncPathSettings>): Observable<void> {
     return this.http.put<void>(`${API_SYNC_CLIENTS}/${clientId}/${SYNC_ROUTE.PATHS}/${pathId}`, pathSettings)
   }
 
-  deleteSyncPath(clientId: string, pathId: number): Observable<void> {
+  deleteSyncPath(clientId: string, pathId: string): Observable<void> {
     return this.http.delete<void>(`${API_SYNC_CLIENTS}/${clientId}/${SYNC_ROUTE.PATHS}/${pathId}`)
   }
 
@@ -78,15 +78,15 @@ export class SyncService {
     return this.electron.invoke(EVENT.SYNC.PATH_OPERATION, SYNC_PATH_ACTION.SET, pathSettings)
   }
 
-  flushPath(pathId: number): Promise<void> {
+  flushPath(pathId: string): Promise<void> {
     return this.electron.invoke(EVENT.SYNC.PATH_OPERATION, SYNC_PATH_ACTION.FLUSH, pathId)
   }
 
-  removePath(pathId: number): Promise<void> {
+  removePath(pathId: string): Promise<void> {
     return this.electron.invoke(EVENT.SYNC.PATH_OPERATION, SYNC_PATH_ACTION.REMOVE, pathId)
   }
 
-  doSync(state: boolean, pathIds: number[], reportOnly = false, async = false) {
+  doSync(state: boolean, pathIds: string[], reportOnly = false, async = false) {
     this.electron
       .invoke(EVENT.SYNC.PATH_OPERATION, SYNC_PATH_ACTION.SYNC, {
         state: state,
@@ -126,11 +126,11 @@ export class SyncService {
     this.electron.send(EVENT.SYNC.SCHEDULER_STATE, 'update', state)
   }
 
-  getTransfers(pathId: number, query: string) {
+  getTransfers(pathId: string, query: string) {
     return this.electron.invoke(EVENT.SYNC.TRANSFER_LOGS, 'get', pathId || null, query)
   }
 
-  deleteTransfers(pathId?: number) {
+  deleteTransfers(pathId?: string) {
     return this.electron.invoke(EVENT.SYNC.TRANSFER_LOGS, 'delete', pathId || null)
   }
 

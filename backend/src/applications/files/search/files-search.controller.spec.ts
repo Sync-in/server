@@ -6,7 +6,7 @@ import { FilesSearchManager } from './services/files-search-manager.service.js'
 describe(FilesSearchController.name, () => {
   let filesSearchController: FilesSearchController
 
-  const fakeUser: any = { id: 1, login: 'john', role: 1 }
+  const fakeUser: any = { id: '1', login: 'john', role: 1 }
   const filesSearchMock = { search: vi.fn() }
 
   beforeAll(async () => {

@@ -25,7 +25,7 @@ vi.mock('../../../configuration/config.environment.js', () => ({
 }))
 
 describe('temporary path resolution', () => {
-  const user = new UserModel({ id: 42, login: 'alice', role: USER_ROLE.USER } as any)
+  const user = new UserModel({ id: '42', login: 'alice', role: USER_ROLE.USER } as any)
   const emptyTrashDbScope = { ownerId: null, spaceId: null, spaceExternalRootId: null, shareExternalId: null, inTrash: true }
 
   it('uses the existing personal home temporary root', () => {
@@ -47,9 +47,9 @@ describe('temporary path resolution', () => {
   })
 
   it('places native and external share artifacts with their physical storage', () => {
-    const nativeShare = { root: { file: { space: { id: 1, alias: 'project' } } } } as any
+    const nativeShare = { root: { file: { space: { id: '1', alias: 'project' } } } } as any
     const externalShare = {
-      root: { file: { path: 'shared', space: { id: 1, alias: 'project' }, root: { id: 2, externalPath: '/mnt/archive' } } }
+      root: { file: { path: 'shared', space: { id: '1', alias: 'project' }, root: { id: '2', externalPath: '/mnt/archive' } } }
     } as any
 
     expect(temporaryRootFromSpace(user, nativeShare)).toBe('/data/spaces/project/tmp')
@@ -57,8 +57,8 @@ describe('temporary path resolution', () => {
   })
 
   it('uses the shared users namespace for guests and a numeric links namespace for link users', () => {
-    const guest = new UserModel({ id: 7, login: 'guest', role: USER_ROLE.GUEST } as any)
-    const link = new UserModel({ id: 9, login: 'link-login', role: USER_ROLE.LINK } as any)
+    const guest = new UserModel({ id: '7', login: 'guest', role: USER_ROLE.GUEST } as any)
+    const link = new UserModel({ id: '9', login: 'link-login', role: USER_ROLE.LINK } as any)
 
     expect(guest.homePath).toBe('/data/users/guest')
     expect(guest.tmpPath).toBe('/data/users/guest/tmp')
@@ -68,43 +68,43 @@ describe('temporary path resolution', () => {
 
   it('resolves trash and staging together from the target space', () => {
     expect(trashTargetFromSpace(user, { inPersonalSpace: true } as any)).toEqual({
-      dbScope: { ...emptyTrashDbScope, ownerId: 42 },
+      dbScope: { ...emptyTrashDbScope, ownerId: '42' },
       mode: 'trash',
       path: '/data/users/alice/trash',
       temporaryRoot: '/data/users/alice/tmp'
     })
-    expect(trashTargetFromSpace(user, { id: 1, alias: 'project' } as any)).toEqual({
-      dbScope: { ...emptyTrashDbScope, spaceId: 1 },
+    expect(trashTargetFromSpace(user, { id: '1', alias: 'project' } as any)).toEqual({
+      dbScope: { ...emptyTrashDbScope, spaceId: '1' },
       mode: 'trash',
       path: '/data/spaces/project/trash',
       temporaryRoot: '/data/spaces/project/tmp'
     })
     expect(
       trashTargetFromSpace(user, {
-        id: 1,
+        id: '1',
         alias: 'project',
         root: { externalPath: '/mnt/archive' },
         inFilesRepository: true
       } as any)
     ).toEqual({
-      dbScope: { ...emptyTrashDbScope, spaceId: 1 },
+      dbScope: { ...emptyTrashDbScope, spaceId: '1' },
       mode: 'trash',
       path: '/data/spaces/project/trash',
       temporaryRoot: '/data/spaces/project/tmp'
     })
-    expect(trashTargetFromSpace(user, { root: { file: { space: { id: 1, alias: 'project' } } } } as any)).toEqual({
-      dbScope: { ...emptyTrashDbScope, spaceId: 1 },
+    expect(trashTargetFromSpace(user, { root: { file: { space: { id: '1', alias: 'project' } } } } as any)).toEqual({
+      dbScope: { ...emptyTrashDbScope, spaceId: '1' },
       mode: 'trash',
       path: '/data/spaces/project/trash',
       temporaryRoot: '/data/spaces/project/tmp'
     })
     expect(
       trashTargetFromSpace(user, {
-        root: { externalPath: '/mnt/archive', file: { space: { id: 1, alias: 'project' } } },
+        root: { externalPath: '/mnt/archive', file: { space: { id: '1', alias: 'project' } } },
         inSharesRepository: true
       } as any)
     ).toEqual({
-      dbScope: { ...emptyTrashDbScope, spaceId: 1 },
+      dbScope: { ...emptyTrashDbScope, spaceId: '1' },
       mode: 'trash',
       path: '/data/spaces/project/trash',
       temporaryRoot: '/data/spaces/project/tmp'
@@ -116,8 +116,8 @@ describe('temporary path resolution', () => {
       mode: 'permanent',
       reason: 'external-share'
     })
-    expect(trashTargetFromSpace(user, { root: { file: { path: 'documents' }, owner: { id: 7, login: 'bob' } } } as any)).toEqual({
-      dbScope: { ...emptyTrashDbScope, ownerId: 7 },
+    expect(trashTargetFromSpace(user, { root: { file: { path: 'documents' }, owner: { id: '7', login: 'bob' } } } as any)).toEqual({
+      dbScope: { ...emptyTrashDbScope, ownerId: '7' },
       mode: 'trash',
       path: '/data/users/bob/trash',
       temporaryRoot: '/data/users/bob/tmp'
@@ -155,7 +155,7 @@ describe('temporary path resolution', () => {
   })
 
   it('does not treat segments above a personal repository as requested entries', () => {
-    const reservedLogin = new UserModel({ id: 43, login: '.sync-in.user', role: USER_ROLE.USER } as any)
+    const reservedLogin = new UserModel({ id: '43', login: '.sync-in.user', role: USER_ROLE.USER } as any)
 
     expect(realPathFromSpace(reservedLogin, { inPersonalSpace: true, paths: ['documents'] } as any)).toBe('/data/users/.sync-in.user/files/documents')
   })

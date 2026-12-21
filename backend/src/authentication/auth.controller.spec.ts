@@ -74,7 +74,7 @@ describe(AuthController.name, () => {
     authController = module.get<AuthController>(AuthController)
     authManager = module.get<AuthManager>(AuthManager)
     authProvider2FA = module.get<AuthProvider2FA>(AuthProvider2FA)
-    userTest = new UserModel({ ...generateUserTest(), id: 888 }, false)
+    userTest = new UserModel({ ...generateUserTest(), id: '888' }, false)
   })
 
   afterAll(async () => {
@@ -255,8 +255,8 @@ describe(AuthController.name, () => {
     const result = { success: true, message: '' }
     const adminResetUserTwoFaSpy = vi.spyOn(authProvider2FA, 'adminResetUserTwoFa').mockResolvedValue(result)
 
-    await expect(authController.twoFaReset(42)).resolves.toEqual(result)
-    expect(adminResetUserTwoFaSpy).toHaveBeenCalledWith(42)
+    await expect(authController.twoFaReset('42')).resolves.toEqual(result)
+    expect(adminResetUserTwoFaSpy).toHaveBeenCalledWith('42')
   })
 
   it('should refresh JWT in response body', async () => {
@@ -332,7 +332,7 @@ describe(`${AuthController.name} HTTP`, () => {
     authManager = module.get<AuthManager>(AuthManager)
     authProvider2FA = module.get<AuthProvider2FA>(AuthProvider2FA)
     jwtService = module.get<JwtService>(JwtService)
-    userTest = new UserModel({ ...generateUserTest(), id: 888 }, false)
+    userTest = new UserModel({ ...generateUserTest(), id: '888' }, false)
     app = module.createNestApplication<NestFastifyApplication>(new FastifyAdapter())
     await app.register(fastifyCookie, { secret: authConfig.token.csrf.secret })
     app.useGlobalPipes(new StandardSchemaValidationPipe())
@@ -554,7 +554,7 @@ describe(`${AuthController.name} HTTP`, () => {
     expect(loadUserSpy).toHaveBeenCalledWith(administrator.id, expect.any(String))
     expect(verifyUserPasswordSpy).toHaveBeenCalledWith(administrator, 'password', expect.any(String))
     expect(validateTwoFactorCodeSpy).toHaveBeenCalledWith(administrator.id, '123456', administrator.secrets!.twoFaSecret)
-    expect(adminResetUserTwoFaSpy).toHaveBeenCalledWith(42)
+    expect(adminResetUserTwoFaSpy).toHaveBeenCalledWith('42')
   })
 
   it('should reject an administrator 2FA reset without password', async () => {

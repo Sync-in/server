@@ -17,7 +17,7 @@ export interface FileLockOptions {
 }
 
 export interface FileLockConflictOptions {
-  userId?: number
+  userId?: string
   app?: LOCK_APP
   lockScope?: LOCK_SCOPE
   lockTokens?: string[]

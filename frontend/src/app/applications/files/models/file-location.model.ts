@@ -6,7 +6,6 @@ import { defaultMimeUrl, getAssetsMimeUrl, mimeDirectory, mimeDirectoryShare } f
 import type { FileLocationProps, FileLocationRepository } from '../interfaces/file-location.interface'
 
 export abstract class FileLocationModel {
-  id: number
   path: string
   name: string
   mime: string

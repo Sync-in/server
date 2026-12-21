@@ -77,11 +77,11 @@ describe(NotificationsManager.name, () => {
 
   describe('list', () => {
     it.each`
-      userId | onlyUnread   | expected
-      ${42}  | ${true}      | ${true}
-      ${1}   | ${undefined} | ${false}
+      userId  | onlyUnread   | expected
+      ${'42'} | ${true}      | ${true}
+      ${'1'}  | ${undefined} | ${false}
     `('should list notifications (userId=$userId, onlyUnread=$onlyUnread)', async ({ userId, onlyUnread, expected }) => {
-      const expectedRes = [{ id: userId }] as any
+      const expectedRes = [{ id: '9007199254740993' }]
       notificationsQueriesMock.list.mockResolvedValueOnce(expectedRes)
       const res = await service.list({ id: userId } as any, onlyUnread as any)
       expect(notificationsQueriesMock.list).toHaveBeenCalledWith(userId, expected)
@@ -93,23 +93,23 @@ describe(NotificationsManager.name, () => {
     it('stores, sends WS and no email when filtered list empty (object input)', async () => {
       const sendEmailSpy = vi.spyOn(service, 'sendEmailNotification').mockResolvedValue(undefined)
       const toUsers = [
-        { id: 10, email: 'u1@test.tld', language: 'en', notification: USER_NOTIFICATION.APPLICATION },
-        { id: 11, email: 'u2@test.tld', language: 'fr', notification: USER_NOTIFICATION.APPLICATION }
+        { id: '10', email: 'u1@test.tld', language: 'en', notification: USER_NOTIFICATION.APPLICATION },
+        { id: '11', email: 'u2@test.tld', language: 'fr', notification: USER_NOTIFICATION.APPLICATION }
       ]
-      await service.create(toUsers as any, { app: NOTIFICATION_APP.COMMENTS } as any, { author: { id: 99, login: 'john' } } as any)
-      expect(notificationsQueriesMock.create).toHaveBeenCalledWith(99, [10, 11], { app: NOTIFICATION_APP.COMMENTS })
-      expect(webSocketNotificationsMock.sendMessageToUsers).toHaveBeenCalledWith([10, 11], NOTIFICATIONS_WS.EVENTS.NOTIFICATION, 'check')
+      await service.create(toUsers as any, { app: NOTIFICATION_APP.COMMENTS } as any, { author: { id: '99', login: 'john' } } as any)
+      expect(notificationsQueriesMock.create).toHaveBeenCalledWith('99', ['10', '11'], { app: NOTIFICATION_APP.COMMENTS })
+      expect(webSocketNotificationsMock.sendMessageToUsers).toHaveBeenCalledWith(['10', '11'], NOTIFICATIONS_WS.EVENTS.NOTIFICATION, 'check')
       expect(sendEmailSpy).not.toHaveBeenCalled()
       expect(notificationsQueriesMock.usersNotifiedByEmail).not.toHaveBeenCalled()
     })
 
     it('stores, sends WS and email for ids input', async () => {
       const sendEmailSpy = vi.spyOn(service, 'sendEmailNotification').mockResolvedValue(undefined)
-      const toUserIds = [1, 2, 3]
+      const toUserIds = ['1', '2', '3']
       const content = { app: NOTIFICATION_APP.SHARES } as any
       const emailUsers = [
-        { id: 1, email: 'a@test', language: 'en' },
-        { id: 3, email: 'c@test', language: 'fr' }
+        { id: '1', email: 'a@test', language: 'en' },
+        { id: '3', email: 'c@test', language: 'fr' }
       ]
       notificationsQueriesMock.usersNotifiedByEmail.mockResolvedValueOnce(emailUsers as any)
       await service.create(toUserIds, content)
@@ -122,9 +122,9 @@ describe(NotificationsManager.name, () => {
     it('does not try email when mailer is unavailable', async () => {
       mailerMock.available = false
       const sendEmailSpy = vi.spyOn(service, 'sendEmailNotification').mockResolvedValue(undefined)
-      await service.create([7], { app: NOTIFICATION_APP.SYNC } as any, { author: { id: 12, login: 'jane' } } as any)
-      expect(notificationsQueriesMock.create).toHaveBeenCalledWith(12, [7], { app: NOTIFICATION_APP.SYNC })
-      expect(webSocketNotificationsMock.sendMessageToUsers).toHaveBeenCalledWith([7], NOTIFICATIONS_WS.EVENTS.NOTIFICATION, 'check')
+      await service.create(['7'], { app: NOTIFICATION_APP.SYNC } as any, { author: { id: '12', login: 'jane' } } as any)
+      expect(notificationsQueriesMock.create).toHaveBeenCalledWith('12', ['7'], { app: NOTIFICATION_APP.SYNC })
+      expect(webSocketNotificationsMock.sendMessageToUsers).toHaveBeenCalledWith(['7'], NOTIFICATIONS_WS.EVENTS.NOTIFICATION, 'check')
       expect(notificationsQueriesMock.usersNotifiedByEmail).not.toHaveBeenCalled()
       expect(sendEmailSpy).not.toHaveBeenCalled()
     })
@@ -132,7 +132,7 @@ describe(NotificationsManager.name, () => {
     it('logs error when storeNotification internal try/catch catches create error', async () => {
       const loggerSpy = spyLogger()
       notificationsQueriesMock.create.mockRejectedValueOnce(new Error('DB fail'))
-      await service.create([1], { app: NOTIFICATION_APP.LINKS } as any)
+      await service.create(['1'], { app: NOTIFICATION_APP.LINKS } as any)
       await flushPromises()
       expect(loggerSpy).toHaveBeenCalled()
       expect(loggerSpy.mock.calls[0]?.[0]).toMatchObject({ tag: 'storeNotification' })
@@ -141,7 +141,7 @@ describe(NotificationsManager.name, () => {
     it('logs error when storeNotification promise rejects (create catch)', async () => {
       const loggerSpy = spyLogger()
       vi.spyOn<any, any>(service as any, 'storeNotification').mockRejectedValueOnce(new Error('store reject'))
-      await service.create([1, 2], { app: NOTIFICATION_APP.SYNC } as any, { author: { id: 5, login: 'xx' } } as any)
+      await service.create(['1', '2'], { app: NOTIFICATION_APP.SYNC } as any, { author: { id: '5', login: 'xx' } } as any)
       await flushPromises()
       expect(loggerSpy).toHaveBeenCalled()
       expect(loggerSpy.mock.calls[0]?.[0]).toMatchObject({ tag: 'create' })
@@ -149,9 +149,9 @@ describe(NotificationsManager.name, () => {
 
     it('logs error when sendEmailNotification rejects (create catch)', async () => {
       const loggerSpy = spyLogger()
-      notificationsQueriesMock.usersNotifiedByEmail.mockResolvedValueOnce([{ id: 1, email: 'a@test', language: 'en' }] as any)
+      notificationsQueriesMock.usersNotifiedByEmail.mockResolvedValueOnce([{ id: '1', email: 'a@test', language: 'en' }] as any)
       vi.spyOn(service, 'sendEmailNotification').mockRejectedValueOnce(new Error('email reject'))
-      await service.create([1], { app: NOTIFICATION_APP.COMMENTS } as any)
+      await service.create(['1'], { app: NOTIFICATION_APP.COMMENTS } as any)
       await flushPromises()
       expect(loggerSpy).toHaveBeenCalled()
       expect(loggerSpy.mock.calls[0]?.[0]).toMatchObject({ tag: 'create' })
@@ -160,11 +160,11 @@ describe(NotificationsManager.name, () => {
 
   describe('wasRead', () => {
     it('calls queries.wasRead and logs on error', async () => {
-      service.wasRead({ id: 5 } as any, 123)
-      expect(notificationsQueriesMock.wasRead).toHaveBeenCalledWith(5, 123)
+      service.wasRead({ id: '5' } as any, '9007199254740993')
+      expect(notificationsQueriesMock.wasRead).toHaveBeenCalledWith('5', '9007199254740993')
       const loggerSpy = spyLogger()
       notificationsQueriesMock.wasRead.mockRejectedValueOnce(new Error('fail'))
-      service.wasRead({ id: 8 } as any, 456)
+      service.wasRead({ id: '8' } as any, '456')
       await flushPromises()
       expect(loggerSpy).toHaveBeenCalled()
       expect(loggerSpy.mock.calls[0]?.[0]).toMatchObject({ tag: 'wasRead' })
@@ -173,8 +173,8 @@ describe(NotificationsManager.name, () => {
 
   describe('delete', () => {
     it('forwards to queries.delete', async () => {
-      await service.delete({ id: 77 } as any, 456)
-      expect(notificationsQueriesMock.delete).toHaveBeenCalledWith(77, 456)
+      await service.delete({ id: '77' } as any, '9007199254740993')
+      expect(notificationsQueriesMock.delete).toHaveBeenCalledWith('77', '9007199254740993')
     })
   })
 
@@ -182,10 +182,10 @@ describe(NotificationsManager.name, () => {
     it('returns early when mailer is not available', async () => {
       mailerMock.available = false
       await service.sendEmailNotification(
-        [{ id: 1, email: 'a@test', language: 'en' }] as any,
+        [{ id: '1', email: 'a@test', language: 'en' }] as any,
         { app: NOTIFICATION_APP.COMMENTS } as any,
         {
-          author: { id: 1, login: 'john' }
+          author: { id: '1', login: 'john' }
         } as any
       )
       expect(getAvatarBase64).not.toHaveBeenCalled()
@@ -195,10 +195,10 @@ describe(NotificationsManager.name, () => {
     it('enriches author avatar and sends mapped mails', async () => {
       vi.mocked(getAvatarBase64).mockResolvedValueOnce('base64-xxx')
       const toUsers = [
-        { id: 1, email: 'a@test', language: 'en' },
-        { id: 2, email: 'b@test', language: 'fr' }
+        { id: '1', email: 'a@test', language: 'en' },
+        { id: '2', email: 'b@test', language: 'fr' }
       ]
-      const options: any = { author: { id: 9, login: 'jdoe' }, content: 'hello' }
+      const options: any = { author: { id: '9', login: 'jdoe' }, content: 'hello' }
       const content = { app: NOTIFICATION_APP.COMMENTS } as any
       await service.sendEmailNotification(toUsers as any, content, options)
       expect(getAvatarBase64).toHaveBeenCalledWith('jdoe')
@@ -213,7 +213,7 @@ describe(NotificationsManager.name, () => {
     it('logs error when sendMails rejects', async () => {
       mailerMock.sendMails.mockRejectedValueOnce(new Error('smtp down'))
       const loggerSpy = spyLogger()
-      await service.sendEmailNotification([{ id: 1, email: 'a@test', language: 'en' }] as any, { app: NOTIFICATION_APP.SYNC } as any, {} as any)
+      await service.sendEmailNotification([{ id: '1', email: 'a@test', language: 'en' }] as any, { app: NOTIFICATION_APP.SYNC } as any, {} as any)
       expect(loggerSpy).toHaveBeenCalled()
       expect(loggerSpy.mock.calls[0]?.[0]).toMatchObject({ tag: 'sendEmailNotification' })
     })
@@ -225,21 +225,21 @@ describe(NotificationsManager.name, () => {
         name: 'COMMENTS',
         app: NOTIFICATION_APP.COMMENTS,
         fn: 'commentMail',
-        options: { content: 'c', author: { id: 1, login: 'x' } }
+        options: { content: 'c', author: { id: '1', login: 'x' } }
       },
       { name: 'SPACES', app: NOTIFICATION_APP.SPACES, fn: 'spaceMail', options: { action: 'A' } },
       {
         name: 'SPACE_ROOTS',
         app: NOTIFICATION_APP.SPACE_ROOTS,
         fn: 'spaceRootMail',
-        options: { author: { id: 2, login: 'y' }, action: 'B' }
+        options: { author: { id: '2', login: 'y' }, action: 'B' }
       },
-      { name: 'SHARES', app: NOTIFICATION_APP.SHARES, fn: 'shareMail', options: { author: { id: 3, login: 'z' }, action: 'C' } },
+      { name: 'SHARES', app: NOTIFICATION_APP.SHARES, fn: 'shareMail', options: { author: { id: '3', login: 'z' }, action: 'C' } },
       {
         name: 'LINKS',
         app: NOTIFICATION_APP.LINKS,
         fn: 'linkMail',
-        options: { author: { id: 4, login: 'w' }, linkUUID: 'uuid', action: 'D' }
+        options: { author: { id: '4', login: 'w' }, linkUUID: 'uuid', action: 'D' }
       },
       { name: 'SYNC', app: NOTIFICATION_APP.SYNC, fn: 'syncMail', options: { action: 'E' } }
     ] as const
@@ -258,7 +258,7 @@ describe(NotificationsManager.name, () => {
       ;(service as any).genMail(
         'en',
         { app: NOTIFICATION_APP.COMMENTS } as any,
-        { content: 'c', currentUrl: 'https://attacker.example', author: { id: 1, login: 'x' } } as any
+        { content: 'c', currentUrl: 'https://attacker.example', author: { id: '1', login: 'x' } } as any
       )
 
       const mailOptions = vi.mocked(mailModels.commentMail).mock.calls[0][2]

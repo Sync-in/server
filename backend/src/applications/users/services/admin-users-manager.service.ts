@@ -38,14 +38,14 @@ export class AdminUsersManager {
     return this.adminQueries.listUsers()
   }
 
-  async getUser(userId: number): Promise<AdminUser> {
+  async getUser(userId: string): Promise<AdminUser> {
     const user = await this.adminQueries.listUsers(userId)
     this.checkUser(user, true)
     return user
   }
 
-  async getGuest(guestId: number): Promise<GuestUser> {
-    const user = await this.adminQueries.usersQueries.listGuests(guestId, 0, true)
+  async getGuest(guestId: string): Promise<GuestUser> {
+    const user = await this.adminQueries.usersQueries.listGuests(guestId, undefined, true)
     this.checkUser(user, true)
     return user
   }
@@ -65,7 +65,7 @@ export class AdminUsersManager {
     }
     try {
       createUserDto.password = await hashPassword(createUserDto.password)
-      const userId: number = await this.adminQueries.usersQueries.createUserOrGuest(createUserDto, userRole)
+      const userId = await this.adminQueries.usersQueries.createUserOrGuest(createUserDto, userRole)
       const { groups: _groups, managers: _managers, ...userProperties } = createUserDto
       const user = new UserModel({
         ...userProperties,
@@ -92,17 +92,17 @@ export class AdminUsersManager {
     }
   }
 
-  async updateUserOrGuest(userId: number, updateUserDto: UpdateUserDto): Promise<AdminUser>
-  async updateUserOrGuest(userId: number, updateUserDto: UpdateUserDto, userRole: USER_ROLE.GUEST): Promise<GuestUser>
+  async updateUserOrGuest(userId: string, updateUserDto: UpdateUserDto): Promise<AdminUser>
+  async updateUserOrGuest(userId: string, updateUserDto: UpdateUserDto, userRole: USER_ROLE.GUEST): Promise<GuestUser>
   async updateUserOrGuest(
-    userId: number,
+    userId: string,
     updateUserDto: UpdateUserDto,
     userRole: USER_ROLE.USER | USER_ROLE.GUEST = USER_ROLE.USER
   ): Promise<AdminUser | GuestUser> {
     const user: AdminUser & GuestUser = userRole === USER_ROLE.USER ? await this.getUser(userId) : await this.getGuest(userId)
     const updateUser: Partial<User> = {}
-    const updateUserGroups: { add: number[]; delete: number[] } = { add: [], delete: [] }
-    const updateGuestManagers: { add: number[]; delete: number[] } = { add: [], delete: [] }
+    const updateUserGroups: { add: string[]; delete: string[] } = { add: [], delete: [] }
+    const updateGuestManagers: { add: string[]; delete: string[] } = { add: [], delete: [] }
 
     for (const [k, v] of Object.entries(updateUserDto) as { [K in keyof UpdateUserDto]-?: [K, UpdateUserDto[K]] }[keyof UpdateUserDto][]) {
       switch (k) {
@@ -141,16 +141,16 @@ export class AdminUsersManager {
           break
         case 'groups': {
           // allowed for users and guests
-          const currentGroups: number[] = user.groups?.length ? user.groups.map((g) => g.id) : []
-          updateUserGroups.add = (v as number[]).filter((id: number) => currentGroups.indexOf(id) === -1)
-          updateUserGroups.delete = currentGroups.filter((id: number) => (v as number[]).indexOf(id) === -1)
+          const currentGroups: string[] = user.groups?.length ? user.groups.map((g) => g.id) : []
+          updateUserGroups.add = (v as string[]).filter((id: string) => currentGroups.indexOf(id) === -1)
+          updateUserGroups.delete = currentGroups.filter((id: string) => (v as string[]).indexOf(id) === -1)
           break
         }
         case 'managers':
           if (userRole === USER_ROLE.GUEST) {
-            const currentManagers: number[] = user.managers?.length ? user.managers.map((m) => m.id) : []
-            updateGuestManagers.add = (v as number[]).filter((id: number) => currentManagers.indexOf(id) === -1)
-            updateGuestManagers.delete = currentManagers.filter((id: number) => (v as number[]).indexOf(id) === -1)
+            const currentManagers: string[] = user.managers?.length ? user.managers.map((m) => m.id) : []
+            updateGuestManagers.add = (v as string[]).filter((id: string) => currentManagers.indexOf(id) === -1)
+            updateGuestManagers.delete = currentManagers.filter((id: string) => (v as string[]).indexOf(id) === -1)
           }
           break
         default:
@@ -190,7 +190,7 @@ export class AdminUsersManager {
     return userRole === USER_ROLE.USER ? this.getUser(userId) : this.getGuest(userId)
   }
 
-  async deleteUserOrGuest(userId: number, userLogin: string, deleteUserDto: DeleteUserDto): Promise<void> {
+  async deleteUserOrGuest(userId: string, userLogin: string, deleteUserDto: DeleteUserDto): Promise<void> {
     try {
       const archivedUserSpace = deleteUserDto.deleteSpace ? null : await this.archiveUserSpace(userId, userLogin)
       let deleted: boolean
@@ -220,7 +220,7 @@ export class AdminUsersManager {
     }
   }
 
-  async deleteUserFromAdmin(userId: number, deleteUserDto: DeleteUserDto): Promise<void> {
+  async deleteUserFromAdmin(userId: string, deleteUserDto: DeleteUserDto): Promise<void> {
     const userToDelete: UserModel = this.checkUser(await this.adminQueries.usersQueries.from(userId))
     if (!userToDelete.isUser) {
       throw new HttpException('User mismatch', HttpStatus.BAD_REQUEST)
@@ -228,7 +228,7 @@ export class AdminUsersManager {
     await this.deleteUserOrGuest(userToDelete.id, userToDelete.login, deleteUserDto)
   }
 
-  async deleteGuestFromAdmin(guestId: number): Promise<void> {
+  async deleteGuestFromAdmin(guestId: string): Promise<void> {
     const guestToDelete: UserModel = this.checkUser(await this.adminQueries.usersQueries.from(guestId))
     if (!guestToDelete.isGuest) {
       throw new HttpException('User mismatch', HttpStatus.BAD_REQUEST)
@@ -248,7 +248,7 @@ export class AdminUsersManager {
     return this.createUserOrGuest(createGuestDto, USER_ROLE.GUEST, true)
   }
 
-  updateGuest(guestId: number, updateGuestDto: UpdateUserDto): Promise<GuestUser> {
+  updateGuest(guestId: string, updateGuestDto: UpdateUserDto): Promise<GuestUser> {
     if (!Object.keys(updateGuestDto).length) {
       throw new HttpException('No changes to update', HttpStatus.BAD_REQUEST)
     }
@@ -269,7 +269,7 @@ export class AdminUsersManager {
     return { parentGroup: undefined, members: await this.adminQueries.browseRootGroupMembers(type) }
   }
 
-  async getGroup(groupId: number): Promise<AdminGroup> {
+  async getGroup(groupId: string): Promise<AdminGroup> {
     const group = await this.adminQueries.groupFromId(groupId)
     if (!group) {
       throw new HttpException('Group not found', HttpStatus.NOT_FOUND)
@@ -284,7 +284,7 @@ export class AdminUsersManager {
     }
     await this.checkGroupNameExists(createGroupDto.name)
     try {
-      const groupId: number = await this.adminQueries.createGroup(createGroupDto)
+      const groupId = await this.adminQueries.createGroup(createGroupDto)
       this.logger.log({ tag: this.createGroup.name, msg: `group (${groupId}) was created : ${JSON.stringify(createGroupDto)}` })
       return this.getGroup(groupId)
     } catch (e) {
@@ -293,7 +293,7 @@ export class AdminUsersManager {
     }
   }
 
-  async updateGroup(groupId: number, updateGroupDto: CreateOrUpdateGroupDto): Promise<AdminGroup> {
+  async updateGroup(groupId: string, updateGroupDto: CreateOrUpdateGroupDto): Promise<AdminGroup> {
     if (updateGroupDto.name) {
       await this.checkGroupNameExists(updateGroupDto.name)
     }
@@ -314,7 +314,7 @@ export class AdminUsersManager {
     return this.getGroup(groupId)
   }
 
-  async deleteGroup(groupId: number): Promise<void> {
+  async deleteGroup(groupId: string): Promise<void> {
     const affectedUserIds = await this.adminQueries.usersQueries.allUserIdsFromGroupsAndSubGroups([groupId])
     if (await this.adminQueries.deleteGroup(groupId)) {
       if (affectedUserIds.length) {
@@ -328,7 +328,7 @@ export class AdminUsersManager {
     }
   }
 
-  async addUsersToGroup(groupId: number, userIds: number[]): Promise<void> {
+  async addUsersToGroup(groupId: string, userIds: string[]): Promise<void> {
     const group = await this.adminQueries.groupFromId(groupId)
     if (!group) {
       throw new HttpException('Group not found', HttpStatus.NOT_FOUND)
@@ -340,7 +340,7 @@ export class AdminUsersManager {
     }
   }
 
-  async updateUserFromGroup(groupId: number, userId: number, updateUserFromGroupDto: UpdateUserFromGroupDto): Promise<void> {
+  async updateUserFromGroup(groupId: string, userId: string, updateUserFromGroupDto: UpdateUserFromGroupDto): Promise<void> {
     try {
       await this.adminQueries.updateUserFromGroup(groupId, userId, updateUserFromGroupDto.role)
     } catch (e) {
@@ -348,7 +348,7 @@ export class AdminUsersManager {
     }
   }
 
-  async removeUserFromGroup(groupId: number, userId: number): Promise<void> {
+  async removeUserFromGroup(groupId: string, userId: string): Promise<void> {
     try {
       await this.adminQueries.removeUserFromGroup(groupId, userId)
     } catch (e) {
@@ -360,7 +360,7 @@ export class AdminUsersManager {
     return this.adminQueries.usersQueries.searchUsersOrGroups(searchMembersDto)
   }
 
-  async impersonateUser(admin: UserModel, userId: number, res: FastifyReply): Promise<LoginResponseDto> {
+  async impersonateUser(admin: UserModel, userId: string, res: FastifyReply): Promise<LoginResponseDto> {
     if (admin.id === userId) {
       throw new HttpException('You are already logged in', HttpStatus.BAD_REQUEST)
     }
@@ -433,7 +433,7 @@ export class AdminUsersManager {
     }
   }
 
-  private async archiveUserSpace(userId: number, userLogin: string): Promise<string | null> {
+  private async archiveUserSpace(userId: string, userLogin: string): Promise<string | null> {
     const userSpace = UserModel.getHomePath(userLogin)
     if (!(await isPathExists(userSpace))) {
       this.logger.warn({ tag: this.archiveUserSpace.name, msg: `user space *${userLogin}* does not exist : ${userSpace}` })

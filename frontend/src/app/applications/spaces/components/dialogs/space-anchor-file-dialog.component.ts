@@ -25,7 +25,7 @@ import { SpaceManageRootsComponent } from '../utils/space-manage-roots.component
 })
 export class SpaceAnchorFileDialogComponent implements OnInit {
   @Input({ required: true }) files: FileModel[]
-  public readonly addAnchoredFiles = new EventEmitter<{ space: SpaceModel; rootFiles: { id: number; name: string }[] }>()
+  public readonly addAnchoredFiles = new EventEmitter<{ space: SpaceModel; rootFiles: { id: string; name: string }[] }>()
   protected readonly locale = inject<L10nLocale>(L10N_LOCALE)
   protected readonly layout = inject(LayoutService)
   protected readonly icons = { LucideAnchor, LucidePlus, LucideLoader, SPACES: SPACES_ICON.SPACES }
@@ -41,10 +41,10 @@ export class SpaceAnchorFileDialogComponent implements OnInit {
 
   ngOnInit() {
     this.space.set({
-      roots: this.files.map((f) => {
+      roots: this.files.map((f, index): SpaceRootModel => {
         const file = { ...f, path: resolveFileLocation(f.path)?.relativePath ?? f.path }
         return {
-          id: f.id,
+          id: `-${index + 1}`,
           name: f.name,
           alias: f.name,
           permissions: '',
@@ -54,7 +54,7 @@ export class SpaceAnchorFileDialogComponent implements OnInit {
           isDir: f.mime === mimeDirectory,
           owner: { id: this.user.id, login: this.user.login },
           file
-        } as SpaceRootModel
+        }
       })
     })
   }

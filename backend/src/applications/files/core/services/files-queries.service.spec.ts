@@ -5,7 +5,7 @@ import { FilesQueries } from './files-queries.service.js'
 
 describe(FilesQueries.name, () => {
   const file = { name: 'file.txt', path: 'docs', isDir: false } as FileProps
-  const dbFile = { ownerId: 7, inTrash: false, path: 'docs/file.txt' } satisfies FileDBProps
+  const dbFile = { ownerId: '7', inTrash: false, path: 'docs/file.txt' } satisfies FileDBProps
   let service: FilesQueries
   let select: ReturnType<typeof vi.fn>
 
@@ -16,23 +16,23 @@ describe(FilesQueries.name, () => {
     select = vi.fn().mockReturnValue({ from })
     service = new FilesQueries({ select } as any)
     vi.spyOn(service['logger'], 'warn').mockImplementation(() => undefined)
-    vi.spyOn(service, 'getSpaceFileId').mockResolvedValue(43)
+    vi.spyOn(service, 'getSpaceFileId').mockResolvedValue('43')
   })
 
   it('rejects a positive id that differs from the existing file', async () => {
-    await expect(service.getOrCreateSpaceFile(42, file, dbFile, { rejectIdMismatch: true })).rejects.toMatchObject({
+    await expect(service.getOrCreateSpaceFile('42', file, dbFile, { rejectIdMismatch: true })).rejects.toMatchObject({
       status: HttpStatus.BAD_REQUEST,
       response: 'File id mismatch'
     })
   })
 
   it('accepts a positive id that matches the existing file', async () => {
-    vi.mocked(service.getSpaceFileId).mockResolvedValueOnce(42)
+    vi.mocked(service.getSpaceFileId).mockResolvedValueOnce('42')
 
-    await expect(service.getOrCreateSpaceFile(42, file, dbFile, { rejectIdMismatch: true })).resolves.toBe(42)
+    await expect(service.getOrCreateSpaceFile('42', file, dbFile, { rejectIdMismatch: true })).resolves.toBe('42')
   })
 
-  it.each([0, Number.MAX_SAFE_INTEGER + 1])('rejects the invalid space file id %s', async (fileId) => {
+  it.each(['0', '18446744073709551616'])('rejects the invalid space file id %s', async (fileId) => {
     await expect(service.getOrCreateSpaceFile(fileId, file, dbFile)).rejects.toMatchObject({
       status: HttpStatus.BAD_REQUEST,
       response: 'Invalid file id'
@@ -41,8 +41,8 @@ describe(FilesQueries.name, () => {
     expect(service.getSpaceFileId).not.toHaveBeenCalled()
   })
 
-  it.each([0, Number.MAX_SAFE_INTEGER + 1])('rejects the invalid user file id %s', async (fileId) => {
-    await expect(service.getOrCreateUserFile(7, { ...file, id: fileId })).rejects.toMatchObject({
+  it.each(['0', '18446744073709551616'])('rejects the invalid user file id %s', async (fileId) => {
+    await expect(service.getOrCreateUserFile('7', { ...file, id: fileId })).rejects.toMatchObject({
       status: HttpStatus.BAD_REQUEST,
       response: 'Invalid file id'
     })
@@ -50,11 +50,11 @@ describe(FilesQueries.name, () => {
   })
 
   it('keeps the previous reconciliation behavior by default', async () => {
-    await expect(service.getOrCreateSpaceFile(42, file, dbFile)).resolves.toBe(43)
+    await expect(service.getOrCreateSpaceFile('42', file, dbFile)).resolves.toBe('43')
   })
 
-  it.each([-42, -13229323909065756])('accepts the negative inode %s in strict mode', async (fileId) => {
-    await expect(service.getOrCreateSpaceFile(fileId, file, dbFile, { rejectIdMismatch: true })).resolves.toBe(43)
+  it.each(['-42', '-13229323909065756', '-18446744073709551616'])('resolves the negative reference %s by path in strict mode', async (fileId) => {
+    await expect(service.getOrCreateSpaceFile(fileId, file, dbFile, { rejectIdMismatch: true })).resolves.toBe('43')
     expect(select).not.toHaveBeenCalled()
   })
 })

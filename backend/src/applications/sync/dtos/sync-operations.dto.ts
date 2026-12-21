@@ -12,6 +12,7 @@ export const syncDiffSchema = z.object({
     .string()
     .nullish()
     .transform((value) => transformPathFilters(value)),
+  // Validate cache entries at lookup so an unusable entry only triggers a checksum recalculation.
   snapshot: z
     .record(z.string(), z.unknown())
     .transform((value) => new NormalizedMap<string, SyncFileStats>(Object.entries(value) as [string, SyncFileStats][]))

@@ -7,7 +7,7 @@ import { MemberModel } from '../../users/models/member.model'
 import { isUserTemporarilyLocked, userAvatarUrl } from '../../users/user.functions'
 
 export class AdminUserModel implements AdminUser {
-  id: number
+  id: AdminUser['id']
   login: string
   email: string
   firstName?: string

@@ -67,7 +67,7 @@ describe(FilesRecents.name, () => {
 
   const userWithPermissions = (applications: USER_PERMISSION[] = [], props: Record<string, any> = {}) =>
     ({
-      id: 7,
+      id: '7',
       isAdmin: false,
       preferences: { showHiddenFiles: true },
       applications,
@@ -76,12 +76,12 @@ describe(FilesRecents.name, () => {
     }) as any
 
   it('should load recents from user accessible spaces and shares', async () => {
-    const recents = [{ id: 1, name: 'a.txt' }]
+    const recents = [{ id: '1', name: 'a.txt' }]
     spacesQueries.spaceIdentities.mockResolvedValueOnce([
-      { id: 10, alias: 'first', name: 'First' },
-      { id: 11, alias: 'second', name: 'Second' }
+      { id: '10', alias: 'first', name: 'First' },
+      { id: '11', alias: 'second', name: 'Second' }
     ])
-    sharesQueries.shareIdentities.mockResolvedValueOnce([{ id: 20, alias: 'shared', name: 'Shared' }])
+    sharesQueries.shareIdentities.mockResolvedValueOnce([{ id: '20', alias: 'shared', name: 'Shared' }])
     filesQueries.getRecentsFromUser.mockResolvedValueOnce(recents)
 
     const result = await service.getRecents(
@@ -89,9 +89,9 @@ describe(FilesRecents.name, () => {
       25
     )
 
-    expect(spacesQueries.spaceIdentities).toHaveBeenCalledWith(7)
-    expect(sharesQueries.shareIdentities).toHaveBeenCalledWith(7, 1)
-    expect(filesQueries.getRecentsFromUser).toHaveBeenCalledWith(7, [10, 11], [20], 25, true)
+    expect(spacesQueries.spaceIdentities).toHaveBeenCalledWith('7')
+    expect(sharesQueries.shareIdentities).toHaveBeenCalledWith('7', 1)
+    expect(filesQueries.getRecentsFromUser).toHaveBeenCalledWith('7', ['10', '11'], ['20'], 25, true)
     expect(result).toBe(recents)
   })
 
@@ -100,27 +100,27 @@ describe(FilesRecents.name, () => {
 
     expect(spacesQueries.spaceIdentities).not.toHaveBeenCalled()
     expect(sharesQueries.shareIdentities).not.toHaveBeenCalled()
-    expect(filesQueries.getRecentsFromUser).toHaveBeenCalledWith(7, [], [], 10, true)
+    expect(filesQueries.getRecentsFromUser).toHaveBeenCalledWith('7', [], [], 10, true)
   })
 
   it('should only load space recents when user only has spaces permission', async () => {
-    spacesQueries.spaceIdentities.mockResolvedValueOnce([{ id: 10, alias: 'space', name: 'Space' }])
+    spacesQueries.spaceIdentities.mockResolvedValueOnce([{ id: '10', alias: 'space', name: 'Space' }])
 
     await service.getRecents(userWithPermissions([USER_PERMISSION.SPACES]), 10)
 
-    expect(spacesQueries.spaceIdentities).toHaveBeenCalledWith(7)
+    expect(spacesQueries.spaceIdentities).toHaveBeenCalledWith('7')
     expect(sharesQueries.shareIdentities).not.toHaveBeenCalled()
-    expect(filesQueries.getRecentsFromUser).toHaveBeenCalledWith(undefined, [10], [], 10, true)
+    expect(filesQueries.getRecentsFromUser).toHaveBeenCalledWith(undefined, ['10'], [], 10, true)
   })
 
   it('should only load share recents when user only has shares permission', async () => {
-    sharesQueries.shareIdentities.mockResolvedValueOnce([{ id: 20, alias: 'share', name: 'Share' }])
+    sharesQueries.shareIdentities.mockResolvedValueOnce([{ id: '20', alias: 'share', name: 'Share' }])
 
     await service.getRecents(userWithPermissions([USER_PERMISSION.SHARES]), 10)
 
     expect(spacesQueries.spaceIdentities).not.toHaveBeenCalled()
-    expect(sharesQueries.shareIdentities).toHaveBeenCalledWith(7, 0)
-    expect(filesQueries.getRecentsFromUser).toHaveBeenCalledWith(undefined, [], [20], 10, true)
+    expect(sharesQueries.shareIdentities).toHaveBeenCalledWith('7', 0)
+    expect(filesQueries.getRecentsFromUser).toHaveBeenCalledWith(undefined, [], ['20'], 10, true)
   })
 
   it('should not load any recents source without matching permission', async () => {
@@ -132,7 +132,7 @@ describe(FilesRecents.name, () => {
   })
 
   it('should ignore updateRecents when browsing trash repository', async () => {
-    await service.updateRecents({ id: 5 } as any, { inTrashRepository: true, url: 'trash/personal' } as any, [])
+    await service.updateRecents({ id: '5' } as any, { inTrashRepository: true, url: 'trash/personal' } as any, [])
 
     expect(filesQueries.getRecentsFromLocation).not.toHaveBeenCalled()
     expect(filesQueries.updateRecents).not.toHaveBeenCalled()
@@ -140,22 +140,22 @@ describe(FilesRecents.name, () => {
 
   it('should normalize and map recent deletions to their repositories', async () => {
     await service.deleteRecents([
-      { userId: 5, spaceId: 0, inPersonalSpace: true, inSharesRepository: false, path: 'files/personal/docs/../old.txt' },
-      { userId: 5, spaceId: 9, inPersonalSpace: false, inSharesRepository: false, path: 'files/project/archive' },
-      { userId: 5, spaceId: 12, inPersonalSpace: false, inSharesRepository: true, path: 'shares/project/report.pdf' }
+      { userId: '5', spaceId: '', inPersonalSpace: true, inSharesRepository: false, path: 'files/personal/docs/../old.txt' },
+      { userId: '5', spaceId: '9', inPersonalSpace: false, inSharesRepository: false, path: 'files/project/archive' },
+      { userId: '5', spaceId: '12', inPersonalSpace: false, inSharesRepository: true, path: 'shares/project/report.pdf' }
     ])
 
     expect(filesQueries.deleteRecents).toHaveBeenCalledWith([
-      { ownerId: 5, path: 'files/personal/old.txt' },
-      { spaceId: 9, path: 'files/project/archive' },
-      { shareId: 12, path: 'shares/project/report.pdf' }
+      { ownerId: '5', path: 'files/personal/old.txt' },
+      { spaceId: '9', path: 'files/project/archive' },
+      { shareId: '12', path: 'shares/project/report.pdf' }
     ])
   })
 
   it('should stat and upsert one recent file after an editor update', async () => {
     const now = currentTimeStamp(null, true)
     const file = {
-      id: -123,
+      id: '-123',
       path: 'docs',
       name: 'report.txt',
       isDir: false,
@@ -164,32 +164,32 @@ describe(FilesRecents.name, () => {
       mtime: now,
       mime: 'text/plain'
     }
-    const user = { id: 5 } as any
+    const user = { id: '5' } as any
     const space = {
-      id: 9,
+      id: '9',
       url: 'files/project/docs/report.txt',
-      dbFile: { spaceId: 9, path: 'docs/report.txt', inTrash: false },
+      dbFile: { spaceId: '9', path: 'docs/report.txt', inTrash: false },
       inTrashRepository: false,
       inSharesList: false,
       inPersonalSpace: false,
       inSharesRepository: false
     } as any
-    vi.spyOn(filesUtils, 'getProps').mockResolvedValueOnce(file as any)
-    filesQueries.getSpaceFileId.mockResolvedValueOnce(321)
+    vi.spyOn(filesUtils, 'getProps').mockResolvedValueOnce(file)
+    filesQueries.getSpaceFileId.mockResolvedValueOnce('9007199254740993')
 
     await service.updateRecentFromEditor(user, space, '/data/project/docs/report.txt')
 
     expect(filesUtils.getProps).toHaveBeenCalledWith('/data/project/docs/report.txt', 'docs/report.txt')
     expect(filesQueries.getSpaceFileId).toHaveBeenCalledWith(file, space.dbFile, { withDir: false })
     expect(filesQueries.upsertRecent).toHaveBeenCalledWith(
-      { spaceId: 9, path: 'files/project/docs' },
-      { id: 321, spaceId: 9, path: 'files/project/docs', name: 'report.txt', mtime: now, mime: 'text/plain' }
+      { spaceId: '9', path: 'files/project/docs' },
+      { id: '9007199254740993', spaceId: '9', path: 'files/project/docs', name: 'report.txt', mtime: now, mime: 'text/plain' }
     )
   })
 
   it('should ignore an old file after an editor update', async () => {
     vi.spyOn(filesUtils, 'getProps').mockResolvedValueOnce({
-      id: -123,
+      id: '-123',
       path: 'docs',
       name: 'old.txt',
       isDir: false,
@@ -200,11 +200,11 @@ describe(FilesRecents.name, () => {
     } as any)
 
     await service.updateRecentFromEditor(
-      { id: 5 } as any,
+      { id: '5' } as any,
       {
-        id: 0,
+        id: '',
         url: 'files/personal/docs/old.txt',
-        dbFile: { ownerId: 5, path: 'docs/old.txt', inTrash: false },
+        dbFile: { ownerId: '5', path: 'docs/old.txt', inTrash: false },
         inTrashRepository: false,
         inSharesList: false,
         inPersonalSpace: true,
@@ -220,56 +220,63 @@ describe(FilesRecents.name, () => {
   it('should skip persistence when filtered fs recents and db recents are both empty', async () => {
     const oldMtime = currentTimeStamp(null, true) - convertHumanTimeToMs('30d')
     const files = [
-      { id: 1, name: 'dir', isDir: true, size: 1, mtime: currentTimeStamp(null, true), mime: 'directory' },
-      { id: 2, name: 'zero.txt', isDir: false, size: 0, mtime: currentTimeStamp(null, true), mime: 'text-plain' },
-      { id: 3, name: 'old.txt', isDir: false, size: 10, mtime: oldMtime, mime: 'text-plain' }
+      { id: '1', name: 'dir', isDir: true, size: 1, mtime: currentTimeStamp(null, true), mime: 'directory' },
+      { id: '2', name: 'zero.txt', isDir: false, size: 0, mtime: currentTimeStamp(null, true), mime: 'text-plain' },
+      { id: '3', name: 'old.txt', isDir: false, size: 10, mtime: oldMtime, mime: 'text-plain' }
     ] as any
 
-    await service.updateRecents({ id: 5 } as any, { inTrashRepository: false, inPersonalSpace: true, url: 'files/personal/docs' } as any, files)
+    await service.updateRecents({ id: '5' } as any, { inTrashRepository: false, inPersonalSpace: true, url: 'files/personal/docs' } as any, files)
 
-    expect(filesQueries.getRecentsFromLocation).toHaveBeenCalledWith({ ownerId: 5, path: 'files/personal/docs' })
+    expect(filesQueries.getRecentsFromLocation).toHaveBeenCalledWith({ ownerId: '5', path: 'files/personal/docs' })
     expect(filesQueries.updateRecents).not.toHaveBeenCalled()
   })
 
-  it('should compute add update remove diff and persist recents for personal space', async () => {
+  it('diffs recents by exact signed IDs and skips out-of-range IDs', async () => {
     const now = currentTimeStamp(null, true)
-    const location = { ownerId: 5, path: 'files/personal/docs' }
+    const location = { ownerId: '5', path: 'files/personal/docs' }
     const dbRecents = [
-      { id: 101, name: 'old-name.txt', mtime: now - 1000, mime: 'text-plain', ...location },
-      { id: 102, name: 'remove-me.txt', mtime: now - 1000, mime: 'text-plain', ...location }
+      { id: '101', name: 'old-name.txt', mtime: now - 1000, mime: 'text-plain', ...location },
+      { id: '102', name: 'remove-me.txt', mtime: now - 1000, mime: 'text-plain', ...location }
     ]
     const fsFiles = [
-      { id: 101, name: 'new-name.txt', isDir: false, size: 100, mtime: now, mime: 'application-pdf' },
-      { id: 103, name: 'add-me.txt', isDir: false, size: 200, mtime: now, mime: 'text-plain' }
+      { id: '101', name: 'new-name.txt', isDir: false, size: 100, mtime: now, mime: 'application-pdf' },
+      { id: '9007199254740992', name: 'first.txt', isDir: false, size: 200, mtime: now, mime: 'text-plain' },
+      { id: '9007199254740993', name: 'second.txt', isDir: false, size: 200, mtime: now, mime: 'text-plain' },
+      { id: '-9223372036854775808', name: 'unsigned-inode.txt', isDir: false, size: 200, mtime: now, mime: 'text-plain' },
+      { id: '9223372036854775808', name: 'out-of-range.txt', isDir: false, size: 200, mtime: now, mime: 'text-plain' }
     ]
     filesQueries.getRecentsFromLocation.mockResolvedValueOnce(dbRecents)
 
-    await service.updateRecents({ id: 5 } as any, { inTrashRepository: false, inPersonalSpace: true, url: location.path } as any, fsFiles as any)
+    await service.updateRecents({ id: '5' } as any, { inTrashRepository: false, inPersonalSpace: true, url: location.path } as any, fsFiles as any)
 
     expect(filesQueries.getRecentsFromLocation).toHaveBeenCalledWith(location)
     expect(filesQueries.updateRecents).toHaveBeenCalledTimes(1)
     const [actualLocation, toAdd, toUpdate, toRemove] = filesQueries.updateRecents.mock.calls[0]
     expect(actualLocation).toEqual(location)
-    expect(toAdd).toEqual([{ id: 103, name: 'add-me.txt', mtime: now, mime: 'text-plain', ...location }])
-    expect(toUpdate).toEqual([{ id: 101, name: 'new-name.txt', mtime: now, mime: 'application-pdf' }])
-    expect(toRemove).toEqual([102])
+    expect(toAdd).toEqual([
+      { id: '9007199254740992', name: 'first.txt', mtime: now, mime: 'text-plain', ...location },
+      { id: '9007199254740993', name: 'second.txt', mtime: now, mime: 'text-plain', ...location },
+      { id: '-9223372036854775808', name: 'unsigned-inode.txt', mtime: now, mime: 'text-plain', ...location }
+    ])
+    expect(toUpdate).toEqual([{ id: '101', name: 'new-name.txt', mtime: now, mime: 'application-pdf' }])
+    expect(toRemove).toEqual(['102'])
   })
 
   it('should replace the shares snapshot and deduplicate by file id', async () => {
     const now = currentTimeStamp(null, true)
-    const user = userWithPermissions([USER_PERMISSION.SHARES], { id: 5 })
+    const user = userWithPermissions([USER_PERMISSION.SHARES], { id: '5' })
     const space = new SpaceEnv(SPACE_SHARES, null, false)
     space.setup(user, SPACE_REPOSITORY.SHARES, null, [], [SPACE_REPOSITORY.SHARES])
     const files = [
-      { id: 10, name: 'report.pdf', isDir: false, size: 5, mtime: now, mime: 'application-pdf', root: { id: 101 } },
-      { id: 10, name: 'report.pdf', isDir: false, size: 5, mtime: now, mime: 'application-pdf', root: { id: 102 } }
+      { id: '10', name: 'report.pdf', isDir: false, size: 5, mtime: now, mime: 'application-pdf', root: { id: '101' } },
+      { id: '10', name: 'report.pdf', isDir: false, size: 5, mtime: now, mime: 'application-pdf', root: { id: '102' } }
     ]
     await service.updateRecents(user, space, files as any)
 
     expect(filesQueries.getRecentsFromLocation).not.toHaveBeenCalled()
     expect(filesQueries.updateRecents).not.toHaveBeenCalled()
-    expect(filesQueries.replaceRecents).toHaveBeenCalledWith({ shareId: [101, 102], path: 'shares' }, [
-      { id: 10, name: 'report.pdf', mtime: now, mime: 'application-pdf', path: 'shares', shareId: 102 }
+    expect(filesQueries.replaceRecents).toHaveBeenCalledWith({ shareId: ['101', '102'], path: 'shares' }, [
+      { id: '10', name: 'report.pdf', mtime: now, mime: 'application-pdf', path: 'shares', shareId: '102' }
     ])
   })
 
@@ -277,23 +284,23 @@ describe(FilesRecents.name, () => {
     const now = currentTimeStamp(null, true)
 
     await service.updateRecents(
-      { id: 5 } as any,
-      { inTrashRepository: false, inSharesList: false, inSharesRepository: true, inPersonalSpace: false, id: 77, url: 'shares/project' } as any,
-      [{ id: 1, name: 'doc.txt', isDir: false, size: 1, mtime: now, mime: 'text-plain' }] as any
+      { id: '5' } as any,
+      { inTrashRepository: false, inSharesList: false, inSharesRepository: true, inPersonalSpace: false, id: '77', url: 'shares/project' } as any,
+      [{ id: '1', name: 'doc.txt', isDir: false, size: 1, mtime: now, mime: 'text-plain' }] as any
     )
 
-    expect(filesQueries.getRecentsFromLocation).toHaveBeenCalledWith({ shareId: 77, path: 'shares/project' })
+    expect(filesQueries.getRecentsFromLocation).toHaveBeenCalledWith({ shareId: '77', path: 'shares/project' })
   })
 
   it('should use space id location for regular space repository', async () => {
     const now = currentTimeStamp(null, true)
 
     await service.updateRecents(
-      { id: 5 } as any,
-      { inTrashRepository: false, inSharesList: false, inSharesRepository: false, inPersonalSpace: false, id: 44, url: 'files/engineering' } as any,
-      [{ id: 1, name: 'doc.txt', isDir: false, size: 1, mtime: now, mime: 'text-plain' }] as any
+      { id: '5' } as any,
+      { inTrashRepository: false, inSharesList: false, inSharesRepository: false, inPersonalSpace: false, id: '44', url: 'files/engineering' } as any,
+      [{ id: '1', name: 'doc.txt', isDir: false, size: 1, mtime: now, mime: 'text-plain' }] as any
     )
 
-    expect(filesQueries.getRecentsFromLocation).toHaveBeenCalledWith({ spaceId: 44, path: 'files/engineering' })
+    expect(filesQueries.getRecentsFromLocation).toHaveBeenCalledWith({ spaceId: '44', path: 'files/engineering' })
   })
 })

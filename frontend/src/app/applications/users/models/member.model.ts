@@ -9,7 +9,7 @@ import { OwnerType } from '../interfaces/owner.interface'
 import { userAvatarUrl } from '../user.functions'
 
 export class MemberModel implements Member {
-  id: number
+  id: Member['id']
   name: string
   description: string
   type: MEMBER_TYPE
@@ -19,7 +19,7 @@ export class MemberModel implements Member {
   spaceRole?: SPACE_ROLE
   groupRole?: USER_GROUP_ROLE
   login?: string
-  linkId?: number
+  linkId?: Member['linkId']
   counts?: { users?: number; groups?: number }
 
   // extra properties

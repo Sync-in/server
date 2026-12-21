@@ -7,7 +7,7 @@ import type { SpaceRoot } from '../schemas/space-root.interface.js'
 import type { Space } from '../schemas/space.interface.js'
 
 export class SpaceModel implements Space {
-  id!: number
+  id!: Space['id']
   alias!: string
   enabled!: boolean
   name!: string

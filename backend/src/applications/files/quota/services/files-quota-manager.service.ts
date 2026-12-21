@@ -14,6 +14,7 @@ import { SpaceEnv } from '../../../spaces/models/space-env.model.js'
 import { CACHE_QUOTA_EVENT_UPDATE_PREFIX, CACHE_QUOTA_TTL } from '../../core/constants/cache.js'
 import { genQuotaCacheKey, quotaCacheKeyFromSpace } from '../utils/quota.js'
 import { FILE_REPOSITORY } from '../../core/constants/operations.js'
+import { parseFileRepositoryKey } from '../../core/events/files-events.utils.js'
 
 @Injectable()
 export class FilesQuotaManager {
@@ -59,17 +60,19 @@ export class FilesQuotaManager {
   async updateStorageUsageEntries() {
     for (const k of await this.spacesQueries.cache.keys(`${CACHE_QUOTA_EVENT_UPDATE_PREFIX}-*`)) {
       try {
-        const keySegments = k.split('-')
-        const [repository, idPart] = keySegments.slice(-2)
-        const id = Number.parseInt(idPart ?? '', 10)
-        if (repository === FILE_REPOSITORY.USER) {
-          await this.updatePersonalSpacesQuota(id)
-        } else if (repository === FILE_REPOSITORY.SPACE) {
-          await this.updateSpacesQuota(id)
-        } else if (repository === FILE_REPOSITORY.SHARE) {
-          await this.updateSharesExternalPathQuota(id)
-        } else {
-          this.logger.warn({ tag: this.updateStorageUsageEntries.name, msg: `Unknown type: ${repository}` })
+        const repository = parseFileRepositoryKey(k)
+        switch (repository?.type) {
+          case FILE_REPOSITORY.USER:
+            await this.updatePersonalSpacesQuota(repository.id)
+            break
+          case FILE_REPOSITORY.SPACE:
+            await this.updateSpacesQuota(repository.id)
+            break
+          case FILE_REPOSITORY.SHARE:
+            await this.updateSharesExternalPathQuota(repository.id)
+            break
+          default:
+            this.logger.warn({ tag: this.updateStorageUsageEntries.name, msg: `Invalid quota update key: ${k}` })
         }
       } catch (e) {
         this.logger.error({ tag: this.updateStorageUsageEntries.name, msg: toErrorMessage(e) })
@@ -81,7 +84,7 @@ export class FilesQuotaManager {
     }
   }
 
-  async updateStorageQuota(id: number, type: FILE_REPOSITORY, quota: number | null) {
+  async updateStorageQuota(id: string, type: FILE_REPOSITORY, quota: number | null) {
     const cacheKey = genQuotaCacheKey(id, type)
     const entryQuota: StorageQuota = await this.spacesQueries.cache.get(cacheKey)
     if (entryQuota && entryQuota.storageUsage !== undefined) {
@@ -98,8 +101,8 @@ export class FilesQuotaManager {
   }
 
   async updatePersonalSpacesQuota(): Promise<void>
-  async updatePersonalSpacesQuota(userId: number): Promise<StorageQuota>
-  async updatePersonalSpacesQuota(userId?: number): Promise<void | StorageQuota> {
+  async updatePersonalSpacesQuota(userId: string): Promise<StorageQuota>
+  async updatePersonalSpacesQuota(userId?: string): Promise<void | StorageQuota> {
     const props: ('id' | 'login' | 'storageUsage' | 'storageQuota')[] = ['id', 'login', 'storageUsage', 'storageQuota']
     for (const user of await this.usersQueries.selectUsers(props, [lte(users.role, USER_ROLE.USER), ...(userId ? [eq(users.id, userId)] : [])])) {
       const userPath = UserModel.getHomePath(user.login)
@@ -137,8 +140,8 @@ export class FilesQuotaManager {
   }
 
   async updateSpacesQuota(): Promise<void>
-  async updateSpacesQuota(spaceId: number): Promise<StorageQuota>
-  async updateSpacesQuota(spaceId?: number): Promise<void | StorageQuota> {
+  async updateSpacesQuota(spaceId: string): Promise<StorageQuota>
+  async updateSpacesQuota(spaceId?: string): Promise<void | StorageQuota> {
     for (const space of await this.spacesQueries.spacesQuotaPaths(spaceId)) {
       const spacePath = SpaceModel.getHomePath(space.alias)
       if (!(await isPathExists(spacePath))) {
@@ -179,8 +182,8 @@ export class FilesQuotaManager {
   }
 
   async updateSharesExternalPathQuota(): Promise<void>
-  async updateSharesExternalPathQuota(shareId: number): Promise<StorageQuota>
-  async updateSharesExternalPathQuota(shareId?: number): Promise<void | StorageQuota> {
+  async updateSharesExternalPathQuota(shareId: string): Promise<StorageQuota>
+  async updateSharesExternalPathQuota(shareId?: string): Promise<void | StorageQuota> {
     for (const share of await this.sharesQueries.sharesQuotaExternalPaths(shareId)) {
       if (!(await isPathExists(share.externalPath))) {
         this.logger.warn({ tag: this.updateSharesExternalPathQuota.name, msg: `*${share.alias}* home path does not exist` })

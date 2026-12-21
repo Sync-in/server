@@ -5,14 +5,18 @@ import { MySqlQueryResult } from 'drizzle-orm/mysql2'
 import { DB_TOKEN_PROVIDER } from '../../../../../infrastructure/database/constants.js'
 import { type DBSchema } from '../../../../../infrastructure/database/interfaces/database.interface.js'
 import { FILE_REPOSITORY } from '../../../core/constants/operations.js'
+import type {
+  FileContentIdentity,
+  FileContentRecordMetadata,
+  FileContentSearchRecord,
+  IndexedFileContent
+} from '../../interfaces/file-content-index.interface.js'
 import type { FilesSearchTerm } from '../../interfaces/files-search-query.interface.js'
 import { FilesContentStore } from '../../models/files-content-store.js'
-import { FileContent, FileContentRecordMetadata, FileContentRecordMetadataMap } from '../../schemas/file-content.interface.js'
+import type { FileContent } from '../../schemas/file-content.interface.js'
 import { createTableFilesContent, FILES_CONTENT_TABLE_PREFIX } from '../../schemas/files-content.schema.js'
 import { genTermsPattern, likeSearchTermStartPattern, MaxSortedList, parseFilesSearchQuery } from '../../utils/files-search.js'
 
-type SearchCandidate = Pick<FileContent, 'id' | 'score'> & { sourceIndex: string }
-type SearchRecord = FileContent & { sourceIndex: string }
 interface HighlightMatch {
   index: number
   value: string
@@ -89,11 +93,11 @@ export class FilesContentStoreMySQL implements FilesContentStore {
     }
   }
 
-  async insertRecord(tableName: string, fc: FileContent, runId: string): Promise<boolean> {
+  async insertRecord(tableName: string, fc: IndexedFileContent, runId: string): Promise<boolean> {
     try {
       await this.db.execute(sql`
-          INSERT INTO ${sql.identifier(tableName)} (id, path, name, mime, size, mtime, content, seen_run_id)
-          VALUES ${sql`(${fc.id}, ${fc.path}, ${fc.name}, ${fc.mime}, ${fc.size}, ${fc.mtime}, ${fc.content}, ${runId})`}
+          INSERT INTO ${sql.identifier(tableName)} (id, dev, path, name, mime, size, mtime, content, seen_run_id)
+          VALUES (${fc.id}, ${fc.dev}, ${fc.path}, ${fc.name}, ${fc.mime}, ${fc.size}, ${fc.mtime}, ${fc.content}, ${runId})
           ON DUPLICATE KEY UPDATE path    = VALUES(path),
                                   name    = VALUES(name),
                                   mime    = VALUES(mime),
@@ -109,38 +113,52 @@ export class FilesContentStoreMySQL implements FilesContentStore {
     return false
   }
 
-  async getRecordMetadataByIds(tableName: string, ids: number[]): Promise<FileContentRecordMetadataMap> {
-    if (!ids.length) {
-      return new Map()
+  async getRecordMetadataByIds(tableName: string, ids: string[]): Promise<Map<string, FileContentRecordMetadata[]>> {
+    const recordsById = new Map<string, FileContentRecordMetadata[]>()
+    if (!ids.length) return recordsById
+    const [rows]: (Omit<FileContentRecordMetadata, 'size' | 'mtime'> & { size: number | string; mtime: number | string })[][] = (await this.db
+      .execute(sql`
+        SELECT CAST(id AS CHAR) AS id, CAST(dev AS CHAR) AS dev, path, name, size, mtime, seen_run_id AS seenRunId
+        FROM ${sql.identifier(tableName)}
+        WHERE id IN (${idsSqlList(ids)})
+      `)) as MySqlQueryResult
+    for (const row of rows) {
+      const records = recordsById.get(row.id) ?? []
+      records.push({ ...row, size: Number(row.size), mtime: Number(row.mtime) })
+      recordsById.set(row.id, records)
     }
-    const [r]: { id: number; path: string; name: string; size: number }[][] = (await this.db.execute(
-      sql`SELECT id, path, name, size FROM ${sql.identifier(tableName)} WHERE id IN (${idsSqlList(ids)})`
-    )) as MySqlQueryResult
-    return new Map(
-      r.map((row) => [row.id, { path: row.path, name: row.name, size: row.size }] satisfies [FileContent['id'], FileContentRecordMetadata])
-    )
+    return recordsById
   }
 
-  async markRecordsSeen(tableName: string, ids: number[], runId: string): Promise<boolean> {
-    if (!ids.length) return true
+  async reconcileRecord(tableName: string, record: FileContentRecordMetadata, dev: string, runId: string): Promise<boolean> {
     try {
-      await this.db.execute(sql`UPDATE ${sql.identifier(tableName)} SET seen_run_id = ${runId} WHERE id IN (${idsSqlList(ids)})`)
+      // Guard against changes since the batch lookup and match the path and name exactly, as in the indexer.
+      const [result] = await this.db.execute(sql`
+        UPDATE ${sql.identifier(tableName)}
+        SET dev = ${BigInt(dev)}, seen_run_id = ${runId}
+        WHERE id = ${BigInt(record.id)}
+          AND dev <=> ${record.dev === null ? null : BigInt(record.dev)}
+          AND seen_run_id <=> ${record.seenRunId}
+          AND BINARY path = ${record.path} AND BINARY name = ${record.name}
+          AND size = ${record.size} AND mtime = ${record.mtime}
+        LIMIT 1
+      `)
+      return result.affectedRows === 1
+    } catch (e) {
+      this.logger.error({ tag: this.reconcileRecord.name, msg: `${tableName} : ${toErrorMessage(e)}` })
+      return false
+    }
+  }
+
+  async markRecordsSeen(tableName: string, records: FileContentIdentity[], runId: string): Promise<boolean> {
+    if (!records.length) return true
+    try {
+      await this.db.execute(sql`UPDATE ${sql.identifier(tableName)} SET seen_run_id = ${runId} WHERE ${contentIdentityFilter(records)}`)
       return true
     } catch (e) {
       this.logger.error({ tag: this.markRecordsSeen.name, msg: `${tableName} : ${toErrorMessage(e)}` })
     }
     return false
-  }
-
-  async deleteRecords(tableName: string, ids: number[]): Promise<void> {
-    try {
-      const [r] = await this.db.execute(sql`DELETE FROM ${sql.identifier(tableName)} WHERE id IN (${idsSqlList(ids)})`)
-      if (r.affectedRows !== ids.length) {
-        this.logger.warn({ tag: this.deleteRecords.name, msg: `${tableName} - deleted : ${r.affectedRows}/${ids.length}` })
-      }
-    } catch (e) {
-      this.logger.error({ tag: this.deleteRecords.name, msg: `${tableName} : ${toErrorMessage(e)}` })
-    }
   }
 
   async deleteUnseenRecords(tableName: string, runId: string): Promise<number> {
@@ -176,7 +194,7 @@ export class FilesContentStoreMySQL implements FilesContentStore {
               (value, term) => sql`${value} + IF(content LIKE ${toLikePattern(term.rawValue)} ESCAPE '=', 1, 0)`,
               sql`${requiredTerms.length}`
             )
-            return sql`(SELECT ${tableName} as sourceIndex, id, ${score} as score
+            return sql`(SELECT ${tableName} as sourceIndex, CAST(id AS CHAR) AS id, CAST(dev AS CHAR) AS dev, ${score} as score
               FROM ${sql.identifier(tableName)}
               WHERE (${positiveMatch})
                 ${excludedMatch ? sql`AND ${excludedMatch}` : sql``}
@@ -185,7 +203,7 @@ export class FilesContentStoreMySQL implements FilesContentStore {
           }
 
           const fullTextMatch = sql`MATCH (content) AGAINST ( ${normalizedSearch} IN BOOLEAN MODE )`
-          return sql`(SELECT ${tableName} as sourceIndex, id, ${fullTextMatch} as score
+          return sql`(SELECT ${tableName} as sourceIndex, CAST(id AS CHAR) AS id, CAST(dev AS CHAR) AS dev, ${fullTextMatch} as score
               FROM ${sql.identifier(tableName)}
               WHERE ${fullTextMatch}
               ORDER BY score DESC
@@ -195,44 +213,49 @@ export class FilesContentStoreMySQL implements FilesContentStore {
       )
       .append(sql` ORDER BY score DESC LIMIT ${limit}`)
 
-    const [candidateRecords]: SearchCandidate[][] = (await this.db.execute(q)) as MySqlQueryResult
+    const [candidateRecords]: Pick<FileContentSearchRecord, 'sourceIndex' | 'id' | 'dev' | 'score'>[][] = (await this.db.execute(
+      q
+    )) as MySqlQueryResult
     if (!candidateRecords.length) {
       return []
     }
 
     // Load LONGTEXT only for the final candidates to avoid carrying it through UNION and ORDER BY.
-    const idsByIndex = new Map<string, number[]>()
+    const candidatesByIndex = new Map<string, FileContentIdentity[]>()
     for (const candidate of candidateRecords) {
-      const ids = idsByIndex.get(candidate.sourceIndex) || []
-      ids.push(candidate.id)
-      idsByIndex.set(candidate.sourceIndex, ids)
+      const candidates = candidatesByIndex.get(candidate.sourceIndex) ?? []
+      candidates.push(candidate)
+      candidatesByIndex.set(candidate.sourceIndex, candidates)
     }
     const recordsQuery = sql.join(
       tableNames.flatMap((tableName) => {
-        const ids = idsByIndex.get(tableName)
-        if (!ids?.length) return []
+        const candidates = candidatesByIndex.get(tableName)
+        if (!candidates?.length) return []
         return [
-          sql`SELECT ${tableName} as sourceIndex, id, path, name, mime, mtime, content
+          sql`SELECT ${tableName} as sourceIndex, CAST(id AS CHAR) AS id, CAST(dev AS CHAR) AS dev, path, name, mime, mtime, content
               FROM ${sql.identifier(tableName)}
-              WHERE id IN (${idsSqlList(ids)})`
+              WHERE ${contentIdentityFilter(candidates)}`
         ]
       }),
       sql` UNION ALL `
     )
-    const [loadedRecords]: SearchRecord[][] = (await this.db.execute(recordsQuery)) as MySqlQueryResult
-    const recordsByKey = new Map(loadedRecords.map((record) => [`${record.sourceIndex}:${record.id}`, record]))
-    const records = candidateRecords.flatMap((candidate) => {
-      const record = recordsByKey.get(`${candidate.sourceIndex}:${candidate.id}`)
-      return record ? [{ ...record, score: candidate.score }] : []
-    })
-
+    const [loadedRecords]: FileContentSearchRecord[][] = (await this.db.execute(recordsQuery)) as MySqlQueryResult
+    const recordsByKey = new Map(loadedRecords.map((record) => [`${record.sourceIndex}:${record.id}:${record.dev}`, record]))
     const termsHighlightRegexp = new RegExp(`(${FilesContentStoreMySQL.genFullTextHighlightPattern(positiveTerms)})`, 'giu')
-    for (const r of records) {
-      r.matches = FilesContentStoreMySQL.extractHighlightedMatches(r.content!, termsHighlightRegexp)
-      // Do not expose the full indexed content in search results.
-      r.content = undefined
-    }
-    return records.map(({ sourceIndex: _sourceIndex, ...record }) => record)
+    return candidateRecords.flatMap((candidate) => {
+      const record = recordsByKey.get(`${candidate.sourceIndex}:${candidate.id}:${candidate.dev}`)
+      if (!record) return []
+      const { sourceIndex: _sourceIndex, id: _id, dev: _dev, content, mtime, ...result } = record
+      return [
+        {
+          ...result,
+          score: candidate.score,
+          mtime: Number(mtime),
+          matches: FilesContentStoreMySQL.extractHighlightedMatches(content!, termsHighlightRegexp),
+          content: undefined
+        }
+      ]
+    })
   }
 
   async cleanIndexes(tableSuffixes: string[]): Promise<void> {
@@ -443,9 +466,24 @@ function createContentMatch(terms: FilesSearchTerm[], separator: ' AND ' | ' OR 
   )
 }
 
-function idsSqlList(ids: number[]): SQL {
+function idsSqlList(ids: string[]): SQL {
   return sql.join(
-    ids.map((id) => sql`${id}`),
+    ids.map((id) => sql`${BigInt(id)}`),
     sql`, `
   )
+}
+
+function contentIdentityFilter(records: FileContentIdentity[]): SQL {
+  const idsByDevice = new Map<string | null, string[]>()
+  for (const { id, dev } of records) {
+    const ids = idsByDevice.get(dev) ?? []
+    ids.push(id)
+    idsByDevice.set(dev, ids)
+  }
+  // Bind the device once per group. Migrated rows need IS NULL to match their unknown device.
+  const filters = [...idsByDevice].map(([dev, ids]) => {
+    const deviceFilter = dev === null ? sql`dev IS NULL` : sql`dev = ${BigInt(dev)}`
+    return sql`(id IN (${idsSqlList(ids)}) AND ${deviceFilter})`
+  })
+  return sql.join(filters, sql` OR `)
 }

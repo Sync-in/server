@@ -4,12 +4,12 @@ import { SPACE_ALIAS, SPACE_ALL_OPERATIONS, SPACE_OPERATION, SPACE_REPOSITORY, S
 import { SpaceEnv } from './space-env.model.js'
 
 describe(SpaceEnv.name, () => {
-  const user = { id: 7, login: 'john' } as UserModel
+  const user = { id: '7', login: 'john' } as UserModel
 
   function createSpace(props: Partial<SpaceEnv> = {}, rootAlias: string | null = '', mustHaveRoot = true): SpaceEnv {
     return new SpaceEnv(
       {
-        id: 1,
+        id: '1',
         alias: 'project',
         name: 'Project',
         enabled: true,
@@ -52,7 +52,7 @@ describe(SpaceEnv.name, () => {
     })
 
     it('should initialize the shares list without a real path', () => {
-      const space = createSpace({ id: 0, alias: SPACE_ALIAS.SHARES, name: 'Shares', permissions: '' }, null, false)
+      const space = createSpace({ id: '', alias: SPACE_ALIAS.SHARES, name: 'Shares', permissions: '' }, null, false)
 
       space.setup(user, SPACE_REPOSITORY.SHARES, null, [], [SPACE_REPOSITORY.SHARES])
 
@@ -77,7 +77,7 @@ describe(SpaceEnv.name, () => {
       const personalSpace = createSpace({ alias: SPACE_ALIAS.PERSONAL, permissions: SPACE_ALL_OPERATIONS, inPersonalSpace: true })
       const rootedSpace = createSpace({
         permissions: 'a:d:m',
-        root: { id: 2, alias: 'documents', name: 'Documents', permissions: 'd:m:so' }
+        root: { id: '9007199254740993', alias: 'documents', name: 'Documents', permissions: 'd:m:so' }
       })
 
       expect(personalSpace.browsePermissions()).toBe(
@@ -111,7 +111,7 @@ describe(SpaceEnv.name, () => {
         false
       )
       const props = {
-        id: -10,
+        id: '-10',
         path: 'documents',
         name: 'report.docx',
         isDir: false,
@@ -132,10 +132,11 @@ describe(SpaceEnv.name, () => {
     it('should expose an anchored root', () => {
       const space = createSpace({
         paths: [],
-        root: { id: 2, alias: 'documents', name: 'Documents', permissions: 'd:m' }
+        root: { id: '9007199254740993', alias: 'documents', name: 'Documents', permissions: 'd:m' }
       })
 
       expect(space.getFileRootContext()).toEqual({ alias: 'documents', name: 'Documents' })
+      expect(space.getSpaceRootId()).toBe('9007199254740993')
     })
 
     it('should expose a share root', () => {
@@ -144,19 +145,21 @@ describe(SpaceEnv.name, () => {
           alias: 'shared-notes',
           name: 'Shared notes.md',
           inSharesRepository: true,
-          paths: []
+          paths: [],
+          root: { id: '9007199254740993', alias: 'notes', name: 'Notes', permissions: 'd:m' }
         },
         null,
         false
       )
 
       expect(space.getFileRootContext()).toEqual({ alias: 'shared-notes', name: 'Shared notes.md' })
+      expect(space.getSpaceRootId()).toBeNull()
     })
 
     it('should ignore descendants of an anchored root', () => {
       const space = createSpace({
         paths: ['report.md'],
-        root: { id: 2, alias: 'documents', name: 'Documents', permissions: 'd:m' }
+        root: { id: '9007199254740993', alias: 'documents', name: 'Documents', permissions: 'd:m' }
       })
 
       expect(space.getFileRootContext()).toBeUndefined()
@@ -166,6 +169,7 @@ describe(SpaceEnv.name, () => {
       const space = createSpace({ paths: [] })
 
       expect(space.getFileRootContext()).toBeUndefined()
+      expect(space.getSpaceRootId()).toBeNull()
     })
   })
 })

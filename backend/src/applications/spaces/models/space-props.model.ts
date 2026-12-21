@@ -26,7 +26,7 @@ export class SpaceProps implements Space {
   role?: number
   counts?: { users: number; groups: number; links: number; roots?: number; shares: number }
 
-  constructor(props: Partial<SpaceProps>, userId?: number) {
+  constructor(props: Partial<SpaceProps>, userId?: string) {
     if (props?.role === SPACE_ROLE.IS_MANAGER) {
       props.permissions = SPACE_ALL_OPERATIONS
     } else if (props.permissions) {
@@ -40,7 +40,7 @@ export class SpaceProps implements Space {
     }
   }
 
-  setCounts(userId: number) {
+  setCounts(userId: string) {
     this.counts = { users: 0, groups: 0, links: 0, roots: 0, shares: 0 }
     for (const m of this.members) {
       if (m.type === MEMBER_TYPE.USER || m.type === MEMBER_TYPE.GUEST) {

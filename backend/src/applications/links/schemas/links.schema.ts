@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm'
-import { bigint, boolean, date, datetime, index, int, mysqlTable, uniqueIndex } from 'drizzle-orm/mysql-core'
-import { collatedVarchar } from '../../../infrastructure/database/columns.js'
+import { boolean, date, datetime, index, int, mysqlTable, uniqueIndex } from 'drizzle-orm/mysql-core'
+import { bigIntColumn, collatedVarchar } from '../../../infrastructure/database/columns.js'
 import { DB_BINARY_COLLATION, DB_TEXT_COLLATION } from '../../../infrastructure/database/constants.js'
 import { users } from '../../users/schemas/users.schema.js'
 
@@ -11,9 +11,9 @@ import { users } from '../../users/schemas/users.schema.js'
 export const links = mysqlTable(
   'links',
   {
-    id: bigint('id', { mode: 'number', unsigned: true }).autoincrement().primaryKey(),
+    id: bigIntColumn('id', { unsigned: true }).autoincrement().primaryKey(),
     uuid: collatedVarchar('uuid', { length: 32, collation: DB_BINARY_COLLATION }).notNull(),
-    userId: bigint('userId', { mode: 'number', unsigned: true })
+    userId: bigIntColumn('userId', { unsigned: true })
       .references(() => users.id, { onDelete: 'cascade' })
       .notNull(),
     name: collatedVarchar('name', { length: 255, collation: DB_TEXT_COLLATION }).notNull(),

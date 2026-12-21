@@ -51,18 +51,18 @@ describe(AuthTokenRefreshGuard.name, () => {
     jwtService = module.get<JwtService>(JwtService)
     authRefreshGuard = module.get<AuthTokenRefreshGuard>(AuthTokenRefreshGuard)
     refreshToken = await jwtService.signAsync(
-      { tokenType: TOKEN_TYPE.REFRESH, identity: { id: 1, login: 'foo' }, [TOKEN_TYPE.CSRF]: csrfToken } as JwtPayload,
+      { tokenType: TOKEN_TYPE.REFRESH, identity: { id: '1', login: 'foo' }, [TOKEN_TYPE.CSRF]: csrfToken } as JwtPayload,
       {
         secret: authConfig.token.refresh.secret,
         expiresIn: 30
       }
     )
-    refreshTokenWithoutCSRF = await jwtService.signAsync({ tokenType: TOKEN_TYPE.REFRESH, identity: { id: 1, login: 'foo' } } as JwtPayload, {
+    refreshTokenWithoutCSRF = await jwtService.signAsync({ tokenType: TOKEN_TYPE.REFRESH, identity: { id: '1', login: 'foo' } } as JwtPayload, {
       secret: authConfig.token.refresh.secret,
       expiresIn: 30
     })
     accessTokenSignedWithRefreshSecret = await jwtService.signAsync(
-      { tokenType: TOKEN_TYPE.ACCESS, identity: { id: 1, login: 'foo' } } as JwtPayload,
+      { tokenType: TOKEN_TYPE.ACCESS, identity: { id: '1', login: 'foo' } } as JwtPayload,
       {
         secret: authConfig.token.refresh.secret,
         expiresIn: 30

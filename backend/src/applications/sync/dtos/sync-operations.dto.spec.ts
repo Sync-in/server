@@ -3,6 +3,21 @@ import { syncDiffSchema } from './sync-operations.dto.js'
 
 const diff = { secureDiff: false, firstSync: true, defaultFilters: [] }
 
+describe('Sync diff snapshot cache', () => {
+  it('preserves cache entries for lookup-time validation', () => {
+    const snapshot = {
+      '/file': [false, 42, 1234, '9007199254740993', 'checksum'],
+      '/legacy': [false, 42, 1234, 42, 'checksum'],
+      '/malformed': null
+    }
+    const parsed = syncDiffSchema.parse({ ...diff, secureDiff: true, firstSync: false, snapshot })
+
+    expect(parsed.snapshot?.get('/file')).toEqual(snapshot['/file'])
+    expect(parsed.snapshot?.get('/legacy')).toEqual(snapshot['/legacy'])
+    expect(parsed.snapshot?.get('/malformed')).toBeNull()
+  })
+})
+
 describe('Sync diff path filters', () => {
   beforeEach(() => {
     vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined)

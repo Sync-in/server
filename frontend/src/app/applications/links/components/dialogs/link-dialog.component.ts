@@ -26,6 +26,7 @@ import { FileModel } from '../../../files/models/file.model'
 import { ShareRepositoryComponent } from '../../../shares/components/utils/share-repository.component'
 import type { ShareModel } from '../../../shares/models/share.model'
 import { SharesService } from '../../../shares/services/shares.service'
+import type { SpaceModel } from '../../../spaces/models/space.model'
 import { SpacesService } from '../../../spaces/services/spaces.service'
 import { SPACES_ICON, SPACES_PERMISSIONS_TEXT } from '../../../spaces/spaces.constants'
 import { setAllowedBooleanPermissions, setStringPermission } from '../../../spaces/spaces.functions'
@@ -56,9 +57,9 @@ export class LinkDialogComponent implements OnInit {
   readonly layout = inject(LayoutService)
   // from links component or children dialog component
   @Input() share: ShareLinkModel | (Partial<ShareModel> & { link: LinkGuest })
-  @Input() parentSpaceId: number = null
+  @Input() parentSpaceId: SpaceModel['id'] | null = null
   // from space or share dialog component
-  @Input() link: LinkGuest & { linkId: number }
+  @Input() link: LinkGuest
   // from spaces browser component
   @Input() file: FileSpace & Pick<FileModel, 'root'>
   @Input() isSharesRepo = false
@@ -192,7 +193,7 @@ export class LinkDialogComponent implements OnInit {
       }
       share.name = popFromObject('shareName', linkGuest)
       share.description = popFromObject('shareDescription', linkGuest)
-      const linkMember: MemberModel = this.linksService.shareLinkGuestToMember(-1, -1, linkGuest)
+      const linkMember: MemberModel = this.linksService.shareLinkGuestToMember('-1', '-1', linkGuest)
       this.sharesService.createShare({ ...share, type: SHARE_TYPE.LINK, links: [linkMember] } as CreateOrUpdateShareDto).subscribe({
         next: (share: ShareModel) => {
           this.shareChange.emit(['add', share])
@@ -252,8 +253,8 @@ export class LinkDialogComponent implements OnInit {
     this.share = {
       ...fileShare,
       link: {
-        id: -1,
-        userId: -1,
+        id: '-1',
+        userId: '-1',
         uuid: '',
         isActive: true,
         requireAuth: false,

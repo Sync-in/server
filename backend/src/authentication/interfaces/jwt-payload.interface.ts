@@ -6,14 +6,14 @@ export interface JwtIdentityPreferences {
 }
 
 export interface JwtIdentityPayload {
-  id: number
+  id: string
   login: string
   email: string
   fullName: string
   language: string | null
   role: number
   applications: string[]
-  impersonatedFromId?: number
+  impersonatedFromId?: string
   impersonatedClientId?: string
   authSession?: AUTH_SESSION
   clientId?: string
@@ -22,7 +22,7 @@ export interface JwtIdentityPayload {
 }
 
 export interface JwtIdentity2FaPayload {
-  id: number
+  id: string
   login: string
   language: string | null
   role: number

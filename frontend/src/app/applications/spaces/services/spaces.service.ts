@@ -35,19 +35,19 @@ export class SpacesService {
     return this.http.get<SpaceProps[]>(API_SPACES_LIST).pipe(map((sps: SpaceProps[]) => sps.map((s: SpaceProps) => new SpaceModel(s))))
   }
 
-  getSpace(spaceId: number): Observable<SpaceModel> {
+  getSpace(spaceId: SpaceProps['id']): Observable<SpaceModel> {
     return this.http.get<SpaceProps>(`${SPACES_ROUTE.BASE}/${spaceId}`).pipe(map((s: SpaceProps) => new SpaceModel(s)))
   }
 
-  getUserSpaceRoots(spaceId: number): Observable<SpaceRootModel[]> {
+  getUserSpaceRoots(spaceId: SpaceProps['id']): Observable<SpaceRootModel[]> {
     return this.http.get<SpaceRootModel[]>(`${SPACES_ROUTE.BASE}/${spaceId}/${SPACES_ROUTE.ROOTS}`)
   }
 
-  createUserSpaceRoots(spaceId: number, roots: Partial<SpaceRootModel>[]): Observable<SpaceRootModel[]> {
+  createUserSpaceRoots(spaceId: SpaceProps['id'], roots: Partial<SpaceRootModel>[]): Observable<SpaceRootModel[]> {
     return this.http.post<SpaceRootModel[]>(`${SPACES_ROUTE.BASE}/${spaceId}/${SPACES_ROUTE.ROOTS}`, roots)
   }
 
-  updateUserSpaceRoots(spaceId: number, roots: Partial<SpaceRootModel>[]): Observable<SpaceRootModel[]> {
+  updateUserSpaceRoots(spaceId: SpaceProps['id'], roots: Partial<SpaceRootModel>[]): Observable<SpaceRootModel[]> {
     return this.http.put<SpaceRootModel[]>(`${SPACES_ROUTE.BASE}/${spaceId}/${SPACES_ROUTE.ROOTS}`, roots)
   }
 
@@ -65,7 +65,7 @@ export class SpacesService {
     )
   }
 
-  deleteSpace(spaceId: number, options: DeleteSpaceDto): Observable<any> {
+  deleteSpace(spaceId: SpaceProps['id'], options: DeleteSpaceDto): Observable<any> {
     return this.http.request('delete', `${SPACES_ROUTE.BASE}/${spaceId}`, { body: options })
   }
 
@@ -73,27 +73,27 @@ export class SpacesService {
     return this.http.request<SpaceProps[]>('search', SPACES_ROUTE.BASE, { body: searchSpaceDto })
   }
 
-  listSpaceShares(spaceId: number): Observable<ShareChild[]> {
+  listSpaceShares(spaceId: SpaceProps['id']): Observable<ShareChild[]> {
     return this.http.get<ShareChild[]>(`${SPACES_ROUTE.BASE}/${spaceId}/${SPACES_ROUTE.SHARES}`)
   }
 
-  getSpaceShare(spaceId: number, shareId: number): Observable<ShareModel> {
+  getSpaceShare(spaceId: SpaceProps['id'], shareId: ShareProps['id']): Observable<ShareModel> {
     return this.http
       .get<ShareProps>(`${SPACES_ROUTE.BASE}/${spaceId}/${SPACES_ROUTE.SHARES}/${shareId}`)
       .pipe(map((s: ShareProps) => new ShareModel(s)))
   }
 
-  updateSpaceShare(spaceId: number, share: CreateOrUpdateShareDto): Observable<ShareModel> {
+  updateSpaceShare(spaceId: SpaceProps['id'], share: CreateOrUpdateShareDto): Observable<ShareModel> {
     return this.http
       .put<ShareProps>(`${SPACES_ROUTE.BASE}/${spaceId}/${SPACES_ROUTE.SHARES}/${share.id}`, share)
       .pipe(map((s: ShareProps) => new ShareModel(s)))
   }
 
-  deleteSpaceShare(spaceId: number, shareId: number): Observable<void> {
+  deleteSpaceShare(spaceId: SpaceProps['id'], shareId: ShareProps['id']): Observable<void> {
     return this.http.delete<void>(`${SPACES_ROUTE.BASE}/${spaceId}/${SPACES_ROUTE.SHARES}/${shareId}`)
   }
 
-  getSpaceShareLink(spaceId: number, shareId: number): Observable<ShareLinkModel> {
+  getSpaceShareLink(spaceId: SpaceProps['id'], shareId: ShareLinkModel['id']): Observable<ShareLinkModel> {
     return this.http
       .get<ShareLinkModel>(`${SPACES_ROUTE.BASE}/${spaceId}/${SPACES_ROUTE.LINKS}/${shareId}`)
       .pipe(map((s: Partial<ShareLinkModel>) => new ShareLinkModel(s)))

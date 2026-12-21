@@ -16,7 +16,7 @@ import { resolveFileLocation } from '../../files/components/utils/file-location.
 import { hasWritePermission } from '../sync.utils'
 
 export class SyncPathModel implements Partial<SyncPath> {
-  id: number
+  id: SyncPath['id']
   settings: SyncPathSettings
   createdAt: Date
 

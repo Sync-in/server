@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { integerNumberSchema } from '../../../configuration/config.schema.js'
+import { unsignedBigIntIdSchema } from '../../../infrastructure/database/identifiers.js'
 import { sanitizeName } from '../../files/core/utils/files.js'
 import { GROUP_VISIBILITY } from '../constants/group.js'
 
@@ -15,9 +15,9 @@ export type UserCreateOrUpdateGroupDto = z.infer<typeof userCreateOrUpdateGroupS
 export const createOrUpdateGroupSchema = userCreateOrUpdateGroupSchema.extend({
   visibility: z.enum(GROUP_VISIBILITY).nullish(),
   permissions: z.string().nullish(),
-  parentId: integerNumberSchema.nullish()
+  parentId: unsignedBigIntIdSchema.nullish()
 })
 
 export type CreateOrUpdateGroupDto = z.infer<typeof createOrUpdateGroupSchema>
 
-export const userIdsSchema = z.array(integerNumberSchema)
+export const userIdsSchema = z.array(unsignedBigIntIdSchema)

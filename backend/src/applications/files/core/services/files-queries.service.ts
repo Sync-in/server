@@ -1,9 +1,16 @@
 import { toErrorMessage } from '../../../../common/errors.js'
 import { HttpException, HttpStatus, Inject, Injectable, Logger } from '@nestjs/common'
 import { and, desc, eq, getTableColumns, inArray, isNotNull, isNull, notLike, or, sql, SQL } from 'drizzle-orm'
+import { isProvisionalId } from '../../../../common/shared.js'
 import { DB_TOKEN_PROVIDER } from '../../../../infrastructure/database/constants.js'
+import { isValidUnsignedBigIntId } from '../../../../infrastructure/database/identifiers.js'
 import { type DBSchema } from '../../../../infrastructure/database/interfaces/database.interface.js'
-import { concatDistinctObjectsInArray, convertToWhere, dbCheckAffectedRows, dbGetInsertedId } from '../../../../infrastructure/database/utils.js'
+import {
+  concatDistinctObjectsInArray,
+  convertToWhere,
+  dbCheckAffectedRows,
+  dbGetInsertedUnsignedId
+} from '../../../../infrastructure/database/utils.js'
 import { fileHasCommentsSubquerySQL } from '../../../comments/schemas/comments.schema.js'
 import { shares } from '../../../shares/schemas/shares.schema.js'
 import type { GetOrCreateSpaceFileOptions, SpaceBrowseContext, SpaceBrowseDetails } from '../../../spaces/interfaces/space-files.interface.js'
@@ -14,7 +21,7 @@ import { syncPaths } from '../../../sync/schemas/sync-paths.schema.js'
 import { FILES_RECENTS_MAX_LIMIT } from '../../recents/constants/recents.js'
 import { FileDBProps } from '../interfaces/file-db-props.interface.js'
 import { FileProps } from '../interfaces/file-props.interface.js'
-import type { FileRecent, FileRecentLocation, FileRecentUpdate } from '../../recents/schemas/file-recent.interface.js'
+import type { FileRecent, FileRecentLocation, FileRecentUpdate, StoredFileRecent } from '../../recents/schemas/file-recent.interface.js'
 import type { File } from '../schemas/file.interface.js'
 import { filesFavorites } from '../../favorites/schemas/files-favorites.schema.js'
 import { filesRecents } from '../../recents/schemas/files-recents.schema.js'
@@ -27,7 +34,7 @@ export class FilesQueries {
 
   constructor(@Inject(DB_TOKEN_PROVIDER) private readonly db: DBSchema) {}
 
-  browseFiles(userId: number, context: SpaceBrowseContext, details: SpaceBrowseDetails): Promise<FileProps[]> {
+  browseFiles(userId: string, context: SpaceBrowseContext, details: SpaceBrowseDetails): Promise<FileProps[]> {
     const withSpaces = !!details && context.inPersonalSpace
     const q = this.db
       .select({
@@ -39,10 +46,12 @@ export class FilesQueries {
         size: files.size,
         mtime: files.mtime,
         ctime: files.ctime,
-        ...(withSpaces && { spaces: concatDistinctObjectsInArray(spaces.id, { id: spaces.id, alias: spaces.alias, name: spaces.name }) }),
+        ...(withSpaces && {
+          spaces: concatDistinctObjectsInArray(spaces.id, { id: sql`CAST(${spaces.id} AS CHAR)`, alias: spaces.alias, name: spaces.name })
+        }),
         ...(!!details && {
           shares: concatDistinctObjectsInArray(shares.id, {
-            id: shares.id,
+            id: sql`CAST(${shares.id} AS CHAR)`,
             alias: shares.alias,
             name: shares.name,
             type: shares.type
@@ -50,7 +59,7 @@ export class FilesQueries {
         }),
         ...(details?.syncs && {
           syncs: concatDistinctObjectsInArray(syncPaths.id, {
-            id: syncPaths.id,
+            id: sql`CAST(${syncPaths.id} AS CHAR)`,
             clientId: syncClients.id,
             clientName: sql`JSON_VALUE(${syncClients.info}, '$.node')`
           })
@@ -82,21 +91,21 @@ export class FilesQueries {
     return q as Promise<FileProps[]>
   }
 
-  async getUserFile(userId: number, fileId: number): Promise<Pick<File, 'id' | 'path'> | null> {
-    if (fileId > 0) {
+  async getUserFile(userId: string, fileId: string): Promise<Pick<File, 'id' | 'path'> | null> {
+    if (isValidUnsignedBigIntId(fileId)) {
       const [fileInDB] = await this.db
         .select({ id: files.id, path: filePathSQL(files) })
         .from(files)
         .where(and(eq(files.ownerId, userId), eq(files.id, fileId)))
         .limit(1)
-      return fileInDB
+      return fileInDB ?? null
     }
     return null
   }
 
-  async getOrCreateUserFile(userId: number, file: FileProps): Promise<number> {
+  async getOrCreateUserFile(userId: string, file: FileProps): Promise<string> {
     assertValidFileReferenceId(file.id)
-    if (file.id > 0) {
+    if (!isProvisionalId(file.id)) {
       const [searchFileInDB] = await this.db
         .select({ id: files.id })
         .from(files)
@@ -105,14 +114,17 @@ export class FilesQueries {
       if (searchFileInDB?.id === file.id) {
         return file.id
       } else {
-        this.logger.warn({ tag: this.getOrCreateUserFile.name, msg: `file mismatch : ${JSON.stringify(searchFileInDB)} !== ${JSON.stringify(file)}` })
+        this.logger.warn({
+          tag: this.getOrCreateUserFile.name,
+          msg: `file mismatch for ${file.path}/${file.name}: ${searchFileInDB?.id} !== ${file.id}`
+        })
       }
     }
     const fileToInsert = { ...file, id: undefined, ownerId: userId } satisfies typeof files.$inferInsert
-    return dbGetInsertedId(await this.db.insert(files).values(fileToInsert))
+    return dbGetInsertedUnsignedId(await this.db.insert(files).values(fileToInsert))
   }
 
-  async getOrCreateSpaceFile(fileId: number, file: FileProps, dbFile: FileDBProps, options: GetOrCreateSpaceFileOptions = {}): Promise<number> {
+  async getOrCreateSpaceFile(fileId: string, file: FileProps, dbFile: FileDBProps, options: GetOrCreateSpaceFileOptions = {}): Promise<string> {
     assertValidFileReferenceId(fileId)
     // `isDir` is intentionally excluded here: this flow reconciles an existing path before insert,
     // even if the caller has a stale file/dir kind for the same location.
@@ -121,7 +133,7 @@ export class FilesQueries {
       name: file.name,
       path: file.path
     }
-    const hasDbFileId = fileId > 0
+    const hasDbFileId = !isProvisionalId(fileId)
     if (hasDbFileId) {
       const [searchFileInDB] = await this.db
         .select({ id: files.id })
@@ -150,10 +162,10 @@ export class FilesQueries {
 
     // `fileInDB` keeps the DB scope and uses the `FileProps` path/name.
     const fileToInsert = { ...file, ...fileInDB, id: undefined } satisfies typeof files.$inferInsert
-    return dbGetInsertedId(await this.db.insert(files).values(fileToInsert))
+    return dbGetInsertedUnsignedId(await this.db.insert(files).values(fileToInsert))
   }
 
-  async getSpaceFileId(file: FileProps, dbFile: FileDBProps, options: { withDir?: boolean } = {}): Promise<number | undefined> {
+  async getSpaceFileId(file: FileProps, dbFile: FileDBProps, options: { withDir?: boolean } = {}): Promise<string | undefined> {
     const fileInDB = {
       ...dbFile,
       name: file.name,
@@ -168,7 +180,7 @@ export class FilesQueries {
     return searchFileInDB?.id
   }
 
-  async updateFile(id: number, file: Partial<FileProps>): Promise<void> {
+  async updateFile(id: string, file: Partial<Omit<FileProps, 'id'>>): Promise<void> {
     try {
       dbCheckAffectedRows(await this.db.update(files).set(file).where(eq(files.id, id)), 1)
     } catch (e) {
@@ -288,9 +300,9 @@ export class FilesQueries {
   }
 
   getRecentsFromUser(
-    userId: number | undefined,
-    spaceIds: number[],
-    shareIds: number[],
+    userId: string | undefined,
+    spaceIds: string[],
+    shareIds: string[],
     limit: number,
     showHiddenFiles: boolean
   ): Promise<FileRecent[]> {
@@ -318,18 +330,18 @@ export class FilesQueries {
       .from(filesRecents)
       .leftJoin(spaces, eq(spaces.id, filesRecents.spaceId))
       .leftJoin(shares, eq(shares.id, filesRecents.shareId))
-      .where(showHiddenFiles ? or(...where) : and(or(...where), notLike(sql`CONCAT('/', ${filesRecents.path}, '/', ${filesRecents.name})`, '%/.%')))
+      .where(and(or(...where), showHiddenFiles ? undefined : notLike(sql`CONCAT('/', ${filesRecents.path}, '/', ${filesRecents.name})`, '%/.%')))
       .groupBy(filesRecents.id)
       .orderBy(desc(filesRecents.mtime))
       .limit(recentsLimit) as Promise<FileRecent[]>
   }
 
-  getRecentsFromLocation(location: FileRecentLocation): Promise<FileRecent[]> {
+  getRecentsFromLocation(location: FileRecentLocation): Promise<StoredFileRecent[]> {
     const where: SQL[] = convertToWhere(filesRecents, location)
     return this.db
       .select(getTableColumns(filesRecents))
       .from(filesRecents)
-      .where(and(...where)) as Promise<FileRecent[]>
+      .where(and(...where)) as Promise<StoredFileRecent[]>
   }
 
   async deleteRecents(locations: FileRecentLocation[]): Promise<void> {
@@ -364,7 +376,7 @@ export class FilesQueries {
     }
   }
 
-  async replaceRecents(location: FileRecentLocation, recents: FileRecent[]): Promise<void> {
+  async replaceRecents(location: FileRecentLocation, recents: StoredFileRecent[]): Promise<void> {
     const where: SQL[] = convertToWhere(filesRecents, location)
     await this.db.transaction(async (tx) => {
       await tx.delete(filesRecents).where(and(...where))
@@ -372,7 +384,7 @@ export class FilesQueries {
     })
   }
 
-  async upsertRecent(location: FileRecentLocation, recent: FileRecent): Promise<void> {
+  async upsertRecent(location: FileRecentLocation, recent: StoredFileRecent): Promise<void> {
     const where: SQL[] = convertToWhere(filesRecents, location)
     await this.db.transaction(async (tx) => {
       // The table has no unique key: replacing by logical location also removes a stale inode identity.
@@ -381,7 +393,7 @@ export class FilesQueries {
     })
   }
 
-  async updateRecents(location: FileRecentLocation, add: FileRecent[], update: FileRecentUpdate[], remove: FileRecent['id'][]): Promise<void> {
+  async updateRecents(location: FileRecentLocation, add: StoredFileRecent[], update: FileRecentUpdate[], remove: FileRecent['id'][]): Promise<void> {
     const where: SQL[] = convertToWhere(filesRecents, location)
     // add
     if (add.length) {

@@ -50,7 +50,7 @@ describe(OnlyOfficeManager.name, () => {
   let onlyOfficeExternalServer: string | null
 
   const mockUser = {
-    id: 1,
+    id: '1',
     login: 'testuser',
     email: 'test@example.com',
     fullName: 'Test User',
@@ -387,12 +387,12 @@ describe(OnlyOfficeManager.name, () => {
       const mockLock = {
         key: 'lock-key',
         app: ONLY_OFFICE_APP_LOCK,
-        owner: { id: 2, login: 'otheruser' }
+        owner: { id: '2', login: 'otheruser' }
       } as any
       const lockError = new LockConflict(mockLock, 'File is locked')
       filesLockManager.checkConflicts.mockRejectedValue(lockError)
       filesLockManager.convertLockToFileLockProps.mockReturnValue({
-        owner: { id: 2, login: 'otheruser' }
+        owner: { id: '2', login: 'otheruser' }
       } as any)
 
       const result = await service.getSettings(mockUser, mockSpaceEnv, mockRequest)

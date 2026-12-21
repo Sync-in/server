@@ -22,7 +22,7 @@ export class SharesService {
   private readonly http = inject(HttpClient)
   private readonly router = inject(Router)
 
-  getShare(shareId: number): Observable<ShareModel> {
+  getShare(shareId: ShareProps['id']): Observable<ShareModel> {
     return this.http.get<ShareProps>(`${SHARES_ROUTE.BASE}/${shareId}`).pipe(map((s: ShareProps) => new ShareModel(s)))
   }
 
@@ -34,7 +34,7 @@ export class SharesService {
     return this.http.put<ShareProps>(`${SHARES_ROUTE.BASE}/${share.id}`, share).pipe(map((s: ShareProps) => new ShareModel(s)))
   }
 
-  deleteShare(shareId: number): Observable<void> {
+  deleteShare(shareId: ShareProps['id']): Observable<void> {
     return this.http.delete<void>(`${SHARES_ROUTE.BASE}/${shareId}`)
   }
 
@@ -42,45 +42,50 @@ export class SharesService {
     return this.http.get<ShareFile[]>(API_SHARES_LIST)
   }
 
-  getShareChild(shareId: number, childId: number): Observable<ShareModel> {
+  getShareChild(shareId: ShareProps['id'], childId: ShareProps['id']): Observable<ShareModel> {
     return this.http
       .get<ShareProps>(`${SHARES_ROUTE.BASE}/${shareId}/${SHARES_ROUTE.CHILDREN}/${childId}`)
       .pipe(map((s: ShareProps) => new ShareModel(s)))
   }
 
-  updateShareChild(shareId: number, childId: number, share: CreateOrUpdateShareDto): Observable<ShareModel> {
+  updateShareChild(shareId: ShareProps['id'], childId: ShareProps['id'], share: CreateOrUpdateShareDto): Observable<ShareModel> {
     return this.http
       .put<ShareProps>(`${SHARES_ROUTE.BASE}/${shareId}/${SHARES_ROUTE.CHILDREN}/${childId}`, share)
       .pipe(map((s: ShareProps) => new ShareModel(s)))
   }
 
-  deleteShareChild(shareId: number, childId: number): Observable<void> {
+  deleteShareChild(shareId: ShareProps['id'], childId: ShareProps['id']): Observable<void> {
     return this.http.delete<void>(`${SHARES_ROUTE.BASE}/${shareId}/${SHARES_ROUTE.CHILDREN}/${childId}`)
   }
 
-  listChildShares(shareId: number): Observable<ShareChild[]> {
+  listChildShares(shareId: ShareProps['id']): Observable<ShareChild[]> {
     return this.http.get<ShareChild[]>(`${SHARES_ROUTE.BASE}/${shareId}/${SHARES_ROUTE.CHILDREN}`)
   }
 
-  initShareFromFile(user: UserType, file: FileSpace & Pick<FileModel, 'root'>, isSharesRepo = false, inSharesList = false): [ShareModel, number] {
+  initShareFromFile(
+    user: UserType,
+    file: FileSpace & Pick<FileModel, 'root'>,
+    isSharesRepo = false,
+    inSharesList = false
+  ): [ShareModel, ShareProps['id'] | null] {
     let share: ShareModel
-    let parentShareId: number = null
+    let parentShareId: ShareProps['id'] | null = null
     const partialShare: Partial<ShareModel> = {
-      id: 0,
+      id: '',
       name: '',
       createdAt: new Date(),
       modifiedAt: new Date(),
       storageIndexing: true,
       versionsEnabled: true,
       enabled: true,
-      ...(isSharesRepo ? { parent: { id: 0, ownerId: 0, alias: file.space.alias, name: file.space.name } } : {})
+      ...(isSharesRepo ? { parent: { id: '', ownerId: '', alias: file.space.alias, name: file.space.name } } : {})
     }
     if (file) {
       if (inSharesList) {
         // if the file is a share, use parent id to create a child share
         parentShareId = file.root.id
       }
-      let ownerId: number = null
+      let ownerId: FileSpace['ownerId'] = null
       if (file?.root?.owner.login === user.login || !file?.space?.alias) {
         // if space root is owned by the same user, just use owner.id
         file.space = null

@@ -128,7 +128,7 @@ export class FilesSelectionComponent {
     })
   }
 
-  goToSync(sync: { clientId: string; clientName: string; id: number }) {
+  goToSync(sync: FileModel['syncs'][number]) {
     this.layout.toggleRSideBar(false)
     this.router
       .navigate([USER_PATH.BASE, USER_PATH.CLIENTS], {

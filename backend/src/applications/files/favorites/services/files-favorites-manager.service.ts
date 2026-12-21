@@ -1,4 +1,5 @@
 import { HttpException, HttpStatus, Injectable } from '@nestjs/common'
+import { compareBigIntIds } from '../../../../infrastructure/database/identifiers.js'
 import { SharesQueries } from '../../../shares/services/shares-queries.service.js'
 import { SPACE_ALIAS } from '../../../spaces/constants/spaces.js'
 import { SpaceEnv } from '../../../spaces/models/space-env.model.js'
@@ -59,9 +60,11 @@ export class FilesFavoritesManager {
     ])
     const locations = [...spaceLocations, ...shareLocations].sort(
       (a, b) =>
-        FAVORITE_REPOSITORY_PRIORITY[a.repository] - FAVORITE_REPOSITORY_PRIORITY[b.repository] || a.contextId - b.contextId || a.rootId - b.rootId
+        FAVORITE_REPOSITORY_PRIORITY[a.repository] - FAVORITE_REPOSITORY_PRIORITY[b.repository] ||
+        compareBigIntIds(a.contextId, b.contextId) ||
+        compareBigIntIds(a.rootId, b.rootId)
     )
-    const locationsByFileId = new Map<number, FileFavoriteLocation>()
+    const locationsByFileId = new Map<string, FileFavoriteLocation>()
     for (const location of locations) {
       if (!locationsByFileId.has(location.fileId)) {
         locationsByFileId.set(location.fileId, location)
@@ -87,7 +90,7 @@ export class FilesFavoritesManager {
     })
   }
 
-  async addFavorite(user: UserModel, space: SpaceEnv, fileId: number): Promise<FileFavoriteIdentity> {
+  async addFavorite(user: UserModel, space: SpaceEnv, fileId: string): Promise<FileFavoriteIdentity> {
     this.checkSupportedTarget(space)
     if (!(await isPathExists(space.realPath))) {
       throw new HttpException('Location not found', HttpStatus.NOT_FOUND)
@@ -98,7 +101,7 @@ export class FilesFavoritesManager {
     return { fileId: resolvedFileId }
   }
 
-  removeFavorite(user: UserModel, fileId: number): Promise<void> {
+  removeFavorite(user: UserModel, fileId: string): Promise<void> {
     return this.filesFavoritesQueries.removeFavorite(user.id, fileId)
   }
 

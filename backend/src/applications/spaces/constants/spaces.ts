@@ -47,7 +47,7 @@ export const SPACE_HTTP_PERMISSION: Record<string, SPACE_OPERATION | null> = {
 } as const
 
 export const SPACE_PERSONAL = {
-  id: 0,
+  id: '',
   alias: SPACE_ALIAS.PERSONAL,
   name: SPACE_ALIAS.PERSONAL,
   versionsEnabled: true,
@@ -56,7 +56,7 @@ export const SPACE_PERSONAL = {
 
 export const SPACE_SHARES = {
   // this space lists the shares
-  id: 0,
+  id: '',
   alias: SPACE_REPOSITORY.SHARES,
   name: SPACE_REPOSITORY.SHARES,
   versionsEnabled: false,

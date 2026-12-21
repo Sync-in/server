@@ -287,7 +287,7 @@ export class FilesScheduler {
     return this.filesVersionMaintenance.pruneRepositories()
   }
 
-  private registerTemporaryEntry(temporaryDirectories: TemporaryDirectoriesByUser, userId: number, temporaryPath: string, fileName: string): void {
+  private registerTemporaryEntry(temporaryDirectories: TemporaryDirectoriesByUser, userId: string, temporaryPath: string, fileName: string): void {
     let userDirectories = temporaryDirectories.get(userId)
     if (!userDirectories) {
       userDirectories = new Map()
@@ -321,7 +321,7 @@ export class FilesScheduler {
     }
   }
 
-  private async cleanupTemporaryDirectories(userId: number, snapshots: TemporaryDirectorySnapshot[], expiration: number): Promise<void> {
+  private async cleanupTemporaryDirectories(userId: string, snapshots: TemporaryDirectorySnapshot[], expiration: number): Promise<void> {
     if (snapshots.length === 0) return
 
     // Upload sessions have their own filesystem lock and expiry rules. Clean them without
@@ -356,7 +356,7 @@ export class FilesScheduler {
     }
   }
 
-  private async taskPrefixes(userId: number): Promise<string[]> {
+  private async taskPrefixes(userId: string): Promise<string[]> {
     const keys = await this.cache.keys(FilesTasksManager.getCacheKey(userId))
     const tasks: (FileTask | null | undefined)[] = keys.length ? await this.cache.mget(keys) : []
     return tasks.filter((task): task is FileTask => Boolean(task?.id && task?.type)).map((task) => temporaryFilePrefix(userId, task.type, task.id))

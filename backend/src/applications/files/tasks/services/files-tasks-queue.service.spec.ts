@@ -5,7 +5,7 @@ import type { FileTaskQueueItem, FileTaskQueueStarter } from '../interfaces/file
 import { FilesTasksQueue } from './files-tasks-queue.service.js'
 
 describe(FilesTasksQueue.name, () => {
-  const userId = 42
+  const userId = '42'
   const counterKey = `${CACHE_TASK_USER_PREFIX}-${userId}`
   let counters: Map<string, number>
   let increment: Mock
@@ -51,7 +51,7 @@ describe(FilesTasksQueue.name, () => {
   })
 
   it('should apply the running task limit independently for each user', async () => {
-    const secondUserId = 84
+    const secondUserId = '84'
     const startTask = vi.fn<FileTaskQueueStarter>().mockResolvedValue(true)
 
     for (const currentUserId of [userId, secondUserId]) {

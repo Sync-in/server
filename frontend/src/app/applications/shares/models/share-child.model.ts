@@ -5,11 +5,11 @@ import type { OwnerType } from '../../users/interfaces/owner.interface'
 import { userAvatarUrl } from '../../users/user.functions'
 
 export class ShareChildModel implements ShareChild {
-  id: number
+  id: ShareChild['id']
   alias: string
   name: string
   file: { mime: string }
-  parentId: number
+  parentId: ShareChild['parentId']
   owner: OwnerType
   type: number
 

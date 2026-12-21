@@ -9,6 +9,7 @@ export function createTableFilesContent(tableName: string): SQL {
       CREATE TABLE IF NOT EXISTS ${sql.identifier(tableName)}
       (
           id      bigint unsigned NOT NULL,
+          dev     bigint unsigned DEFAULT NULL,
           path    varchar(4096) CHARACTER SET ${sql.raw(DB_CHARSET)} COLLATE ${sql.raw(DB_PATH_COLLATION)} NOT NULL,
           name    varchar(255) CHARACTER SET ${sql.raw(DB_CHARSET)} COLLATE ${sql.raw(DB_PATH_COLLATION)} NOT NULL,
           mime    varchar(255),
@@ -16,7 +17,7 @@ export function createTableFilesContent(tableName: string): SQL {
           mtime   bigint unsigned NOT NULL,
           content LONGTEXT,
           seen_run_id varchar(64),
-          PRIMARY KEY (id),
+          UNIQUE KEY id_dev_unique (id, dev),
           INDEX seen_run_id (seen_run_id),
           FULLTEXT (content)
       ) CHARACTER SET ${sql.raw(DB_CHARSET)}

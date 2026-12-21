@@ -85,7 +85,7 @@ export class SpacesBrowser {
     return []
   }
 
-  private async parseDB(userId: number, space: SpaceEnv, details: SpaceBrowseDetails): Promise<FileProps[]> {
+  private async parseDB(userId: string, space: SpaceEnv, details: SpaceBrowseDetails): Promise<FileProps[]> {
     if (space.inSharesList) return []
     return this.filesQueries.browseFiles(userId, space, details)
   }
@@ -176,7 +176,7 @@ export class SpacesBrowser {
       }
       return fileProps
     } catch (e) {
-      this.logger.error({ tag: this.updateRootFile.name, msg: `${JSON.stringify(file)} - ${toErrorMessage(e)}` })
+      this.logger.error({ tag: this.updateRootFile.name, msg: `${file.path} (${file.id}) - ${toErrorMessage(e)}` })
       return { ...file, name: fileName(file.path), path: dirName(file.path), root: { ...file.root, enabled: false } } as FileProps
     }
   }

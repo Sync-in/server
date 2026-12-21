@@ -52,17 +52,17 @@ export class LinksService {
     return this.http.get<ShareLinkModel[]>(API_SHARES_LINKS_LIST).pipe(map((sls: Partial<ShareLinkModel>[]) => sls.map((s) => new ShareLinkModel(s))))
   }
 
-  shareLink(shareId: number): Observable<ShareLinkModel> {
+  shareLink(shareId: ShareLinkModel['id']): Observable<ShareLinkModel> {
     return this.http.get<ShareLinkModel>(`${API_SHARES_LINKS}/${shareId}`).pipe(map((s: Partial<ShareLinkModel>) => new ShareLinkModel(s)))
   }
 
-  shareLinkChild(shareId: number, childId: number): Observable<ShareLinkModel> {
+  shareLinkChild(shareId: ShareModel['id'], childId: ShareLinkModel['id']): Observable<ShareLinkModel> {
     return this.http
       .get<ShareLinkModel>(`${API_SHARES_LINKS}/${shareId}/${SHARES_ROUTE.CHILDREN}/${childId}`)
       .pipe(map((s: Partial<ShareLinkModel>) => new ShareLinkModel(s)))
   }
 
-  linkFromSpaceOrShare(linkId: number, shareOrSpaceId: number, type: LINK_TYPE): Observable<LinkGuest> {
+  linkFromSpaceOrShare(linkId: LinkGuest['id'], shareOrSpaceId: ShareModel['id'] | SpaceModel['id'], type: LINK_TYPE): Observable<LinkGuest> {
     return this.http.get<LinkGuest>(`${API_SHARES_LINKS}/${linkId}/${type}/${shareOrSpaceId}`)
   }
 
@@ -173,8 +173,8 @@ export class LinksService {
   }
 
   updateLinkFromSpaceOrShare(
-    linkId: number,
-    shareOrSpaceId: number,
+    linkId: LinkGuest['id'],
+    shareOrSpaceId: ShareModel['id'] | SpaceModel['id'],
     type: LINK_TYPE,
     createOrUpdateLinkDto: CreateOrUpdateLinkDto
   ): Observable<LinkGuest> {
@@ -183,7 +183,7 @@ export class LinksService {
 
   editLinkDialog(member: MemberModel, obj: ShareModel | SpaceModel, type: LINK_TYPE, onLinkChange?: () => void) {
     /* update link when space/share is submitted */
-    if (obj.id === 0 || member?.linkSettings?.uuid) {
+    if (obj.id === '' || member?.linkSettings?.uuid) {
       // update link on a new share
       const modalRef: BsModalRef<LinkDialogComponent> = this.layout.openDialog(LinkDialogComponent, 'lg', {
         initialState: { link: member.linkSettings } as LinkDialogComponent
@@ -203,7 +203,7 @@ export class LinksService {
     }
   }
 
-  shareLinkGuestToMember(userId: number, linkId: number, link: LinkGuest): MemberModel {
+  shareLinkGuestToMember(userId: LinkGuest['userId'], linkId: LinkGuest['id'], link: LinkGuest): MemberModel {
     return new MemberModel(
       {
         id: userId,
@@ -229,16 +229,16 @@ export class LinksService {
     modalRef.content.submitEvent.pipe(take(1)).subscribe((diffLink: CreateOrUpdateLinkDto) => {
       if (Object.keys(diffLink).length) {
         const linkGuest: LinkGuest = Object.assign(modalRef.content.link, diffLink)
-        const linkMember = this.shareLinkGuestToMember(
-          linkGuest.userId || -(obj.links.length + 1),
-          member?.linkId || -(obj.links.length + 1),
-          linkGuest
-        )
-        if (linkMember.linkId) {
-          obj.links = [linkMember, ...obj.links.filter((l) => l.linkId !== linkMember.linkId)]
-        } else {
-          obj.links = [linkMember, ...obj.links]
+        // Keep draft identities stable and distinct after deleting another draft.
+        let userId = linkGuest.userId ?? member?.id
+        if (userId == null) {
+          const memberIds = new Set(obj.links.map((link) => link.id))
+          let draftId = -1
+          while (memberIds.has(String(draftId))) draftId--
+          userId = String(draftId)
         }
+        const linkMember = this.shareLinkGuestToMember(userId, member?.linkId ?? userId, linkGuest)
+        obj.links = [linkMember, ...obj.links.filter((link) => link.linkId !== linkMember.linkId)]
         onLinkChange?.()
       }
       modalRef.content.layout.closeDialog()

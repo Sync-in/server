@@ -26,7 +26,7 @@ export class WebDAVSpaces {
     for (const [name, info] of Object.entries(WEBDAV_SPACES)) {
       this.roots[name as keyof typeof WEBDAV_SPACES] = new WebDAVFile(
         {
-          id: 0,
+          id: '',
           name: name,
           isDir: true,
           size: 0,

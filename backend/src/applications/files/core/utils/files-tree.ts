@@ -51,20 +51,16 @@ export function convertToFilesTree(space: SpaceEnv, files: FileProps[], onlyDirs
   )
 }
 
-export function convertToSpacesTree(spaces: SpaceEnv[]): Promise<FileTree[]> {
-  return Promise.all(
-    spaces.sort(sortObjByName).map(async (space): Promise<FileTree> => {
-      return {
-        id: -space.id * 10, // random id must be greater than -9
-        name: space.name,
-        path: path.join(SPACE_REPOSITORY.FILES, space.alias),
-        isDir: true,
-        hasChildren: true,
-        inShare: false,
-        enabled: space.enabled,
-        permissions: space.permissions,
-        quotaIsExceeded: space.quotaIsExceeded
-      } as FileTree
-    })
-  )
+export function convertToSpacesTree(spaces: SpaceEnv[]): FileTree[] {
+  return spaces.sort(sortObjByName).map((space) => ({
+    id: `space:${space.id}`,
+    name: space.name,
+    path: path.join(SPACE_REPOSITORY.FILES, space.alias),
+    isDir: true,
+    hasChildren: true,
+    inShare: false,
+    enabled: space.enabled,
+    permissions: space.permissions,
+    quotaIsExceeded: space.quotaIsExceeded
+  }))
 }

@@ -43,13 +43,13 @@ describe(AuthTokenTwoFaGuard.name, () => {
     const jwtService = module.get<JwtService>(JwtService)
     authTokenTwoFaGuard = module.get<AuthTokenTwoFaGuard>(AuthTokenTwoFaGuard)
     temporaryTwoFaToken = await jwtService.signAsync(
-      { tokenType: TOKEN_TYPE.ACCESS_2FA, identity: { id: 1, login: 'foo', twoFaEnabled: true }, csrf: csrfToken } as JwtPayload,
+      { tokenType: TOKEN_TYPE.ACCESS_2FA, identity: { id: '1', login: 'foo', twoFaEnabled: true }, csrf: csrfToken } as JwtPayload,
       {
         secret: authConfig.token[TOKEN_TYPE.ACCESS_2FA].secret,
         expiresIn: 30
       }
     )
-    accessToken = await jwtService.signAsync({ tokenType: TOKEN_TYPE.ACCESS, identity: { id: 1, login: 'foo' }, csrf: csrfToken } as JwtPayload, {
+    accessToken = await jwtService.signAsync({ tokenType: TOKEN_TYPE.ACCESS, identity: { id: '1', login: 'foo' }, csrf: csrfToken } as JwtPayload, {
       secret: authConfig.token[TOKEN_TYPE.ACCESS_2FA].secret,
       expiresIn: 30
     })

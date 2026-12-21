@@ -1,7 +1,7 @@
 import { USER_NOTIFICATION } from '../../users/constants/user.js'
 
 export interface UserMailNotification {
-  id: number
+  id: string
   email: string
   language: string | null
   notification: USER_NOTIFICATION

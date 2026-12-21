@@ -21,10 +21,10 @@ export class SyncTransferModel implements SyncTransfer {
   fileDst?: string
   mime?: string
   error?: string
-  syncPathId?: number
+  syncPathId?: SyncTransfer['syncPathId']
 
   // transfer logs
-  id?: number
+  id?: SyncTransfer['id']
   timestamp?: Date | string
   syncPathName?: string
 

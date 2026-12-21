@@ -1,4 +1,5 @@
-import { FileContent, FileContentRecordMetadataMap } from '../schemas/file-content.interface.js'
+import type { FileContentIdentity, FileContentRecordMetadata, IndexedFileContent } from '../interfaces/file-content-index.interface.js'
+import type { FileContent } from '../schemas/file-content.interface.js'
 
 export abstract class FilesContentStore {
   abstract indexesCount(): Promise<number>
@@ -13,15 +14,15 @@ export abstract class FilesContentStore {
 
   abstract dropIndex(indexName: string): Promise<boolean>
 
-  abstract insertRecord(indexName: string, fc: FileContent, runId: string): Promise<boolean>
+  abstract insertRecord(indexName: string, fc: IndexedFileContent, runId: string): Promise<boolean>
 
   abstract searchRecords(indexNames: string[], search: string, limit: number): Promise<FileContent[]>
 
-  abstract getRecordMetadataByIds(indexName: string, ids: number[]): Promise<FileContentRecordMetadataMap>
+  abstract getRecordMetadataByIds(indexName: string, ids: string[]): Promise<Map<string, FileContentRecordMetadata[]>>
 
-  abstract markRecordsSeen(indexName: string, ids: number[], runId: string): Promise<boolean>
+  abstract reconcileRecord(indexName: string, record: FileContentRecordMetadata, dev: string, runId: string): Promise<boolean>
 
-  abstract deleteRecords(indexName: string, ids: number[]): Promise<void>
+  abstract markRecordsSeen(indexName: string, records: FileContentIdentity[], runId: string): Promise<boolean>
 
   abstract deleteUnseenRecords(indexName: string, runId: string): Promise<number>
 

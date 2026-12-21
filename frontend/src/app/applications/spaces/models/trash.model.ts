@@ -6,7 +6,7 @@ import { dJs } from '../../../common/utils/time'
 
 export class TrashModel implements SpaceTrash {
   alias: string
-  id: number
+  id: SpaceTrash['id']
   enabled: boolean
   mtime: number
   ctime: number

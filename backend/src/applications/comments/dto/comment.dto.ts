@@ -1,17 +1,20 @@
 import { z } from 'zod'
-import { integerNumberSchema } from '../../../configuration/config.schema.js'
+import { unsignedBigIntIdSchema } from '../../../infrastructure/database/identifiers.js'
+import { fileReferenceIdSchema } from '../../files/core/schemas/files-validation.schema.js'
 
 export const createOrUpdateCommentSchema = z.object({
-  fileId: integerNumberSchema,
+  fileId: fileReferenceIdSchema,
   content: z.string().min(1),
-  commentId: integerNumberSchema.nullish()
+  commentId: unsignedBigIntIdSchema.nullish()
 })
 
 export type CreateOrUpdateCommentDto = z.infer<typeof createOrUpdateCommentSchema>
 
+export const updateCommentSchema = createOrUpdateCommentSchema.extend({ fileId: unsignedBigIntIdSchema })
+
 export const deleteCommentSchema = z.object({
-  fileId: integerNumberSchema,
-  commentId: integerNumberSchema
+  fileId: unsignedBigIntIdSchema,
+  commentId: unsignedBigIntIdSchema
 })
 
 export type DeleteCommentDto = z.infer<typeof deleteCommentSchema>

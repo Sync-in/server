@@ -76,7 +76,6 @@ export class SyncPathsComponent implements OnInit {
   readonly syncPathContextMenu = viewChild.required<ContextMenuComponent<any>>('SyncPathContextMenu')
   readonly mainContextMenu = viewChild.required<ContextMenuComponent<any>>('MainContextMenu')
   // data
-  private readonly syncsInProgress = signal<SyncStatus[]>([])
   protected readonly syncPathSelected = signal<SyncPathModel | null>(null)
   protected readonly allSyncsRunning = signal(false)
 
@@ -187,7 +186,7 @@ export class SyncPathsComponent implements OnInit {
     lastSync: [{ prop: 'lastSync', type: 'date' }]
   }
   protected sortTable = new SortTable(this.constructor.name, this.sortSettings)
-  private focusOnPathId: number = null
+  private focusOnPathId: string = null
   private focusOnPathSettings = false
 
   constructor() {
@@ -212,7 +211,7 @@ export class SyncPathsComponent implements OnInit {
     })
     effect(() => {
       const syncTask = this.store.clientSyncTask()
-      untracked(() => this.onSyncTask(syncTask))
+      if (syncTask) untracked(() => this.onSyncTask(syncTask))
     })
     this.checkRouteState()
   }
@@ -235,10 +234,10 @@ export class SyncPathsComponent implements OnInit {
   }
 
   onSync(syncs: SyncStatus[]) {
-    this.syncsInProgress.set(syncs)
+    const activePathIds = new Set(syncs.map((sync) => sync.syncPathId))
     this.store.clientSyncPaths.update((syncPaths) => {
       for (const syncPath of syncPaths) {
-        if (this.syncsInProgress().find((s) => s.syncPathId === syncPath.id)) {
+        if (activePathIds.has(syncPath.id)) {
           if (!syncPath.inSync) {
             syncPath.setStatus(true)
           }
@@ -251,7 +250,7 @@ export class SyncPathsComponent implements OnInit {
       }
       return [...syncPaths]
     })
-    if (this.allSyncsRunning() && !this.syncsInProgress().length) {
+    if (this.allSyncsRunning() && !syncs.length) {
       this.allSyncsRunning.set(false)
     }
   }
@@ -290,7 +289,7 @@ export class SyncPathsComponent implements OnInit {
   }
 
   doAllSyncs(run: boolean, async = true) {
-    let ids: number[] = []
+    let ids: string[] = []
     if (run) {
       this.allSyncsRunning.set(run)
       ids = this.store
@@ -357,7 +356,7 @@ export class SyncPathsComponent implements OnInit {
   }
 
   private checkRouteState() {
-    const routeState = this.router.currentNavigation()?.extras.state as { id: number; withSettings: boolean }
+    const routeState = this.router.currentNavigation()?.extras.state as { id: string; withSettings: boolean }
     if (routeState?.id) {
       this.focusOnPathId = routeState.id
       this.focusOnPathSettings = routeState.withSettings

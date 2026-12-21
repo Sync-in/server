@@ -21,7 +21,7 @@ describe(AuthProvider2FA.name, () => {
   let notificationsManager: Mocked<NotificationsManager>
 
   const mockUser: Partial<UserModel> = {
-    id: 1,
+    id: '1',
     login: 'testuser',
     email: 'test@example.com',
     secrets: {
@@ -31,7 +31,7 @@ describe(AuthProvider2FA.name, () => {
   }
 
   const mockRequest: Partial<FastifyAuthenticatedRequest> = {
-    user: { id: 1, login: 'testuser' } as any,
+    user: { id: '1', login: 'testuser' } as any,
     ip: '127.0.0.1',
     headers: { 'user-agent': 'test-agent' }
   }
@@ -309,10 +309,10 @@ describe(AuthProvider2FA.name, () => {
     it('should reset user 2FA successfully', async () => {
       usersManager.updateSecrets.mockResolvedValue(undefined)
 
-      const result = await service.adminResetUserTwoFa(1)
+      const result = await service.adminResetUserTwoFa('1')
 
       expect(result.success).toBe(true)
-      expect(usersManager.updateSecrets).toHaveBeenCalledWith(1, {
+      expect(usersManager.updateSecrets).toHaveBeenCalledWith('1', {
         twoFaSecret: undefined,
         recoveryCodes: undefined
       })
@@ -321,7 +321,7 @@ describe(AuthProvider2FA.name, () => {
     it('should handle errors during reset', async () => {
       usersManager.updateSecrets.mockRejectedValue(new Error('Database error'))
 
-      const result = await service.adminResetUserTwoFa(1)
+      const result = await service.adminResetUserTwoFa('1')
 
       expect(result.success).toBe(false)
       expect(result.message).toBe('Database error')
@@ -332,7 +332,7 @@ describe(AuthProvider2FA.name, () => {
     it('should load and validate user successfully', async () => {
       usersManager.fromUserId.mockResolvedValue(mockUser as UserModel)
 
-      const result = await service.loadUser(1, '127.0.0.1')
+      const result = await service.loadUser('1', '127.0.0.1')
 
       expect(result).toBe(mockUser)
       expect(usersManager.validateUserAccess).toHaveBeenCalledWith(mockUser)
@@ -341,7 +341,7 @@ describe(AuthProvider2FA.name, () => {
     it('should throw error if user not found', async () => {
       usersManager.fromUserId.mockResolvedValue(null)
 
-      await expect(service.loadUser(1, '127.0.0.1')).rejects.toThrow(new HttpException('User not found', HttpStatus.NOT_FOUND))
+      await expect(service.loadUser('1', '127.0.0.1')).rejects.toThrow(new HttpException('User not found', HttpStatus.NOT_FOUND))
     })
   })
 
@@ -373,7 +373,7 @@ describe(AuthProvider2FA.name, () => {
     it('should validate code successfully', async () => {
       vi.spyOn(Totp, 'validate').mockReturnValue(true)
 
-      const result = await service.validateTwoFactorCode(1, '123456', 'encrypted-secret')
+      const result = await service.validateTwoFactorCode('1', '123456', 'encrypted-secret')
 
       expect(result.success).toBe(true)
       expect(result.message).toBe('')
@@ -383,8 +383,8 @@ describe(AuthProvider2FA.name, () => {
       vi.spyOn(Totp, 'validate').mockReturnValue(true)
       cache.compareAndSwap.mockResolvedValueOnce(true).mockResolvedValueOnce(false)
 
-      await expect(service.validateTwoFactorCode(1, '123456', 'encrypted-secret')).resolves.toEqual({ success: true, message: '' })
-      await expect(service.validateTwoFactorCode(1, '123 456', 'encrypted-secret')).resolves.toEqual({
+      await expect(service.validateTwoFactorCode('1', '123456', 'encrypted-secret')).resolves.toEqual({ success: true, message: '' })
+      await expect(service.validateTwoFactorCode('1', '123 456', 'encrypted-secret')).resolves.toEqual({
         success: false,
         message: 'Incorrect code or password'
       })
@@ -406,7 +406,7 @@ describe(AuthProvider2FA.name, () => {
         return true
       })
 
-      await expect(service.validateTwoFactorCode(1, '123456', 'encrypted-secret')).resolves.toEqual({
+      await expect(service.validateTwoFactorCode('1', '123456', 'encrypted-secret')).resolves.toEqual({
         success: false,
         message: 'Incorrect code or password'
       })
@@ -416,7 +416,7 @@ describe(AuthProvider2FA.name, () => {
     it('should fail validation for incorrect code', async () => {
       vi.spyOn(Totp, 'validate').mockReturnValue(false)
 
-      const result = await service.validateTwoFactorCode(1, 'wrong-code', 'encrypted-secret')
+      const result = await service.validateTwoFactorCode('1', 'wrong-code', 'encrypted-secret')
 
       expect(result.success).toBe(false)
       expect(result.message).toBe('Incorrect code or password')
@@ -424,7 +424,7 @@ describe(AuthProvider2FA.name, () => {
     })
 
     it('should return error if secret is not provided', async () => {
-      const result = await service.validateTwoFactorCode(1, '123456', '')
+      const result = await service.validateTwoFactorCode('1', '123456', '')
 
       expect(result.success).toBe(false)
       expect(result.message).toBe('Incorrect code or password')
@@ -435,7 +435,7 @@ describe(AuthProvider2FA.name, () => {
         throw new Error('Validation error')
       })
 
-      const result = await service.validateTwoFactorCode(1, '123456', 'encrypted-secret')
+      const result = await service.validateTwoFactorCode('1', '123456', 'encrypted-secret')
 
       expect(result.success).toBe(false)
       expect(result.message).toBe('Validation error')

@@ -8,7 +8,7 @@ import { WebSocketAdapter } from './web-socket.adapter.js'
 
 describe(WebSocketAdapter.name, () => {
   const token = 'signed-token'
-  const identity = { id: 1, login: 'foo' }
+  const identity = { id: '9007199254740993', login: 'foo' }
   let adapter: WebSocketAdapter
   let fastify: { parseCookie: ReturnType<typeof vi.fn> }
   let jwtService: { verify: ReturnType<typeof vi.fn> }
@@ -76,7 +76,7 @@ describe(WebSocketAdapter.name, () => {
       secret: configuration.auth.token.ws.secret
     })
     expect(usersManager.fromAuthToken).toHaveBeenCalledOnce()
-    expect(socket).toHaveProperty('user')
+    expect(socket).toHaveProperty('user.id', identity.id)
     expect(socket).toHaveProperty('tokenExpiresAt', exp * 1000)
     expect(next).toHaveBeenCalledWith()
   })

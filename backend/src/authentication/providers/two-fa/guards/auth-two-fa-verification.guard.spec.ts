@@ -16,8 +16,8 @@ type VerifyWithoutLogin = (verifyDto: TwoFaVerifyDto, req: FastifyAuthenticatedR
 
 describe(AuthTwoFaVerificationOrPasswordGuard.name, () => {
   const originalTotpEnabled = configuration.auth.mfa.totp.enabled
-  const userWithTotp = { id: 1, twoFaEnabled: true } as UserModel
-  const userWithoutTotp = { id: 1, twoFaEnabled: false } as UserModel
+  const userWithTotp = { id: '1', twoFaEnabled: true } as UserModel
+  const userWithoutTotp = { id: '1', twoFaEnabled: false } as UserModel
   let guard: CanActivate
   let authProvider2FA: DeepMocked<AuthProvider2FA>
 
@@ -132,7 +132,7 @@ function mockVerifyResult(authProvider2FA: DeepMocked<AuthProvider2FA>, result: 
 function makeContext(headers: Record<string, string> = {}, user: Partial<UserModel> = {}): DeepMocked<ExecutionContext> {
   const context = createMock<ExecutionContext>()
   context.switchToHttp().getRequest.mockReturnValue({
-    user: { id: 1, ...user },
+    user: { id: '1', ...user },
     ip: '127.0.0.1',
     headers
   } as FastifyAuthenticatedRequest)

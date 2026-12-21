@@ -19,10 +19,10 @@ import { childPathMatch, filePathSQL, files, replacePathPrefix } from '../../cor
 
 @Injectable()
 export class FilesFavoritesQueries {
-  constructor(@Inject(DB_TOKEN_PROVIDER) private readonly db: DBSchema) {}
+  constructor(@Inject(DB_TOKEN_PROVIDER) private readonly db: Pick<DBSchema, 'select' | 'insert' | 'delete'>) {}
 
-  getFavoritesFromUser(userId: number, withPersonal: boolean, withSyncs: boolean): Promise<FileFavorite[]> {
-    const isPersonal = sql`${+withPersonal} = 1 AND ${files.ownerId} <=> ${userId}`
+  getFavoritesFromUser(userId: string, withPersonal: boolean, withSyncs: boolean): Promise<FileFavorite[]> {
+    const isPersonal = sql`${+withPersonal} = 1 AND ${files.ownerId} <=> ${BigInt(userId)}`
     const q = this.db
       .select({
         fileId: filesFavorites.fileId,
@@ -46,16 +46,16 @@ export class FilesFavoritesQueries {
         size: files.size,
         mtime: files.mtime,
         ctime: files.ctime,
-        spaces: concatDistinctObjectsInArray(spaces.id, { id: spaces.id, alias: spaces.alias, name: spaces.name }),
+        spaces: concatDistinctObjectsInArray(spaces.id, { id: sql`CAST(${spaces.id} AS CHAR)`, alias: spaces.alias, name: spaces.name }),
         shares: concatDistinctObjectsInArray(shares.id, {
-          id: shares.id,
+          id: sql`CAST(${shares.id} AS CHAR)`,
           alias: shares.alias,
           name: shares.name,
           type: shares.type
         }),
         ...(withSyncs && {
           syncs: concatDistinctObjectsInArray(syncPaths.id, {
-            id: syncPaths.id,
+            id: sql`CAST(${syncPaths.id} AS CHAR)`,
             clientId: syncClients.id,
             clientName: sql`JSON_VALUE(${syncClients.info}, '$.node')`
           })
@@ -89,7 +89,7 @@ export class FilesFavoritesQueries {
       .orderBy(desc(filesFavorites.createdAt), desc(filesFavorites.fileId)) as Promise<FileFavorite[]>
   }
 
-  getFavoriteLocationsFromSpaces(userId: number, spaceIds: number[], withTrash: boolean): Promise<FileFavoriteLocation[]> {
+  getFavoriteLocationsFromSpaces(userId: string, spaceIds: string[], withTrash: boolean): Promise<FileFavoriteLocation[]> {
     if (!spaceIds.length) return Promise.resolve([])
     const directSpaceRoot: any = alias(spacesRoots, 'favoriteDirectSpaceRoot')
     const anchoredSpaceRoot: any = alias(spacesRoots, 'favoriteAnchoredSpaceRoot')
@@ -110,7 +110,7 @@ export class FilesFavoritesQueries {
     )
     const directFiles = this.db
       .select({
-        fileId: sql<number>`${files.id}`.as('fileId'),
+        fileId: files.id,
         repository: sql<FileFavoriteRepository>`${FILE_REPOSITORY.SPACE}`.as('repository'),
         path: sql<string>`
           CONCAT_WS('/',
@@ -130,8 +130,8 @@ export class FilesFavoritesQueries {
             ${filePathSQL(files)}
           )
         `.as('targetPath'),
-        contextId: sql<number>`${spaces.id}`.as('contextId'),
-        rootId: sql<number>`0`.as('rootId')
+        contextId: sql`${spaces.id}`.mapWith(spaces.id).as('contextId'),
+        rootId: sql`0`.mapWith(spacesRoots.id).as('rootId')
       } satisfies Record<keyof FileFavoriteLocation, any>)
       .from(filesFavorites)
       .innerJoin(files, eq(files.id, filesFavorites.fileId))
@@ -140,7 +140,7 @@ export class FilesFavoritesQueries {
       .where(and(eq(filesFavorites.userId, userId), withTrash ? undefined : eq(files.inTrash, false)))
     const anchoredFiles = this.db
       .select({
-        fileId: sql<number>`${files.id}`.as('fileId'),
+        fileId: files.id,
         repository: sql<FileFavoriteRepository>`${FILE_REPOSITORY.SPACE}`.as('repository'),
         path: sql<string>`
           CONCAT_WS('/',
@@ -162,8 +162,8 @@ export class FilesFavoritesQueries {
             ${replacePathPrefix(filePathSQL(files), spaceRootFilePath, anchoredSpaceRoot.alias)}
           )
         `.as('targetPath'),
-        contextId: sql<number>`${spaces.id}`.as('contextId'),
-        rootId: sql<number>`${anchoredSpaceRoot.id}`.as('rootId')
+        contextId: sql`${spaces.id}`.mapWith(spaces.id).as('contextId'),
+        rootId: sql`${anchoredSpaceRoot.id}`.mapWith(spacesRoots.id).as('rootId')
       } satisfies Record<keyof FileFavoriteLocation, any>)
       .from(filesFavorites)
       .innerJoin(files, eq(files.id, filesFavorites.fileId))
@@ -174,7 +174,7 @@ export class FilesFavoritesQueries {
     return unionAll(directFiles, anchoredFiles)
   }
 
-  getFavoriteLocationsFromShares(userId: number, shareIds: number[]): Promise<FileFavoriteLocation[]> {
+  getFavoriteLocationsFromShares(userId: string, shareIds: string[]): Promise<FileFavoriteLocation[]> {
     if (!shareIds.length) return Promise.resolve([])
     const directShareRootFile: any = alias(files, 'favoriteDirectShareRootFile')
     const directShareSpaceRoot: any = alias(spacesRoots, 'favoriteDirectShareSpaceRoot')
@@ -201,7 +201,7 @@ export class FilesFavoritesQueries {
     const rootLocationSelect = (rootFile: any, spaceRoot: any) => {
       const rootFilePath = filePathSQL(rootFile)
       return {
-        fileId: sql<number>`${files.id}`.as('fileId'),
+        fileId: files.id,
         repository: sql<FileFavoriteRepository>`${FILE_REPOSITORY.SHARE}`.as('repository'),
         path: sql<string>`
           CONCAT_WS('/', ${SPACE_REPOSITORY.SHARES},
@@ -220,13 +220,13 @@ export class FilesFavoritesQueries {
             ${replacePathPrefix(filePathSQL(files), rootFilePath, shares.alias)}
           )
         `.as('targetPath'),
-        contextId: sql<number>`${shares.id}`.as('contextId'),
-        rootId: sql<number>`COALESCE(${spaceRoot.id}, 0)`.as('rootId')
+        contextId: sql`${shares.id}`.mapWith(shares.id).as('contextId'),
+        rootId: sql`COALESCE(${spaceRoot.id}, 0)`.mapWith(spacesRoots.id).as('rootId')
       } satisfies Record<keyof FileFavoriteLocation, any>
     }
     const externalLocationSelect = (spaceRoot: any) =>
       ({
-        fileId: sql<number>`${files.id}`.as('fileId'),
+        fileId: files.id,
         repository: sql<FileFavoriteRepository>`${FILE_REPOSITORY.SHARE}`.as('repository'),
         path: sql<string>`
           CONCAT_WS('/',
@@ -244,8 +244,8 @@ export class FilesFavoritesQueries {
             ${filePathSQL(files)}
           )
         `.as('targetPath'),
-        contextId: sql<number>`${shares.id}`.as('contextId'),
-        rootId: sql<number>`COALESCE(${spaceRoot.id}, 0)`.as('rootId')
+        contextId: sql`${shares.id}`.mapWith(shares.id).as('contextId'),
+        rootId: sql`COALESCE(${spaceRoot.id}, 0)`.mapWith(spacesRoots.id).as('rootId')
       }) satisfies Record<keyof FileFavoriteLocation, any>
     const externalShareTargets = this.db
       .select({ id: shares.id, parentId: shares.parentId, externalPath: shares.externalPath })
@@ -302,11 +302,11 @@ export class FilesFavoritesQueries {
     return unionAll(directShareFiles, spaceRootShareFiles, externalShareFiles, externalSpaceRootFiles)
   }
 
-  async addFavorite(userId: number, fileId: number): Promise<void> {
+  async addFavorite(userId: string, fileId: string): Promise<void> {
     await this.db.insert(filesFavorites).values({ userId, fileId }).onDuplicateKeyUpdate({ set: { fileId } })
   }
 
-  async removeFavorite(userId: number, fileId: number): Promise<void> {
+  async removeFavorite(userId: string, fileId: string): Promise<void> {
     await this.db
       .delete(filesFavorites)
       .where(and(eq(filesFavorites.userId, userId), eq(filesFavorites.fileId, fileId)))

@@ -63,7 +63,7 @@ export class ShareRepositoryComponent {
   protected readonly repository = computed(() => {
     const share = this.share()
     let repository: ShareRepository
-    if (share.parent?.id || share.parent?.id === 0) {
+    if (share.parent?.id != null) {
       repository = {
         icon: SPACES_ICON.SHARES,
         label: share.parent.name,

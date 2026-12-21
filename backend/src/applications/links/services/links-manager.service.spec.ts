@@ -37,10 +37,10 @@ describe(LinksManager.name, () => {
   let spacesManagerMock: Mocked<SpacesManager>
   let authManagerMock: Mocked<AuthManager>
 
-  const identity: any = { id: 42, login: 'visitor' }
+  const identity: any = { id: '42', login: 'visitor' }
   const baseLink: any = {
     uuid: 'uuid-123',
-    user: { id: 7, login: 'john', isActive: true },
+    user: { id: '7', login: 'john', isActive: true },
     requireAuth: false,
     limitAccess: 0,
     nbAccess: 0,
@@ -253,7 +253,7 @@ describe(LinksManager.name, () => {
 
     it('authenticates and returns cookies when link targets a directory and user is different', async () => {
       const expiresAt = new Date(Date.now() + 3_600_000)
-      const link = { ...baseLink, requireAuth: false, expiresAt, user: { id: 7, login: 'john', isActive: true } }
+      const link = { ...baseLink, requireAuth: false, expiresAt, user: { id: '7', login: 'john', isActive: true } }
       linksQueriesMock.linkFromUUID.mockResolvedValueOnce(link)
 
       const loginDto: any = { token: 'jwt' }
@@ -274,7 +274,7 @@ describe(LinksManager.name, () => {
     })
 
     it('throws BAD_REQUEST when link is invalid', async () => {
-      const disabledLink = { ...baseLink, user: { id: 7, login: 'john', isActive: false } }
+      const disabledLink = { ...baseLink, user: { id: '7', login: 'john', isActive: false } }
       linksQueriesMock.linkFromUUID.mockResolvedValueOnce(disabledLink)
 
       await expect(service.linkAccess(identity, disabledLink.uuid, req, res)).rejects.toMatchObject({

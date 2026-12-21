@@ -5,7 +5,7 @@ import { FilesRecents } from './services/files-recents.service.js'
 describe(FilesRecentsController.name, () => {
   let filesRecentsController: FilesRecentsController
 
-  const fakeUser: any = { id: 1, login: 'john', role: 1 }
+  const fakeUser: any = { id: '1', login: 'john', role: 1 }
   const filesRecentsMock = { getRecents: vi.fn() }
 
   beforeAll(async () => {

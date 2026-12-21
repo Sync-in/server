@@ -9,7 +9,7 @@ import { userAvatarUrl } from '../../users/user.functions'
 import { NOTIFICATION_ICON } from '../notifications.constants'
 
 export class NotificationModel implements NotificationFromUser {
-  id: number
+  id: NotificationFromUser['id']
   fromUser: Owner & { avatarUrl: string }
   content: NotificationContent
   wasRead: boolean
@@ -23,7 +23,7 @@ export class NotificationModel implements NotificationFromUser {
   constructor(props: NotificationFromUser) {
     Object.assign(this, props)
     if (!this.fromUser) {
-      this.fromUser = { id: -1, login: null, email: null, fullName: 'Info', avatarUrl: null }
+      this.fromUser = { id: '-1', login: null, email: null, fullName: 'Info', avatarUrl: null }
     } else {
       this.fromUser.avatarUrl = userAvatarUrl(this.fromUser.login)
     }

@@ -34,6 +34,11 @@ export function isValidFileName(fileName: string) {
   }
 }
 
+export function isProvisionalId(id: string | null | undefined): boolean {
+  // File inode references and draft links use negative decimal IDs.
+  return id?.startsWith('-') === true
+}
+
 export function getFileNameNumbering(stem: string, incrementExistingSuffix: boolean) {
   const suffix = incrementExistingSuffix ? regExpNumberSuffix.exec(stem)?.[0] : undefined
   // Leave space for the suffix to grow by a digit.

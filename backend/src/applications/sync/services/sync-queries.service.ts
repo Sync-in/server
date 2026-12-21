@@ -8,7 +8,7 @@ import { CacheDecorator } from '../../../infrastructure/cache/cache.decorator.js
 import { Cache } from '../../../infrastructure/cache/cache.service.js'
 import { DB_TOKEN_PROVIDER } from '../../../infrastructure/database/constants.js'
 import type { DBSchema } from '../../../infrastructure/database/interfaces/database.interface.js'
-import { concatDistinctObjectsInArray, dbCheckAffectedRows, dbGetInsertedId } from '../../../infrastructure/database/utils.js'
+import { concatDistinctObjectsInArray, dbCheckAffectedRows, dbGetInsertedUnsignedId } from '../../../infrastructure/database/utils.js'
 import { childPathMatch, filePathSQL, files, replacePathPrefix } from '../../files/core/schemas/files.schema.js'
 import { shares } from '../../shares/schemas/shares.schema.js'
 import { spacesRoots } from '../../spaces/schemas/spaces-roots.schema.js'
@@ -31,7 +31,7 @@ export class SyncQueries {
     private readonly cache: Cache
   ) {}
 
-  async clientExistsForOwner(ownerId: number, clientId: string): Promise<boolean> {
+  async clientExistsForOwner(ownerId: string, clientId: string): Promise<boolean> {
     const [client] = await this.db
       .select({ id: syncClients.id })
       .from(syncClients)
@@ -40,7 +40,7 @@ export class SyncQueries {
     return !!client?.id
   }
 
-  async getOrCreateClient(ownerId: number, clientId: string, info: SyncClientInfo, ip: string): Promise<string> {
+  async getOrCreateClient(ownerId: string, clientId: string, info: SyncClientInfo, ip: string): Promise<string> {
     const client = await this.getClient(clientId, ownerId)
     if (client) {
       if (currentTimeStamp() < client.tokenExpiration) {
@@ -79,7 +79,7 @@ export class SyncQueries {
     }
   }
 
-  async getClient(clientId: string, ownerId?: number, token?: string): Promise<SyncClient | undefined> {
+  async getClient(clientId: string, ownerId?: string, token?: string): Promise<SyncClient | undefined> {
     const where: SQL[] = [
       eq(syncClients.id, clientId),
       ...(ownerId ? [eq(syncClients.ownerId, ownerId)] : []),
@@ -120,7 +120,7 @@ export class SyncQueries {
         createdAt: syncClients.createdAt,
         isCurrentClient: sql<boolean>`IF (${clientId} IS NOT NULL AND ${syncClients.id} = ${clientId}, 1, 0)`.mapWith(Boolean),
         paths: concatDistinctObjectsInArray(syncPaths.id, {
-          id: syncPaths.id,
+          id: sql`CAST(${syncPaths.id} AS CHAR)`,
           settings: syncPaths.settings,
           createdAt: syncPaths.createdAt
         })
@@ -132,7 +132,7 @@ export class SyncQueries {
       .orderBy(desc(syncClients.currentAccess))
   }
 
-  async deleteClient(ownerId: number, clientId: string) {
+  async deleteClient(ownerId: string, clientId: string) {
     dbCheckAffectedRows(
       await this.db
         .delete(syncClients)
@@ -159,7 +159,7 @@ export class SyncQueries {
       .where(eq(syncClients.id, client.id))
   }
 
-  getPaths(clientId: string): Promise<{ id: number; settings: SyncPathSettings; remotePath: string }[]> {
+  getPaths(clientId: string): Promise<{ id: string; settings: SyncPathSettings; remotePath: string }[]> {
     const shareFile: any = alias(files, 'shareFile')
     const spaceRootFile: any = alias(files, 'spaceRootFile')
     const shareFilePath = filePathSQL(shareFile)
@@ -222,7 +222,7 @@ export class SyncQueries {
   }
 
   @CacheDecorator(900)
-  async getPathSettings(clientId: string, pathId: number): Promise<SyncPathSettings | null> {
+  async getPathSettings(clientId: string, pathId: string): Promise<SyncPathSettings | null> {
     const [path] = await this.db
       .select({
         settings: syncPaths.settings
@@ -234,14 +234,14 @@ export class SyncQueries {
   }
 
   async createPath(clientId: string, dbProps: SyncDBProps, settings: SyncPathSettings): Promise<SyncPath['id']> {
-    return dbGetInsertedId(await this.db.insert(syncPaths).values({ clientId: clientId, settings: settings, ...dbProps } as SyncPath))
+    return dbGetInsertedUnsignedId(await this.db.insert(syncPaths).values({ clientId, settings, ...dbProps }))
   }
 
-  async deletePath(clientId: string, pathId: number): Promise<void> {
+  async deletePath(clientId: string, pathId: string): Promise<void> {
     dbCheckAffectedRows(await this.db.delete(syncPaths).where(and(eq(syncPaths.id, pathId), eq(syncPaths.clientId, clientId))), 1)
   }
 
-  async updatePathSettings(clientId: string, pathId: number, settings: SyncPathSettings) {
+  async updatePathSettings(clientId: string, pathId: string, settings: SyncPathSettings) {
     dbCheckAffectedRows(
       await this.db
         .update(syncPaths)
@@ -251,7 +251,7 @@ export class SyncQueries {
     )
   }
 
-  clearCachePathSettings(clientId: string, pathId: number): void {
+  clearCachePathSettings(clientId: string, pathId: string): void {
     this.cache.del(this.cache.genSlugKey(this.constructor.name, this.getPathSettings.name, clientId, pathId)).catch((e: Error) => console.error(e))
   }
 }

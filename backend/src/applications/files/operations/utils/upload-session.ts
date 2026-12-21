@@ -4,7 +4,7 @@ import { serverTemporaryEntryPrefix, serverTemporaryEntryUserId } from '../../co
 import { FILE_UPLOAD_SESSION } from '../constants/upload-session.js'
 
 // Temporary roots are flat and may contain several actors, so the basename carries both ownership and session identity.
-export function fileUploadSessionDirectoryName(userId: number, uploadId: string): string {
+export function fileUploadSessionDirectoryName(userId: string, uploadId: string): string {
   if (!isUuidV4(uploadId)) throw new Error('Upload identifier must be a UUID v4')
   return `${serverTemporaryEntryPrefix(userId)}${FILE_OPERATION.UPLOAD}-${uploadId}-${FILE_UPLOAD_SESSION.DIRECTORY_TARGET}`
 }

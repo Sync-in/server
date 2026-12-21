@@ -4,7 +4,6 @@ import type { UserModel } from '../../users/models/user.model.js'
 import { SPACE_ALIAS, SPACE_OPERATION, SPACE_PERMS_SEP, SPACE_REPOSITORY } from '../constants/spaces.js'
 import type { SpaceEnv } from '../models/space-env.model.js'
 import type { SpaceProps } from '../models/space-props.model.js'
-import type { SpaceRoot } from '../schemas/space-root.interface.js'
 
 export function havePermission(currentPermissions: string, mustHavePermission: SPACE_OPERATION): boolean {
   return currentPermissions.indexOf(mustHavePermission) > -1
@@ -21,7 +20,7 @@ export function haveSpacePermission(space: Partial<SpaceProps>, permission: SPAC
   return havePermission(space.permissions!, permission)
 }
 
-export function getEnvPermissions(space: SpaceEnv, root?: Partial<SpaceRoot>): string {
+export function getEnvPermissions(space: SpaceEnv, root?: Partial<Pick<NonNullable<SpaceEnv['root']>, 'id' | 'permissions'>>): string {
   /* In a root space, we have to intersect the space & the root permissions */
   if (root?.id && typeof root?.permissions === 'string') {
     return intersectPermissions(space.permissions, root.permissions)

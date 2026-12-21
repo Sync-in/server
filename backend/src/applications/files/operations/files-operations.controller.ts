@@ -153,7 +153,7 @@ export class FilesOperationsController {
   }
 
   @Get(`${FILES_ROUTE.OPERATION}/${FILE_OPERATION.GET_PROPS}/*`)
-  async getProps(@GetSpace() space: SpaceEnv): Promise<FilePropsWithPermissions> {
+  getProps(@GetSpace() space: SpaceEnv): Promise<FilePropsWithPermissions> {
     return this.filesMethods.getProps(space)
   }
 

@@ -38,7 +38,7 @@ describe(CollaboraOnlineManager.name, () => {
   const saveEditorFile = vi.fn<FilesVersions['saveEditorFile']>().mockResolvedValue(undefined)
 
   const mockUser: UserModel = {
-    id: 1,
+    id: '1',
     login: 'testuser',
     email: 'test@example.com',
     fullName: 'Test User',
@@ -53,9 +53,8 @@ describe(CollaboraOnlineManager.name, () => {
     url: '/files/document.docx',
     envPermissions: '',
     dbFile: {
-      id: 1,
       path: '/document.docx',
-      ownerId: 1,
+      ownerId: '1',
       name: 'document.docx'
     }
   } as unknown as SpaceEnv
@@ -255,10 +254,10 @@ describe(CollaboraOnlineManager.name, () => {
         envPermissions: SPACE_OPERATION.MODIFY
       } as unknown as SpaceEnv
 
-      const mockLock = { userId: 2, options: { lockToken: 'token-123' } }
+      const mockLock = { userId: '2', options: { lockToken: 'token-123' } }
       const mockFileLockProps: FileLockProps = {
         owner: {
-          id: 2,
+          id: '2',
           login: 'otheruser',
           email: 'other@example.com',
           fullName: 'Other User'

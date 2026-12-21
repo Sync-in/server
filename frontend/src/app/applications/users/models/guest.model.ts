@@ -5,7 +5,7 @@ import { isUserTemporarilyLocked, userAvatarUrl } from '../user.functions'
 import { MemberModel } from './member.model'
 
 export class GuestUserModel implements GuestUser {
-  id: number
+  id: GuestUser['id']
   login: string
   email: string
   firstName: string

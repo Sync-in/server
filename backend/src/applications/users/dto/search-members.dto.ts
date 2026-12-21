@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { integerNumberSchema } from '../../../configuration/config.schema.js'
+import { unsignedBigIntIdSchema } from '../../../infrastructure/database/identifiers.js'
 
 export const searchMembersSchema = z.object({
   search: z
@@ -8,8 +8,8 @@ export const searchMembersSchema = z.object({
     .toLowerCase()
     .nullable()
     .transform((value) => value ?? ''),
-  ignoreUserIds: z.array(integerNumberSchema).nullish(),
-  ignoreGroupIds: z.array(integerNumberSchema).nullish(),
+  ignoreUserIds: z.array(unsignedBigIntIdSchema).nullish(),
+  ignoreGroupIds: z.array(unsignedBigIntIdSchema).nullish(),
   onlyUsers: z.boolean().nullish().default(false),
   onlyGroups: z.boolean().nullish().default(false),
   excludePersonalGroups: z.boolean().nullish().default(false),

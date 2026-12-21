@@ -33,7 +33,7 @@ describe(FilesOperations.name, () => {
   const getFileProps = vi.fn<SpaceEnv['getFileProps']>()
   const spaceEnv = new SpaceEnv(
     {
-      id: 1,
+      id: '1',
       alias: 'project',
       name: 'project',
       repository: SPACE_REPOSITORY.FILES,
@@ -106,7 +106,7 @@ describe(FilesOperations.name, () => {
 
   it('should validate the target before returning its properties and permissions', async () => {
     const props = {
-      id: -1,
+      id: '-1',
       path: '.',
       name: 'file.txt',
       isDir: false,
@@ -126,7 +126,7 @@ describe(FilesOperations.name, () => {
 
   it('should expose the visible root metadata returned by the space environment', async () => {
     const props = {
-      id: -1,
+      id: '-1',
       path: 'storage',
       name: 'internal.md',
       isDir: false,

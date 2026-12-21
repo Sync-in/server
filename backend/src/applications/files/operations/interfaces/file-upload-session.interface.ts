@@ -43,7 +43,7 @@ export type FileUploadSessionState = (typeof FILE_UPLOAD_SESSION_STATE)[keyof ty
 
 export interface FileUploadSessionStatus {
   // Used by the sync client to update its remote snapshot after publication.
-  ino?: number
+  ino?: string
   offset: number
   size: number
   state: FileUploadSessionState

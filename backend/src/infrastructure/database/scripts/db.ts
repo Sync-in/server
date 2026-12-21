@@ -13,6 +13,6 @@ export async function getDB() {
     )
   }
 
-  const client = await createConnection(mysqlUrl)
+  const client = await createConnection({ uri: mysqlUrl, supportBigNumbers: true })
   return drizzle({ client, schema: { ...schema }, mode: 'default' })
 }

@@ -65,7 +65,7 @@ import { AdminService } from '../../../admin/admin.service'
 })
 export class SpaceDialogComponent implements OnInit {
   @Input({ required: true }) space: SpaceModel = new SpaceModel({
-    id: 0,
+    id: '',
     name: '',
     createdAt: new Date(),
     enabled: true,
@@ -193,8 +193,9 @@ export class SpaceDialogComponent implements OnInit {
     this.loading.set(true)
     this.submitted.set(true)
     if (this.confirmDeletion()) {
-      if (this.space.id === 0) {
+      if (this.space.id === '') {
         this.layout.closeDialog()
+        return
       }
       this.spacesService.deleteSpace(this.space.id, { deleteNow: true }).subscribe({
         next: () => {
@@ -208,7 +209,7 @@ export class SpaceDialogComponent implements OnInit {
         }
       })
     } else {
-      if (this.space.id === 0) {
+      if (this.space.id === '') {
         this.spacesService.createSpace(this.space).subscribe({
           next: (space: SpaceModel) => {
             this.loading.set(false)
@@ -243,7 +244,7 @@ export class SpaceDialogComponent implements OnInit {
   }
 
   cantSubmit() {
-    const canDeleteWithoutManagers = this.confirmDeletion() && this.space.id !== 0 && this.user.isAdmin
+    const canDeleteWithoutManagers = this.confirmDeletion() && this.space.id !== '' && this.user.isAdmin
     return this.submitted() || !this.space.name || (!this.space.managers.length && !canDeleteWithoutManagers)
   }
 

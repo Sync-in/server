@@ -36,8 +36,8 @@ import { FilesVersionStore } from './files-version-store.service.js'
 import { FilesVersions } from './files-versions.service.js'
 
 describe(FilesVersionStore.name, () => {
-  const user = { id: 1, login: 'alice', fullName: 'Alice', email: 'alice@example.test' } as UserModel
-  const shareExternalId = 1
+  const user = { id: '1', login: 'alice', fullName: 'Alice', email: 'alice@example.test' } as UserModel
+  const shareExternalId = '1'
   const { spacesPath } = configuration.applications.files
   const { enabled, minFreeSpace, retention } = configuration.applications.files.versions
   const historyChanged = { status: 409, response: { message: 'The revision history changed during deletion', code: FILE_VERSION_HISTORY_CHANGED } }
@@ -485,7 +485,7 @@ describe(FilesVersionStore.name, () => {
 
   it('keeps the tracked author and write time after deleting the last revision and running daily cleanup', async () => {
     const [revisionId] = await createRevisions(historyPath, originalNode, 1)
-    const actor = new UserModel({ id: 2, login: 'bob', firstName: 'Bob', email: 'bob@example.test' })
+    const actor = new UserModel({ id: '2', login: 'bob', firstName: 'Bob', email: 'bob@example.test' })
     const nodePath = path.join(historyPath, 'node.json')
 
     await store.deleteRevision(actor, space, revisionId)
@@ -803,7 +803,7 @@ describe(FilesVersionStore.name, () => {
   it('scans a canonical external store once when a share and a space both reference it', async () => {
     const aliasPath = path.join(root, 'alias')
     await fs.symlink(root, aliasPath, 'dir')
-    spacesQueries.spacesQuotaPaths.mockResolvedValue([{ id: 2, alias: 'team', externalPaths: [aliasPath] }])
+    spacesQueries.spacesQuotaPaths.mockResolvedValue([{ id: '2', alias: 'team', externalPaths: [aliasPath] }])
     sharesQueries.sharesQuotaExternalPaths.mockResolvedValue([{ id: shareExternalId, externalPath: root }])
     const pruneRepository = vi.spyOn(store, 'pruneRepository')
     try {
@@ -863,10 +863,10 @@ describe(FilesVersionStore.name, () => {
     const aliasFile = path.join(aliasPath, path.basename(filePath))
     const externalSpace = {
       ...space,
-      id: 2,
+      id: '2',
       inSharesRepository: false,
       realPath: aliasFile,
-      dbFile: { spaceId: 2, spaceExternalRootId: 3 },
+      dbFile: { spaceId: '2', spaceExternalRootId: '3' },
       root: { ...space.root, externalPath: aliasPath }
     } as SpaceEnv
 
@@ -934,10 +934,12 @@ describe(FilesVersionStore.name, () => {
   })
 
   it('replays a repository-relative move after the native repository is renamed', async () => {
-    const repository = { type: 'space', id: 11, alias: 'original' } as const
+    const repository = { type: 'space', id: '9007199254740993', alias: 'original' } as const
     const source = store.resolveTarget({ ...repository, relativePath: 'file.txt' })
     const destination = store.resolveTarget({ ...repository, relativePath: 'file.txt', inTrash: true })
     if (!source || !destination) throw new Error('Missing native move targets')
+    expect(source.location).toMatchObject({ id: repository.id })
+    expect(source.quotaEventKey).toBe(genQuotaCacheKey(repository.id, FILE_REPOSITORY.SPACE, true))
     await fs.mkdir(path.dirname(source.sourcePath), { recursive: true })
     await fs.mkdir(path.dirname(destination.sourcePath), { recursive: true })
     await fs.writeFile(source.sourcePath, 'old')
@@ -961,7 +963,7 @@ describe(FilesVersionStore.name, () => {
 
       await fs.rename(source.sourcePath, destination.sourcePath)
       await fs.rename(source.storeAnchor, SpaceModel.getHomePath('renamed'))
-      const renamed = store.resolveTarget({ ...repository, id: 12, alias: 'renamed', relativePath: 'file.txt', inTrash: true })
+      const renamed = store.resolveTarget({ ...repository, id: '9007199254740994', alias: 'renamed', relativePath: 'file.txt', inTrash: true })
       if (!renamed) throw new Error('Missing renamed move target')
       await store.recoverMovesBeforeMutation(renamed)
 
@@ -1472,12 +1474,12 @@ describe(FilesVersionStore.name, () => {
   it.each(['rename', 'EXDEV'])('moves an external history to its space trash and back (%s)', async (moveMethod) => {
     const externalScope = {
       ...space,
-      id: 11,
+      id: '11',
       alias: 'project',
       inFilesRepository: true,
       inSharesRepository: false,
-      root: { ...space.root, id: 22, alias: 'archive', externalPath: root },
-      dbFile: { ownerId: null, spaceId: 11, spaceExternalRootId: 22, shareExternalId: null, path: path.basename(filePath), inTrash: false }
+      root: { ...space.root, id: '22', alias: 'archive', externalPath: root },
+      dbFile: { ownerId: null, spaceId: '11', spaceExternalRootId: '22', shareExternalId: null, path: path.basename(filePath), inTrash: false }
     } as SpaceEnv
     const trashScope = {
       ownerId: null,
@@ -1546,7 +1548,7 @@ describe(FilesVersionStore.name, () => {
     const source = await store.target(user, space, filePath)
     const trashRelativePath = path.join('archive', path.basename(filePath))
     const trashPath = path.join(SpaceModel.getTrashPath('project'), trashRelativePath)
-    const destination = store.resolveTrashTarget({ spaceId: 11, path: trashRelativePath, inTrash: true }, trashPath)
+    const destination = store.resolveTrashTarget({ spaceId: '11', path: trashRelativePath, inTrash: true }, trashPath)
     if (!source || !destination) throw new Error('Missing external trash transfer target')
     await fs.mkdir(path.dirname(trashPath), { recursive: true })
     const [revisionId] = await createRevisions(historyPath, originalNode, 1)
@@ -1572,7 +1574,7 @@ describe(FilesVersionStore.name, () => {
     // Abandoned transfers still need cleanup when versioning is disabled.
     Object.assign(store, { enabled: false })
     configuration.applications.files.versions.retention = { mode: 'limits', maxVersionsPerFile: 1, maxVersionAgeDays: 0 }
-    spacesQueries.spacesQuotaPaths.mockResolvedValue([{ id: 11, alias: 'project', externalPaths: [root] }])
+    spacesQueries.spacesQuotaPaths.mockResolvedValue([{ id: '11', alias: 'project', externalPaths: [root] }])
     await scheduler.pruneRepositories()
     await expect(fs.stat(staging)).resolves.toBeDefined()
     await expect(fs.stat(partialCopy)).resolves.toBeDefined()
@@ -1598,9 +1600,9 @@ describe(FilesVersionStore.name, () => {
     const destinationPath = path.join(destinationRoot, 'destination.txt')
     const destinationSpace = {
       ...space,
-      id: shareExternalId + 1,
+      id: '2',
       realPath: destinationPath,
-      dbFile: { shareExternalId: shareExternalId + 1 },
+      dbFile: { shareExternalId: '2' },
       root: { ...space.root, externalPath: destinationRoot }
     } as SpaceEnv
     const destination = await store.target(user, destinationSpace, destinationPath)
@@ -1651,9 +1653,9 @@ describe(FilesVersionStore.name, () => {
     const sourcePath = path.join(SpaceModel.getTrashPath('project'), folder)
     const destinationPath = path.join(SpaceModel.getFilesPath('other-space'), folder)
     const replacedPath = path.join(SpaceModel.getTrashPath('other-space'), folder)
-    const sourceScope = { spaceId: 11, path: folder, inTrash: true }
-    const destinationScope = { id: 12, alias: 'other-space', dbFile: { spaceId: 12, path: folder, inTrash: false } } as SpaceEnv
-    const replacedScope = { spaceId: 12, path: folder, inTrash: true }
+    const sourceScope = { spaceId: '11', path: folder, inTrash: true }
+    const destinationScope = { id: '12', alias: 'other-space', dbFile: { spaceId: '12', path: folder, inTrash: false } } as SpaceEnv
+    const replacedScope = { spaceId: '12', path: folder, inTrash: true }
     const source = store.resolveTrashTarget(sourceScope, sourcePath)
     const destination = await store.target(user, destinationScope, destinationPath)
     const replaced = store.resolveTrashTarget(replacedScope, replacedPath)

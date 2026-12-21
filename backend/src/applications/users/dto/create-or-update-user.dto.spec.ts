@@ -59,7 +59,7 @@ describe('user schemas', () => {
 
   it('accepts large integer quotas and member ids without changing their values', () => {
     const largeInteger = 2 ** 53
-    const properties = { storageQuota: largeInteger, groups: [largeInteger], managers: [largeInteger] }
+    const properties = { storageQuota: largeInteger, groups: ['9007199254740993'], managers: ['9007199254740993'] }
     const user = createUserSchema.parse({
       login: 'user',
       email: 'user@example.test',

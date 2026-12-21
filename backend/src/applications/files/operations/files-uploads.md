@@ -13,21 +13,19 @@ transport-specific publication and recovery semantics.
 | --------------------------------------------- | -------------- | ------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
 | Web client, small files and directory batches | Multipart      | One request can contain many files; the client batches payloads according to `maxChunkSize`                  | No persistent byte offset                                                                          | `FilesManager.saveMultipart()`                       |
 | Web client, files larger than `maxChunkSize`  | Upload session | One initial `POST` or `PUT`, followed by sequential `PATCH` requests                                         | Persistent `uploadId`, authoritative offset through `HEAD`, explicit cancellation through `DELETE` | `FilesUploadSessionManager`                          |
-| Legacy desktop compatibility path             | Single stream  | One `application/octet-stream` request per file                                                              | The complete file is retried after an ambiguous failure                                            | `SyncManager.upload()` → `FilesManager.saveStream()` |
 | Desktop synchronization upload-session API    | Upload session | Raw file bytes in fast mode; file bytes followed by a binary SHA-512/256 digest in secure mode                     | Persistent `uploadId`, staged offset, and secure-mode validated offset                           | `FilesUploadSessionManager`                          |
-| WebDAV `PUT`                                  | Single stream  | One stream per destination; ranged `PUT` can append from the current file size                               | Optional `Content-Range` checkpoint                                                                | `WebdavMethods.put()` → `FilesManager.saveStream()`  |
+| WebDAV `PUT`                                  | Single stream  | One stream per destination; ranged `PUT` can append from the current file size                               | Optional `Content-Range` checkpoint                                                                | `WebDAVMethods.put()`                                |
 
-Multipart is optimized for batching many small files without one HTTP request per file. Single-stream uploads preserve compatibility with standard
-protocols such as WebDAV and with legacy desktop synchronization clients. Upload sessions add persistent recovery state for updated desktop clients
-and for large or explicitly chunked web files.
+Multipart is optimized for batching many small files without one HTTP request per file. WebDAV uploads stream one file at a time. Upload sessions
+provide persistent recovery state for desktop synchronization uploads and for large or explicitly chunked web files.
 
 Multipart and single-stream uploads use `UploadStreamLimiter`. Upload sessions apply equivalent size and quota checks from their persisted manifest
 and current payload offset. All quota checks use the current cached snapshot; quota capacity is not reserved atomically between concurrent uploads.
 
 ### Protocol-specific flows outside upload sessions
 
-Upload sessions cover large file transfers initiated by the bundled web and desktop synchronization clients. Other bounded file-ingress paths retain
-the request model imposed by their caller or protocol:
+Upload sessions cover desktop synchronization uploads and large web file transfers. Other bounded file-ingress paths retain the request model
+imposed by their caller or protocol:
 
 - Direct web content saves, including editable viewers and draw.io document creation, always use the multipart endpoint. They do not select a transport
   from `maxChunkSize` and have no persistent recovery offset.
@@ -51,7 +49,6 @@ It does not imply `fsync` durability, resumability, or an all-or-nothing transac
 | Web client, small files and directory batches      | Every multipart part (`POST`, `PUT`, and `PATCH`) is written to a `server-user-<id>-upload-*` file on the target storage     | `POST` moves the staged file with overwrite disabled while holding the exclusive destination lock. `PUT` and `PATCH` move it with overwrite enabled. A batch is committed per file, not as one transaction. |
 | Web upload-session API                             | Every chunk is appended to the session's `payload.part` file                                                                 | The declared size is verified before publication. The persistent `uploadId` and authoritative offset provide recovery before publication.                                                                  |
 | Desktop synchronization upload-session API         | Fast chunks are appended raw; secure chunks consume a 32-byte checksum suffix that is never stored in `payload.part`          | Fast publication follows the staged offset directly. Secure publication requires both staged and validated offsets to reach the declared size.                                                            |
-| Legacy desktop compatibility path                   | The complete stream is written to a managed `server-user-<id>-upload-*` file                                                 | Its declared size and optional checksum are validated before publication. The hidden staging has no legacy inter-run checkpoint, so an ambiguous failure retries the complete file.                          |
 | WebDAV complete `PUT` replacing an existing file   | The complete stream is staged when no `Content-Range` is present and the destination already exists                          | The previous destination remains unchanged if streaming fails.                                                                                                                                              |
 | WebDAV complete `PUT` creating a new file          | No staging                                                                                                                   | The request writes directly to the destination. A process failure can leave a partial file, but a later `PUT` may replace it.                                                                               |
 | WebDAV ranged `PUT`                                | No staging by design                                                                                                         | The partial destination is the `Content-Range` checkpoint used for append-only resumption.                                                                                                                  |
@@ -60,9 +57,8 @@ Transports with a resumable checkpoint retain that state instead of deleting it 
 payload until the client resumes, explicitly cancels the session, or scheduled expiration removes it. Ranged WebDAV uploads keep the partial
 destination as their append-only checkpoint.
 
-Non-recoverable staged uploads, including the legacy desktop compatibility path, multipart requests, and complete WebDAV overwrites, attempt to remove
-their temporary file immediately after an error. Cleanup is best-effort: if deletion fails or the process stops first, scheduled temporary-file cleanup
-removes managed `server-user-<id>-*` artifacts after expiration.
+After a multipart upload or complete WebDAV overwrite fails, the server attempts to remove its temporary file immediately. If deletion fails or the
+process stops first, scheduled temporary-file cleanup removes managed `server-user-<id>-*` artifacts after expiration.
 
 `temporaryRootFromSpace()` selects a temporary root on the destination storage. Uploads that allow overwriting publish the staged file
 with a same-filesystem atomic rename. The previous file stays in place until the rename succeeds. A cross-filesystem rename returns
@@ -272,8 +268,8 @@ requests and pending recovery delays without issuing `DELETE`; the persisted ses
 through `HEAD`, resume it, or discard it if it has become stale. The upload service owns ambiguous-response recovery; the authentication interceptor
 skips its generic unavailable retry for upload-session requests.
 
-The desktop synchronization client uses the synchronization upload-session API when the token response advertises `capabilities.transfers`.
-It persists the upload identifier, immutable file metadata, local source inode, and logical chunk size with the existing incomplete-transfer snapshot.
+The protocol v3 client uses the synchronization upload-session API and reads `server.files.transfers.maxChunkSize` from the token response. It persists
+the upload identifier, immutable file metadata, local source inode, and logical chunk size with the existing incomplete-transfer snapshot.
 The inode is used only to reject a replaced local source; remote publication reconciliation does not compare local and server inodes. The server
 remains authoritative for both the staged and validated offsets after a restart. During one attempt the client pins a single source file handle for
 all data chunks, so replacing the local path cannot mix two source versions. It closes that handle on every exit; in-place writes to the same inode
@@ -291,9 +287,3 @@ staging is ahead, the next request continues from the staged offset but its dige
 With chunking enabled, secure recovery rereads at most one logical chunk on the backend; when chunking is disabled the one logical chunk can be the
 complete file. Transport failures, busy sessions, quota errors, and interrupted runs keep resumable state. A secure-mode checksum mismatch and other
 non-resumable request errors cancel it.
-
-Servers that do not advertise this capability continue to use the legacy single-request `application/octet-stream` route, which preserves compatibility
-with older servers. On the current backend that route also writes into managed staging. A ranged request without a managed checkpoint is evaluated
-against empty staging, so a nonzero offset is rejected. New clients select upload sessions only from the advertised capability. The synchronization
-session endpoint is outside the legacy `/operation/*` wildcard so existing clients can still synchronize real paths named
-`upload-session/<uuid>/...`.

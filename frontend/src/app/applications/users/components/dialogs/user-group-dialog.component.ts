@@ -34,7 +34,7 @@ export class UserGroupDialogComponent implements OnInit {
   ngOnInit() {
     if (!this.originalGroup?.id) {
       this.group = new MemberModel({
-        id: 0,
+        id: '',
         name: '',
         description: '',
         createdAt: null,
@@ -61,7 +61,7 @@ export class UserGroupDialogComponent implements OnInit {
   onSubmit() {
     this.loading.set(true)
     this.submitted.set(true)
-    if (this.group.id === 0) {
+    if (!this.group.id) {
       // create
       this.userService.createPersonalGroup(this.makeDto(true)).subscribe({
         next: (g: MemberModel) => {

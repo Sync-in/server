@@ -39,7 +39,7 @@ describe(AuthManager.name, () => {
 
   it.each([false, true])('should reject API token issuance for a link user (refresh: %s)', async (refresh) => {
     const user = new UserModel({
-      id: 1,
+      id: '1',
       login: 'link',
       language: 'en',
       role: USER_ROLE.LINK,
@@ -56,7 +56,7 @@ describe(AuthManager.name, () => {
 
   it('should preserve the authentication method in cookies and response user', async () => {
     const user = new UserModel({
-      id: 1,
+      id: '1',
       login: 'alice',
       email: 'alice@example.com',
       firstName: 'Alice',
@@ -85,7 +85,7 @@ describe(AuthManager.name, () => {
 
   it('should preserve the authentication method when refreshing cookies', async () => {
     const user = new UserModel({
-      id: 1,
+      id: '1',
       login: 'alice',
       email: 'alice@example.com',
       firstName: 'Alice',
@@ -112,7 +112,7 @@ describe(AuthManager.name, () => {
 
   describe('link session bounded by the link expiration', () => {
     const linkUser = () =>
-      new UserModel({ id: 5, login: 'guest', language: 'en', role: USER_ROLE.LINK, preferences: { showHiddenFiles: false } } as any)
+      new UserModel({ id: '5', login: 'guest', language: 'en', role: USER_ROLE.LINK, preferences: { showHiddenFiles: false } } as any)
 
     it('caps every token and cookie to the link expiration when it is sooner than the configured lifetimes', async () => {
       vi.useFakeTimers()
@@ -195,7 +195,7 @@ describe(AuthManager.name, () => {
   })
 
   describe('access and CSRF bounded by the remaining session on refresh', () => {
-    const refreshingUser = (exp: number) => new UserModel({ id: 1, login: 'alice', language: 'en', role: USER_ROLE.USER, exp })
+    const refreshingUser = (exp: number) => new UserModel({ id: '1', login: 'alice', language: 'en', role: USER_ROLE.USER, exp })
 
     it('caps the access and CSRF cookies to the remaining refresh lifetime when refreshing near expiration', async () => {
       vi.useFakeTimers()

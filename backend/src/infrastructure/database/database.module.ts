@@ -23,7 +23,8 @@ import * as schema from './schema.js'
           connection: 'pool',
           config: {
             uri: configuration.mysql.url,
-            connectionLimit: 10
+            connectionLimit: 10,
+            supportBigNumbers: true
           }
         },
         config: {

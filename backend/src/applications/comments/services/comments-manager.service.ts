@@ -40,11 +40,11 @@ export class CommentsManager {
       throw new HttpException('Not supported on this kind of location', HttpStatus.BAD_REQUEST)
     }
     const fileId = await this.getFileId(space, createCommentDto.fileId)
-    const commentId: number = await this.commentQueries.createComment(user.id, fileId, createCommentDto.content)
+    const commentId = await this.commentQueries.createComment(user.id, fileId, createCommentDto.content)
     this.notify(user, fileId, space, createCommentDto.content).catch((e: Error) =>
       this.logger.error({ tag: this.createComment.name, msg: toErrorMessage(e) })
     )
-    return (await this.commentQueries.getComments(user.id, space.dbFile?.ownerId === user.id, null, commentId))[0]
+    return this.getCommentOrThrow(user, space, commentId)
   }
 
   async updateComment(user: UserModel, space: SpaceEnv, updateCommentDto: CreateOrUpdateCommentDto): Promise<Comment> {
@@ -59,7 +59,7 @@ export class CommentsManager {
     if (!(await this.commentQueries.updateComment(user.id, updateCommentDto.commentId!, updateCommentDto.fileId, updateCommentDto.content))) {
       throw new HttpException('Unable to update', HttpStatus.INTERNAL_SERVER_ERROR)
     }
-    return (await this.commentQueries.getComments(user.id, space.dbFile?.ownerId === user.id, null, updateCommentDto.commentId))[0]
+    return this.getCommentOrThrow(user, space, comment.id)
   }
 
   async deleteComment(user: UserModel, space: SpaceEnv, deleteCommentDto: DeleteCommentDto): Promise<void> {
@@ -72,9 +72,17 @@ export class CommentsManager {
     }
   }
 
-  private async getFileId(space: SpaceEnv): Promise<number | undefined>
-  private async getFileId(space: SpaceEnv, fileId: number): Promise<number>
-  private async getFileId(space: SpaceEnv, fileId?: number): Promise<number | undefined> {
+  private async getCommentOrThrow(user: UserModel, space: SpaceEnv, commentId: Comment['id']): Promise<Comment> {
+    const [comment] = await this.commentQueries.getComments(user.id, space.dbFile?.ownerId === user.id, null, commentId)
+    if (!comment) {
+      throw new HttpException('Comment not found', HttpStatus.NOT_FOUND)
+    }
+    return comment
+  }
+
+  private async getFileId(space: SpaceEnv): Promise<string | undefined>
+  private async getFileId(space: SpaceEnv, fileId: string): Promise<string>
+  private async getFileId(space: SpaceEnv, fileId?: string): Promise<string | undefined> {
     if (!(await isPathExists(space.realPath))) {
       throw new HttpException('Location not found', HttpStatus.NOT_FOUND)
     }
@@ -92,7 +100,7 @@ export class CommentsManager {
     return this.commentQueries.getRecentsFromUser(user, limit)
   }
 
-  private async notify(fromUser: UserModel, fileId: number, space: SpaceEnv, comment: string): Promise<void> {
+  private async notify(fromUser: UserModel, fileId: string, space: SpaceEnv, comment: string): Promise<void> {
     const members: UserMailNotification[] = await this.commentQueries.membersToNotify(fromUser.id, fileId)
     if (!members.length) {
       return

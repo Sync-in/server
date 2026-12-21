@@ -19,7 +19,7 @@ import { FilesTasksManager } from '../tasks/services/files-tasks-manager.service
 import { FilesVersions } from '../versions/services/files-versions.service.js'
 
 const DESTINATION = 'files/personal/upload-session-e2e.bin'
-const USER = { id: 1, login: 'upload-session-e2e' }
+const USER = { id: '1', login: 'upload-session-e2e' }
 
 describe('File upload sessions (e2e)', () => {
   const originalMaxUploadSize = configuration.applications.files.transfers.maxUploadSize

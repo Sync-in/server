@@ -19,9 +19,9 @@
   @for (n of store.notifications(); track n.id) {
     <div class="mb-1 app-small-card rounded no-select" [class.bg-soft-warning]="n.soonRead" #notificationsHtml>
       <div class="d-flex px-2 pt-2 pb-1">
-        <app-user-avatar class="me-1" [user]="n.fromUser" [width]="24" [height]="24" [unknownUserAsInfo]="n.fromUser.id === -1"></app-user-avatar>
+        <app-user-avatar class="me-1" [user]="n.fromUser" [width]="24" [height]="24" [unknownUserAsInfo]="n.fromUser.id === '-1'"></app-user-avatar>
         <div class="align-self-center">
-          @if (n.fromUser.id === -1) {
+          @if (n.fromUser.id === '-1') {
             <b l10nTranslate>{{ n.fromUser.fullName }}</b>
           } @else {
             <b>{{ n.fromUser.fullName }}</b>

@@ -40,12 +40,12 @@ describe(LinksController.name, () => {
 
   describe('linkValidation', () => {
     it('should call LinksManager.linkValidation with provided user and uuid and return its result', async () => {
-      const user = { id: 123, login: 'john' } as any
+      const user = { id: '123', login: 'john' } as any
       const uuid = 'test-uuid-1'
       const expected = {
         error: true,
         ok: true,
-        link: { id: 1, uuid, name: 'My Link' }
+        link: { id: '1', uuid, name: 'My Link' }
       } as any
 
       linksManager.linkValidation.mockResolvedValue(expected)
@@ -60,7 +60,7 @@ describe(LinksController.name, () => {
 
   describe('linkAccess', () => {
     it('should forward to LinksManager.linkAccess and return a StreamableFile', async () => {
-      const user = { id: 42 } as any
+      const user = { id: '42' } as any
       const uuid = 'test-uuid-2'
       const req = {} as any
       const res = {} as any
@@ -76,7 +76,7 @@ describe(LinksController.name, () => {
     })
 
     it('should forward to LinksManager.linkAccess and return a LoginResponseDto', async () => {
-      const user = { id: 43 } as any
+      const user = { id: '43' } as any
       const uuid = 'test-uuid-3'
       const req = {} as any
       const res = {} as any
@@ -94,7 +94,7 @@ describe(LinksController.name, () => {
 
   describe('linkAuthentication', () => {
     it('should call LinksManager.linkAuthentication with provided params and return its result', async () => {
-      const user = { id: 7 } as any
+      const user = { id: '7' } as any
       const uuid = 'test-uuid-4'
       const body = { password: 'secret' } as any
       const req = {} as any
