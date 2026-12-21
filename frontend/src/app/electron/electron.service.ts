@@ -1,10 +1,6 @@
 import { effect, inject, Injectable } from '@angular/core'
-import type { SyncClientAuthDto } from '@sync-in-server/backend/src/applications/sync/dtos/sync-client-auth.dto'
-import type {
-  SyncClientAuthCookie,
-  SyncClientAuthenticatedRegistration,
-  SyncClientAuthRegistration
-} from '@sync-in-server/backend/src/applications/sync/interfaces/sync-client-auth.interface'
+import type { SyncClientAuthenticatedRegistration } from '@sync-in-server/backend/src/applications/sync/interfaces/sync-client-auth.interface'
+import type { LoginResponseDto } from '@sync-in-server/backend/src/authentication/dto/login-response.dto'
 import { OAuthDesktopPortParam } from '@sync-in-server/backend/src/authentication/providers/oidc/auth-oidc-desktop.constants'
 import { from, map, Observable } from 'rxjs'
 import { NotificationModel } from '../applications/notifications/models/notification.model'
@@ -76,7 +72,7 @@ export class Electron {
     return undefined
   }
 
-  authenticate(): Observable<SyncClientAuthCookie | SyncClientAuthDto> {
+  authenticate(): Observable<LoginResponseDto> {
     return from(this.authenticateWithDesktop())
   }
 
@@ -87,19 +83,8 @@ export class Electron {
     )
   }
 
-  externalRegister(externalAuth: SyncClientAuthRegistration): Observable<boolean> {
-    // The registration has already been completed on the server, and the client must be updated accordingly.
-    return from(this.invoke(EVENT.SERVER.REGISTRATION, null, externalAuth)).pipe(
-      map((e: { ok: boolean; msg?: string }) => {
-        if (!e.ok) console.error(`${this.externalRegister.name} - ${e.msg}`)
-        return e.ok
-      })
-    )
-  }
-
   registerAuthenticatedClient(): Observable<SyncClientAuthenticatedRegistration> {
-    // Updated desktops complete /register/auth in the main process and only expose
-    // the non-sensitive client id to this renderer.
+    // The main process completes /register/auth and returns the client id to this renderer.
     return from(this.invoke(EVENT.SERVER.REGISTRATION_AUTH))
   }
 
@@ -183,30 +168,16 @@ export class Electron {
       .catch(console.error)
   }
 
-  private async authenticateWithDesktop(): Promise<SyncClientAuthCookie | SyncClientAuthDto> {
-    try {
-      // Updated desktops authenticate the server session in the main process and return the cookie auth payload.
-      const auth = await this.invoke(EVENT.SERVER.AUTHENTICATION_COOKIE)
-      if (this.isServerAuthenticationErrorResponse(auth)) {
-        throw new Error(auth.error)
-      }
-      return auth
-    } catch (e) {
-      if (this.secureDesktopAuthUnsupported(e, EVENT.SERVER.AUTHENTICATION_COOKIE)) {
-        // Transitional fallback for older desktops that still expose the raw client credential.
-        return await this.invoke(EVENT.SERVER.AUTHENTICATION)
-      }
-      throw e
+  private async authenticateWithDesktop(): Promise<LoginResponseDto> {
+    const auth = await this.invoke(EVENT.SERVER.AUTHENTICATION_COOKIE)
+    if (this.isServerAuthenticationErrorResponse(auth)) {
+      throw new Error(auth.error)
     }
+    return auth
   }
 
   private isServerAuthenticationErrorResponse(response: unknown): response is ServerAuthenticationErrorResponse {
     return !!response && typeof response === 'object' && typeof (response as ServerAuthenticationErrorResponse).error === 'string'
-  }
-
-  private secureDesktopAuthUnsupported(e: unknown, channel: string): boolean {
-    const message = e instanceof Error ? e.message : String(e)
-    return message.includes(`Unauthorized ipcRenderer.invoke channel: ${channel}`) || message.includes(`No handler registered for '${channel}'`)
   }
 
   private updateSyncMenuIcon() {
