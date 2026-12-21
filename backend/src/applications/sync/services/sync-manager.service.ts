@@ -8,20 +8,31 @@ import {
   StreamableFile
 } from '@nestjs/common'
 import { FastifyReply } from 'fastify'
-import fs from 'fs/promises'
-import { Dirent, Stats } from 'node:fs'
+import { Dirent } from 'node:fs'
+import fs from 'node:fs/promises'
 import path from 'node:path'
 import { toErrorMessage } from '../../../common/errors.js'
 import { regExpPathPattern } from '../../../common/functions.js'
+import { currentTimeStamp } from '../../../common/shared.js'
 import { toErrorLog } from '../../../infrastructure/errors.js'
 import { isRetryableConnectionError } from '../../../infrastructure/utils.js'
 import { FILE_ERROR } from '../../files/core/constants/errors.js'
 import { FILE_OPERATION } from '../../files/core/constants/operations.js'
+import type { FileStats } from '../../files/core/interfaces/file-stats.interface.js'
 import { FileError } from '../../files/core/models/file-error.js'
 import type { SaveStreamTmpFileValidationContext } from '../../files/core/interfaces/save-stream.interface.js'
 import { LockConflict } from '../../files/locks/models/file-lock-error.js'
 import { FilesManager } from '../../files/core/services/files-manager.service.js'
-import { checksumFile, isInternalStorageEntry, isPathExists, isPathIsDir, makeDir, removeFiles, touchFile } from '../../files/core/utils/files.js'
+import {
+  checksumFile,
+  getFileStats,
+  isInternalStorageEntry,
+  isPathExists,
+  isPathIsDir,
+  makeDir,
+  removeFiles,
+  touchFile
+} from '../../files/core/utils/files.js'
 import { parseContentRange, uploadTmpFilePath } from '../../files/core/utils/upload-file.js'
 import { SendFile } from '../../files/core/utils/send-file.js'
 import { ParseDiffContext } from '../../spaces/interfaces/space-diff.interface.js'
@@ -57,7 +68,7 @@ export class SyncManager {
     }
   }
 
-  async upload(req: FastifySpaceRequest, syncUploadDto: SyncUploadDto): Promise<{ ino: number }> {
+  async upload(req: FastifySpaceRequest, syncUploadDto: SyncUploadDto): Promise<{ ino: string }> {
     let tmpPath: string | undefined
     try {
       tmpPath = uploadTmpFilePath(await ensureTemporaryRootFromSpace(req.user, req.space), req.user.id, req.space.realPath)
@@ -86,9 +97,7 @@ export class SyncManager {
           await touchFile(tmpPath, syncUploadDto.mtime)
         }
       })
-      // return inode number
-      const fileStats = await fs.stat(req.space.realPath)
-      return { ino: fileStats.ino }
+      return { ino: (await getFileStats(req.space.realPath)).ino }
     } catch (e) {
       if (tmpPath) {
         await removeFiles(tmpPath).catch((error: unknown) =>
@@ -115,7 +124,7 @@ export class SyncManager {
     }
   }
 
-  async make(req: FastifySpaceRequest, syncMakeDto: SyncMakeDto): Promise<{ ino: number }> {
+  async make(req: FastifySpaceRequest, syncMakeDto: SyncMakeDto): Promise<{ ino: string }> {
     try {
       if (syncMakeDto.type === 'directory') {
         await this.filesManager.mkDir(req.user, req.space, true)
@@ -123,15 +132,15 @@ export class SyncManager {
       } else {
         await this.filesManager.mkFile(req.user, req.space, true, true, false, syncMakeDto.mtime)
       }
-      return { ino: (await fs.stat(req.space.realPath)).ino }
+      return { ino: (await getFileStats(req.space.realPath)).ino }
     } catch (e) {
       this.handleError(req.space, `${FILE_OPERATION.MAKE} ${syncMakeDto.type}`, e)
     }
   }
 
   async copyMove(req: FastifySpaceRequest, syncCopyMoveDto: SyncCopyMoveDto, isMove: true): Promise<void>
-  async copyMove(req: FastifySpaceRequest, syncCopyMoveDto: SyncCopyMoveDto, isMove: false): Promise<{ ino: number; mtime: number }>
-  async copyMove(req: FastifySpaceRequest, syncCopyMoveDto: SyncCopyMoveDto, isMove: boolean): Promise<void | { ino: number; mtime: number }> {
+  async copyMove(req: FastifySpaceRequest, syncCopyMoveDto: SyncCopyMoveDto, isMove: false): Promise<{ ino: string; mtime: number }>
+  async copyMove(req: FastifySpaceRequest, syncCopyMoveDto: SyncCopyMoveDto, isMove: boolean): Promise<void | { ino: string; mtime: number }> {
     let dstSpace: SpaceEnv
     try {
       dstSpace = await this.spacesManager.resolveAccessibleSpace(req.user, SYNC_PATH_TO_SPACE_SEGMENTS(syncCopyMoveDto.destination))
@@ -155,8 +164,8 @@ export class SyncManager {
       )
       if (!isMove) {
         // return inode & mtime
-        const stats = await fs.stat(dstSpace.realPath)
-        return { ino: stats.ino, mtime: Math.floor(stats.mtime.getTime() / 1000) }
+        const stats = await getFileStats(dstSpace.realPath)
+        return { ino: stats.ino, mtime: currentTimeStamp(stats.mtime) }
       }
     } catch (e) {
       this.handleError(req.space, isMove ? FILE_OPERATION.MOVE : FILE_OPERATION.COPY, e, dstSpace.url)
@@ -253,9 +262,9 @@ export class SyncManager {
     const realPath = path.join(entry.parentPath, entry.name)
     const filePath = realPath.replace(ctx.regexBasePath, '')
 
-    let stats: Stats
+    let stats: FileStats
     try {
-      stats = await fs.stat(realPath)
+      stats = await getFileStats(realPath)
     } catch (e) {
       this.logger.warn({ tag: this.analyzeFile.name, msg: `unable to get file stats : ${realPath} : ${toErrorMessage(e)}` })
       return { [filePath]: [F_SPECIAL_STAT.ERROR, toErrorMessage(e)] }
@@ -266,13 +275,7 @@ export class SyncManager {
       return { [filePath]: [F_SPECIAL_STAT.FILTERED, stats.isDirectory()] }
     }
 
-    const fileStats: SyncFileStats = [
-      stats.isDirectory(),
-      stats.isDirectory() ? 0 : stats.size,
-      Math.floor(stats.mtime.getTime() / 1000),
-      stats.ino,
-      null
-    ]
+    const fileStats: SyncFileStats = [stats.isDirectory(), stats.isDirectory() ? 0 : stats.size, currentTimeStamp(stats.mtime), stats.ino, null]
     if (ctx.syncDiff.secureDiff && !fileStats[F_STAT.IS_DIR]) {
       try {
         await this.checkSumFile(ctx, filePath, realPath, fileStats)
@@ -285,15 +288,18 @@ export class SyncManager {
   }
 
   private async checkSumFile(ctx: ParseDiffContext, filePath: string, realPath: string, fileStats: SyncFileStats): Promise<void> {
-    if (!ctx.syncDiff.firstSync && ctx.syncDiff.snapshot!.has(filePath)) {
-      const snapFileStats = ctx.syncDiff.snapshot!.get(filePath)!
+    const snapFileStats = ctx.syncDiff.firstSync ? undefined : ctx.syncDiff.snapshot?.get(filePath)
+    // A strict match against the server's canonical uint64 string also validates the cached inode.
+    if (Array.isArray(snapFileStats)) {
+      const checksum = snapFileStats[F_STAT.CHECKSUM]
       if (
-        snapFileStats[F_STAT.CHECKSUM] &&
-        snapFileStats[F_STAT.MTIME] == fileStats[F_STAT.MTIME] &&
-        snapFileStats[F_STAT.SIZE] == fileStats[F_STAT.SIZE] &&
-        snapFileStats[F_STAT.INO] == fileStats[F_STAT.INO]
+        typeof checksum === 'string' &&
+        checksum.length > 0 &&
+        snapFileStats[F_STAT.MTIME] === fileStats[F_STAT.MTIME] &&
+        snapFileStats[F_STAT.SIZE] === fileStats[F_STAT.SIZE] &&
+        snapFileStats[F_STAT.INO] === fileStats[F_STAT.INO]
       ) {
-        fileStats[F_STAT.CHECKSUM] = snapFileStats[F_STAT.CHECKSUM]
+        fileStats[F_STAT.CHECKSUM] = checksum
         return
       }
     }

@@ -1,7 +1,7 @@
 import { HttpException, HttpStatus, StreamableFile } from '@nestjs/common'
 import { Test, TestingModule } from '@nestjs/testing'
 // Helpers to access mocked fs/promises
-import fsPromisesModule from 'fs/promises'
+import fsPromisesModule from 'node:fs/promises'
 import path from 'node:path'
 import { FILE_OPERATION } from '../../files/core/constants/operations.js'
 import { FileError } from '../../files/core/models/file-error.js'
@@ -15,8 +15,8 @@ import { SyncManager } from './sync-manager.service.js'
 import { SyncQueries } from './sync-queries.service.js'
 import { Mock } from 'vitest'
 
-// Mock fs/promises used internally by the service
-vi.mock('fs/promises', () => ({
+// Mock fs/promises used internally by the service and getFileStats
+vi.mock('node:fs/promises', () => ({
   __esModule: true,
   default: {
     stat: vi.fn(),
@@ -170,13 +170,13 @@ describe(SyncManager.name, () => {
   describe('upload', () => {
     it('should upload with checksum OK and return ino', async () => {
       const req = makeReq({ space: { realPath: '/tmp/up.bin', url: '/space/up.bin' } })
-      const dto = { checksum: 'abc', size: 10, mtime: 1710000000 }
+      const dto = { checksum: 'abc', size: 10, mtime: 1_710_000_000 }
       filesManager.saveStream.mockImplementation(async (_user, _space, _req, options) => {
         await options.validateTmpFile({ tmpPath: options.tmpPath, realPath: req.space.realPath, checksum: 'abc' })
         expect(touchFile).toHaveBeenCalledWith(options.tmpPath, dto.mtime)
         return 'abc'
       })
-      fsPromises.stat.mockResolvedValue({ size: 10, ino: 123, mtime: new Date(1710000000 * 1000) })
+      fsPromises.stat.mockResolvedValueOnce({ size: 10 }).mockResolvedValueOnce({ size: 10n, ino: 9007199254740993n })
       vi.mocked(touchFile).mockResolvedValue(undefined)
 
       const r = await service.upload(req as any, dto as any)
@@ -187,17 +187,18 @@ describe(SyncManager.name, () => {
         validateTmpFile: expect.any(Function)
       })
       expect(touchFile).toHaveBeenCalledExactlyOnceWith(filesManager.saveStream.mock.calls[0][3].tmpPath, dto.mtime)
-      expect(r).toEqual({ ino: 123 })
+      expect(fsPromises.stat).toHaveBeenLastCalledWith(req.space.realPath, { bigint: true })
+      expect(r).toEqual({ ino: '9007199254740993' })
       expect(removeFiles).not.toHaveBeenCalled()
     })
 
     it('should reject when checksum mismatches and clean managed staging', async () => {
       const req = makeReq()
-      const dto = { checksum: 'abc', size: 10, mtime: 1710000000 }
+      const dto = { checksum: 'abc', size: 10, mtime: 1_710_000_000 }
       filesManager.saveStream.mockImplementation(async (_user, _space, _req, options) => {
         await options.validateTmpFile({ tmpPath: '/tmp/sync-in-file', realPath: req.space.realPath, checksum: 'bad' })
       })
-      fsPromises.stat.mockResolvedValue({ size: 10, ino: 123, mtime: new Date(1710000000 * 1000) })
+      fsPromises.stat.mockResolvedValue({ size: 10, ino: 123, mtime: new Date(dto.mtime * 1000) })
 
       await expect(service.upload(req as any, dto as any)).rejects.toBeInstanceOf(HttpException)
       expect(removeFiles).toHaveBeenCalledExactlyOnceWith(filesManager.saveStream.mock.calls[0][3].tmpPath)
@@ -206,11 +207,11 @@ describe(SyncManager.name, () => {
 
     it('should upload without checksum', async () => {
       const req = makeReq({ space: { realPath: '/tmp/up2.bin', url: '/space/up2.bin' } })
-      const dto = { size: 5, mtime: 1710000100 }
+      const dto = { size: 5, mtime: 1_710_000_100 }
       filesManager.saveStream.mockImplementation(async (_user, _space, _req, options) => {
         await options.validateTmpFile({ tmpPath: options.tmpPath, realPath: req.space.realPath })
       })
-      fsPromises.stat.mockResolvedValue({ size: 5, ino: 321, mtime: new Date(1710000100 * 1000) })
+      fsPromises.stat.mockResolvedValueOnce({ size: 5 }).mockResolvedValueOnce({ size: 5n, ino: 321n })
 
       const r = await service.upload(req as any, dto as any)
       expect(filesManager.saveStream).toHaveBeenCalledWith(req.user, req.space, req, {
@@ -219,17 +220,17 @@ describe(SyncManager.name, () => {
         validateTmpFile: expect.any(Function)
       })
       expect(touchFile).toHaveBeenCalledExactlyOnceWith(filesManager.saveStream.mock.calls[0][3].tmpPath, dto.mtime)
-      expect(r).toEqual({ ino: 321 })
+      expect(r).toEqual({ ino: '321' })
       expect(removeFiles).not.toHaveBeenCalled()
     })
 
     it('should reject when size mismatches and clean managed staging', async () => {
       const req = makeReq()
-      const dto = { size: 10, mtime: 1710000100 }
+      const dto = { size: 10, mtime: 1_710_000_100 }
       filesManager.saveStream.mockImplementation(async (_user, _space, _req, options) => {
         await options.validateTmpFile({ tmpPath: '/tmp/sync-in-file', realPath: req.space.realPath })
       })
-      fsPromises.stat.mockResolvedValue({ size: 99, ino: 321, mtime: new Date(1710000100 * 1000) })
+      fsPromises.stat.mockResolvedValue({ size: 99, ino: 321, mtime: new Date(dto.mtime * 1000) })
 
       await expect(service.upload(req as any, dto as any)).rejects.toBeInstanceOf(HttpException)
       expect(removeFiles).toHaveBeenCalledExactlyOnceWith(filesManager.saveStream.mock.calls[0][3].tmpPath)
@@ -241,13 +242,13 @@ describe(SyncManager.name, () => {
       const req = makeReq({
         space: { realPath: '/tmp/up.bin', url: '/space/up.bin', storageQuota: 100, willExceedQuota }
       })
-      const dto = { size: 10, mtime: 1710000100 }
+      const dto = { size: 10, mtime: 1_710_000_100 }
       filesManager.saveStream.mockImplementation(async (_user, _space, _req, options) => {
         await options.validateTmpFile({ tmpPath: '/tmp/sync-in-file', realPath: req.space.realPath })
       })
-      fsPromises.stat.mockResolvedValue({ size: 10, ino: 321, mtime: new Date(1710000100 * 1000) })
+      fsPromises.stat.mockResolvedValueOnce({ size: 10 }).mockResolvedValueOnce({ size: 10n, ino: 321n })
 
-      await expect(service.upload(req as any, dto as any)).resolves.toEqual({ ino: 321 })
+      await expect(service.upload(req as any, dto as any)).resolves.toEqual({ ino: '321' })
       expect(filesManager.saveStream).toHaveBeenCalledWith(req.user, req.space, req, expect.objectContaining({ expectedUploadSize: 10 }))
       expect(willExceedQuota).not.toHaveBeenCalled()
       expect(removeFiles).not.toHaveBeenCalled()
@@ -259,11 +260,11 @@ describe(SyncManager.name, () => {
         headers: { 'content-range': 'bytes 0-9/10' },
         space: { realPath: '/tmp/up.bin', url: '/space/up.bin' }
       })
-      const dto = { size: 10, mtime: 1710000100 }
+      const dto = { size: 10, mtime: 1_710_000_100 }
       filesManager.saveStream.mockResolvedValue(false)
-      fsPromises.stat.mockResolvedValue({ size: 10, ino: 321, mtime: new Date(1710000100 * 1000) })
+      fsPromises.stat.mockResolvedValue({ size: 10n, ino: 321n })
 
-      await expect(service.upload(req as any, dto as any)).resolves.toEqual({ ino: 321 })
+      await expect(service.upload(req as any, dto as any)).resolves.toEqual({ ino: '321' })
 
       expect(filesManager.saveStream).toHaveBeenCalledWith(
         req.user,
@@ -300,8 +301,8 @@ describe(SyncManager.name, () => {
       const req = makeReq()
       filesManager.touch.mockResolvedValue(undefined)
 
-      await expect(service.props(req as any, { mtime: 1710000200 } as any)).resolves.toBeUndefined()
-      expect(filesManager.touch).toHaveBeenCalledWith(req.user, req.space, 1710000200, false)
+      await expect(service.props(req as any, { mtime: -1 })).resolves.toBeUndefined()
+      expect(filesManager.touch).toHaveBeenCalledWith(req.user, req.space, -1, false)
     })
 
     it('should map errors via handleError', async () => {
@@ -316,24 +317,24 @@ describe(SyncManager.name, () => {
     it('should create directory and return ino', async () => {
       const req = makeReq({ space: { realPath: '/tmp/newdir', url: '/space/newdir' } })
       filesManager.mkDir.mockResolvedValue(undefined)
-      fsPromises.stat.mockResolvedValue({ ino: 555 })
+      fsPromises.stat.mockResolvedValue({ size: 0n, ino: 555n })
       vi.mocked(touchFile).mockResolvedValue(undefined)
 
-      const r = await service.make(req as any, { type: 'directory', mtime: 1710000300 } as any)
+      const r = await service.make(req as any, { type: 'directory', mtime: 1_710_000_300 })
       expect(filesManager.mkDir).toHaveBeenCalledWith(req.user, req.space, true)
-      expect(touchFile).toHaveBeenCalledWith('/tmp/newdir', 1710000300)
-      expect(r).toEqual({ ino: 555 })
+      expect(touchFile).toHaveBeenCalledWith('/tmp/newdir', 1_710_000_300)
+      expect(r).toEqual({ ino: '555' })
     })
 
     it('should create file and return ino', async () => {
       const req = makeReq({ space: { realPath: '/tmp/newfile', url: '/space/newfile' } })
       filesManager.mkFile.mockResolvedValue(undefined)
-      fsPromises.stat.mockResolvedValue({ ino: 777 })
+      fsPromises.stat.mockResolvedValue({ size: 0n, ino: 777n })
 
-      const r = await service.make(req as any, { type: 'file', mtime: 1710000400 } as any)
-      expect(filesManager.mkFile).toHaveBeenCalledWith(req.user, req.space, true, true, false, 1710000400)
+      const r = await service.make(req as any, { type: 'file', mtime: 1_710_000_400 })
+      expect(filesManager.mkFile).toHaveBeenCalledWith(req.user, req.space, true, true, false, 1_710_000_400)
       expect(touchFile).not.toHaveBeenCalled()
-      expect(r).toEqual({ ino: 777 })
+      expect(r).toEqual({ ino: '777' })
     })
 
     it('should map errors via handleError', async () => {
@@ -381,12 +382,12 @@ describe(SyncManager.name, () => {
       const dstSpace = { realPath: '/dst/copied', url: '/space/dst/copied' }
       spacesManager.resolveAccessibleSpace.mockResolvedValue(dstSpace)
       filesManager.copyMove.mockResolvedValue(undefined)
-      fsPromises.stat.mockResolvedValue({ ino: 999, mtime: new Date(1710000500 * 1000) })
+      fsPromises.stat.mockResolvedValue({ size: 0n, ino: 999n, mtimeNs: 1_710_000_500_456_000_000n })
 
-      const r = await service.copyMove(req as any, { destination: '/dst/copied', mtime: 1710000500 } as any, false)
-      expect(filesManager.copyMove).toHaveBeenCalledWith(req.user, req.space, dstSpace, false, true, true, undefined, undefined, 1710000500)
+      const r = await service.copyMove(req as any, { destination: '/dst/copied', mtime: 1_710_000_500 }, false)
+      expect(filesManager.copyMove).toHaveBeenCalledWith(req.user, req.space, dstSpace, false, true, true, undefined, undefined, 1_710_000_500)
       expect(touchFile).not.toHaveBeenCalled()
-      expect(r).toEqual({ ino: 999, mtime: 1710000500 })
+      expect(r).toEqual({ ino: '999', mtime: 1_710_000_500 })
     })
 
     it('should copy without mtime and still return ino/mtime', async () => {
@@ -394,11 +395,11 @@ describe(SyncManager.name, () => {
       const dstSpace = { realPath: '/dst/copied2', url: '/space/dst/copied2' }
       spacesManager.resolveAccessibleSpace.mockResolvedValue(dstSpace)
       filesManager.copyMove.mockResolvedValue(undefined)
-      fsPromises.stat.mockResolvedValue({ ino: 1001, mtime: new Date(1710000600 * 1000) })
+      fsPromises.stat.mockResolvedValue({ size: 0n, ino: 1001n, mtimeNs: 1_710_000_600_000_000_000n })
 
       const r = await service.copyMove(req as any, { destination: '/dst/copied2' } as any, false)
       expect(touchFile).not.toHaveBeenCalled()
-      expect(r).toEqual({ ino: 1001, mtime: 1710000600 })
+      expect(r).toEqual({ ino: '1001', mtime: 1_710_000_600 })
     })
 
     it('should map errors via handleError', async () => {
@@ -432,7 +433,7 @@ describe(SyncManager.name, () => {
       const space = { realPath: base, url: '/space-sync', quotaIsExceeded: false }
       const dirent = { name: 'afile', parentPath: base, isDirectory: () => false, isFile: () => true }
       fsPromises.readdir.mockResolvedValue([dirent])
-      fsPromises.stat.mockResolvedValue({ isDirectory: () => false, isFile: () => true, size: 42, ino: 7, mtime: new Date(1234 * 1000) })
+      fsPromises.stat.mockResolvedValue({ isDirectory: () => false, size: 42n, ino: 9007199254740993n, mtimeNs: 1_234_123_000_000n })
 
       const syncDiff: any = { defaultFilters: new Set(), secureDiff: false, firstSync: true, snapshot: new Map() }
 
@@ -445,7 +446,7 @@ describe(SyncManager.name, () => {
       expect(stats[F_STAT.IS_DIR]).toBe(false)
       expect(stats[F_STAT.SIZE]).toBe(42)
       expect(stats[F_STAT.MTIME]).toBe(1234)
-      expect(stats[F_STAT.INO]).toBe(7)
+      expect(stats[F_STAT.INO]).toBe('9007199254740993')
       expect(stats[F_STAT.CHECKSUM]).toBeNull()
     })
   })
@@ -553,8 +554,8 @@ describe(SyncManager.name, () => {
       vi.mocked(isPathIsDir).mockResolvedValue(true)
 
       const gen = async function* () {
-        yield { '/file1': [false, 1, 2, 3, 'x'] }
-        yield { '/file2': [true, 0, 2, 4, null] }
+        yield { '/file1': [false, 1, 2, '9007199254740993', 'x'] }
+        yield { '/file2': [true, 0, 2, '4', null] }
       }
       vi.spyOn(service as any, 'parseSyncPath').mockImplementation(() => gen())
 
@@ -565,8 +566,8 @@ describe(SyncManager.name, () => {
         'Content-Type': 'text/plain; charset=utf-8',
         'Transfer-Encoding': 'chunked'
       })
-      expect(res.raw.write).toHaveBeenCalledWith(`${JSON.stringify({ '/file1': [false, 1, 2, 3, 'x'] })}\n`)
-      expect(res.raw.write).toHaveBeenCalledWith(`${JSON.stringify({ '/file2': [true, 0, 2, 4, null] })}\n`)
+      expect(res.raw.write).toHaveBeenCalledWith(`${JSON.stringify({ '/file1': [false, 1, 2, '9007199254740993', 'x'] })}\n`)
+      expect(res.raw.write).toHaveBeenCalledWith(`${JSON.stringify({ '/file2': [true, 0, 2, '4', null] })}\n`)
       expect(res.raw.write).toHaveBeenCalledWith(SYNC_DIFF_DONE)
       expect(res.raw.end).toHaveBeenCalled()
     })
@@ -609,7 +610,11 @@ describe(SyncManager.name, () => {
           pathFilters: /file2/,
           secureDiff: true,
           firstSync: false,
-          snapshot: new Map<string, any>([['/file3', [false, 100, 1000, 33, 'snaphash']]])
+          snapshot: new Map<string, unknown>([
+            ['/file3', [false, 100, 1000, '9007199254740993', 'snaphash']],
+            ['/file4', [false, 200, 2000, null, 'stale-hash']],
+            ['/.sync-in.file4', [false, 50, 2000, '55', 42]]
+          ])
         }
       }
 
@@ -631,23 +636,22 @@ describe(SyncManager.name, () => {
         return []
       })
 
-      const mtimeDate = new Date(1000 * 1000)
       fsPromises.stat.mockImplementation(async (p: string) => {
         switch (p) {
           case path.join(base, 'dir1'):
-            return { isDirectory: () => true, isFile: () => false, size: 0, ino: 11, mtime: mtimeDate }
+            return { isDirectory: () => true, size: 0n, ino: 11n, mtimeNs: 1_000_000_000_000n }
           case path.join(base, 'fileStatError'):
             throw new Error('stat fail')
           case path.join(base, 'file2'):
-            return { isDirectory: () => false, isFile: () => true, size: 10, ino: 22, mtime: mtimeDate }
+            return { isDirectory: () => false, size: 10n, ino: 22n, mtimeNs: 1_000_000_000_000n }
           case path.join(base, 'file3'):
-            return { isDirectory: () => false, isFile: () => true, size: 100, ino: 33, mtime: new Date(1000 * 1000) }
+            return { isDirectory: () => false, size: 100n, ino: 9007199254740993n, mtimeNs: 1_000_123_000_000n }
           case path.join(base, 'file4'):
-            return { isDirectory: () => false, isFile: () => true, size: 200, ino: 44, mtime: new Date(2000 * 1000) }
+            return { isDirectory: () => false, size: 200n, ino: 44n, mtimeNs: 2_000_000_000_000n }
           case path.join(base, '.sync-in.file4'):
-            return { isDirectory: () => false, isFile: () => true, size: 50, ino: 55, mtime: new Date(2000 * 1000) }
+            return { isDirectory: () => false, size: 50n, ino: 55n, mtimeNs: 2_000_000_000_000n }
           default:
-            return { isDirectory: () => false, isFile: () => false, size: 0, ino: 0, mtime: new Date() }
+            return { isDirectory: () => false, size: 0n, ino: 0n, mtimeNs: 0n }
         }
       })
       vi.mocked(checksumFile).mockResolvedValue('computed-hash')
@@ -696,7 +700,7 @@ describe(SyncManager.name, () => {
       const dirent = { name: 'badfile', parentPath: base, isDirectory: () => false, isFile: () => true }
 
       fsPromises.readdir.mockImplementation(async (dir: string) => (dir === base ? [dirent] : []))
-      fsPromises.stat.mockResolvedValue({ isDirectory: () => false, isFile: () => true, size: 10, ino: 42, mtime: new Date(1234 * 1000) })
+      fsPromises.stat.mockResolvedValue({ isDirectory: () => false, size: 10n, ino: 42n, mtimeNs: 1_234_000_000_000n })
 
       vi.spyOn(service as any, 'checkSumFile').mockRejectedValue(new Error('checksum fail'))
 

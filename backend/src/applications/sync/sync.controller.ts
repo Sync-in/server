@@ -231,20 +231,20 @@ export class SyncController {
 
   @Post(`${SYNC_ROUTE.OPERATION}/*`)
   @SyncEnvironment()
-  uploadCreate(@Req() req: FastifySpaceRequest, @Query({ schema: syncUploadSchema }) syncUploadDto: SyncUploadDto): Promise<{ ino: number }> {
+  uploadCreate(@Req() req: FastifySpaceRequest, @Query({ schema: syncUploadSchema }) syncUploadDto: SyncUploadDto): Promise<{ ino: string }> {
     return this.syncManager.upload(req, syncUploadDto)
   }
 
   @Put(`${SYNC_ROUTE.OPERATION}/*`)
   @SyncEnvironment()
-  uploadOverwrite(@Req() req: FastifySpaceRequest, @Query({ schema: syncUploadSchema }) syncUploadDto: SyncUploadDto): Promise<{ ino: number }> {
+  uploadOverwrite(@Req() req: FastifySpaceRequest, @Query({ schema: syncUploadSchema }) syncUploadDto: SyncUploadDto): Promise<{ ino: string }> {
     return this.syncManager.upload(req, syncUploadDto)
   }
 
   @Post(`${SYNC_ROUTE.OPERATION}/${SYNC_ROUTE.MAKE}/*`)
   @ExistingFileSpacePermission(SPACE_OPERATION.MODIFY)
   @SyncEnvironment()
-  make(@Req() req: FastifySpaceRequest, @Body({ schema: syncMakeSchema }) syncMakeDto: SyncMakeDto): Promise<{ ino: number }> {
+  make(@Req() req: FastifySpaceRequest, @Body({ schema: syncMakeSchema }) syncMakeDto: SyncMakeDto): Promise<{ ino: string }> {
     return this.syncManager.make(req, syncMakeDto)
   }
 
@@ -265,7 +265,7 @@ export class SyncController {
   copy(
     @Req() req: FastifySpaceRequest,
     @Body({ schema: syncCopyMoveSchema }) syncCopyMoveDto: SyncCopyMoveDto
-  ): Promise<{ ino: number; mtime: number }> {
+  ): Promise<{ ino: string; mtime: number }> {
     return this.syncManager.copyMove(req, syncCopyMoveDto, false)
   }
 

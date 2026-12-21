@@ -270,8 +270,8 @@ describe('Sync (e2e)', () => {
     expect(lastChunk.headers['upload-validated-offset']).toBe('6')
     expect(lastChunk.headers['upload-state']).toBe('complete')
 
-    const published = await fs.stat(space.realPath)
-    expect(lastChunk.headers['upload-ino']).toBe(String(published.ino))
+    const published = await fs.stat(space.realPath, { bigint: true })
+    expect(lastChunk.headers['upload-ino']).toBe(BigInt.asUintN(64, published.ino).toString())
     await expect(fs.readFile(space.realPath)).resolves.toEqual(content)
 
     const completed = await app.inject({ method: 'HEAD', url: sessionUrl })

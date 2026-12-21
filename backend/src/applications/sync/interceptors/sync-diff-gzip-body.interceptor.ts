@@ -5,8 +5,9 @@ import zlib from 'node:zlib'
 import { Observable } from 'rxjs'
 import { toErrorMessage } from '../../../common/errors.js'
 
-export const MAX_COMPRESSED_SYNC_DIFF_BODY_SIZE = 25 * 1024 * 1024
-export const MAX_DECOMPRESSED_SYNC_DIFF_BODY_SIZE = 50 * 1024 * 1024
+// The raw gzip body bypasses Fastify's buffered parsers, so enforce both limits here.
+export const MAX_COMPRESSED_SYNC_DIFF_BODY_SIZE = 50 * 1024 * 1024
+export const MAX_DECOMPRESSED_SYNC_DIFF_BODY_SIZE = 100 * 1024 * 1024
 
 @Injectable()
 export class SyncDiffGzipBodyInterceptor implements NestInterceptor {
