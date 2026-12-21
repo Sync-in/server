@@ -4,7 +4,6 @@ import { HttpStatus, Injectable, Logger } from '@nestjs/common'
 import type { Dirent } from 'node:fs'
 import fs from 'node:fs/promises'
 import path from 'node:path'
-import { FastifyAuthenticatedRequest } from '../../../../authentication/interfaces/auth-request.interface.js'
 import { generateThumbnail } from '../../../../common/image.js'
 import { SERVER_NAME } from '../../../../common/shared.js'
 import { RUNTIME_ROOT } from '../../../../common/runtime-paths.js'
@@ -40,7 +39,6 @@ import type { CopyMoveDestinationMode } from '../interfaces/copy-move-file.inter
 import type { FileLock } from '../../locks/interfaces/file-lock.interface.js'
 import type { FileLockProps } from '../interfaces/file-props.interface.js'
 import type { FileThumbnail } from '../interfaces/file-thumbnail.interface.js'
-import { SaveStreamOptions } from '../interfaces/save-stream.interface.js'
 import { DestinationChangedError, FileError, SourceCleanupError } from '../models/file-error.js'
 import { LockConflict } from '../../locks/models/file-lock-error.js'
 import {
@@ -70,8 +68,7 @@ import {
   truncateExistingFile,
   uniqueDatedFilePath,
   uniqueFilePathFromDir,
-  writeUploadFromStream,
-  writeUploadFromStreamAndChecksum
+  writeUploadFromStream
 } from '../utils/files.js'
 import { SendFile } from '../utils/send-file.js'
 import { extractZip } from '../utils/unzip-file.js'
@@ -81,14 +78,7 @@ import { FilesLockManager } from '../../locks/services/files-lock-manager.servic
 import { FilesQueries } from './files-queries.service.js'
 import { FileEvent, FileTaskEvent } from '../events/file-events.js'
 import { ACTION } from '../../../../common/constants.js'
-import {
-  createUploadStreamLimiter,
-  isMultipartCountLimitError,
-  isMultipartFileTooLargeError,
-  parseContentLength,
-  parseContentRange,
-  uploadTmpFilePath
-} from '../utils/upload-file.js'
+import { createUploadStreamLimiter, isMultipartCountLimitError, isMultipartFileTooLargeError, uploadTmpFilePath } from '../utils/upload-file.js'
 import { maxFileSizeExceededError, maxMultipartPartsExceededError } from '../utils/errors.js'
 import { FilesTasksTransfer } from '../../tasks/services/files-tasks-transfer.service.js'
 import type { FileVersionLocation, FileVersionWrite } from '../../versions/interfaces/file-version.interface.js'
@@ -114,136 +104,6 @@ export class FilesManager {
 
   sendFileFromSpace(space: SpaceEnv, downloadName = ''): SendFile {
     return new SendFile(space.realPath, downloadName)
-  }
-
-  async saveStream(
-    user: UserModel,
-    space: SpaceEnv,
-    req: FastifyAuthenticatedRequest,
-    options: SaveStreamOptions & { checksumAlg: string }
-  ): Promise<string>
-  async saveStream(user: UserModel, space: SpaceEnv, req: FastifyAuthenticatedRequest, options?: any): Promise<boolean>
-  async saveStream(user: UserModel, space: SpaceEnv, req: FastifyAuthenticatedRequest, options?: SaveStreamOptions): Promise<boolean | string> {
-    // If tmpPath is used, we lock the final destination during the transfer
-    // space.realPath is replaced by tmpPath (if allowed). If the move operation failed, we remove the tmp file
-    this.checkNotTrashRepository(space)
-    const writePath = options?.tmpPath || space.realPath
-    const fExists = await isPathExists(space.realPath)
-    const fTmpExists = options?.tmpPath ? await isPathExists(options.tmpPath) : false
-    if (fExists && req.method === HTTP_METHOD.POST) {
-      throw new FileError(HttpStatus.METHOD_NOT_ALLOWED, 'Resource already exists')
-    }
-    if (fExists && (await isPathIsDir(space.realPath))) {
-      throw new FileError(HttpStatus.METHOD_NOT_ALLOWED, 'The location is a directory')
-    }
-
-    // Exclude resumable Content-Range requests from version capture.
-    const contentRange = req.headers['content-range']
-    const range = contentRange === undefined ? undefined : parseContentRange(contentRange)
-    const startRange = range?.start ?? 0
-    if (range) {
-      const currentSize = fExists || fTmpExists ? await fileSize(writePath) : 0
-      if (startRange !== currentSize) {
-        throw new FileError(HttpStatus.BAD_REQUEST, 'Content-range : start offset does not match the current file size')
-      }
-    }
-    // Check the complete upload against the limits and the current request against its own range.
-    const maxUploadSize = configuration.applications.files.transfers.maxUploadSize
-    const maxSize = Math.min(maxUploadSize, options?.maxSize ?? maxUploadSize)
-    const rangeLength = range?.total === undefined ? undefined : range.end - startRange + 1
-    const fileLimiter = createUploadStreamLimiter(space, maxSize).createFileLimiter(startRange, rangeLength)
-    const contentLength = parseContentLength(req.headers['content-length'])
-    if (contentLength !== undefined) {
-      fileLimiter.assertKnownSize(contentLength)
-      if (rangeLength !== undefined && contentLength !== rangeLength) {
-        throw new FileError(HttpStatus.BAD_REQUEST, 'Content-range : content length does not match the range')
-      }
-    }
-    const expectedUploadSize = options?.expectedUploadSize ?? range?.total
-    if (range?.total !== undefined && range.total !== expectedUploadSize) {
-      throw new FileError(HttpStatus.BAD_REQUEST, 'Content-range : total does not match the expected upload size')
-    }
-    if (expectedUploadSize !== undefined) {
-      fileLimiter.assertFinalSize(expectedUploadSize)
-    }
-
-    if (options?.tmpPath) {
-      // Ensure tmpPath parent dir exists
-      await makeDir(dirName(options.tmpPath), true)
-    } else if (!(await isPathExists(dirName(space.realPath)))) {
-      throw new FileError(HttpStatus.CONFLICT, 'Parent must exists')
-    }
-    // File Lock
-    let fileLock: FileLock | undefined
-    if (options?.dav) {
-      // Check locks
-      await this.filesLockManager.checkConflicts(space.dbFile, options?.dav?.depth || DEPTH.RESOURCE, {
-        userId: user.id,
-        lockTokens: options.dav?.lockTokens
-      })
-    } else {
-      // Create lock if there is no webdav context
-      const [ok, lock] = await this.filesLockManager.create(user, space.dbFile, SERVER_NAME, DEPTH.RESOURCE)
-      if (!ok) {
-        throw new LockConflict(lock, 'Conflicting lock')
-      }
-      fileLock = lock
-    }
-    const fileEventAction = fExists ? ACTION.UPDATE : ACTION.ADD
-    try {
-      // todo: check file in db to update
-      let versionWrite: FileVersionWrite | undefined
-      let checksum: string | undefined
-      try {
-        // Opening the destination for a direct upload can truncate it before the first byte is written.
-        if (!range && !options?.tmpPath) {
-          versionWrite = await this.filesVersions.prepareWrite(user, space, space.realPath)
-        }
-        if (options?.checksumAlg) {
-          checksum = await writeUploadFromStreamAndChecksum(writePath, req.raw, options.checksumAlg, { limiter: fileLimiter })
-        } else {
-          await writeUploadFromStream(writePath, req.raw, { limiter: fileLimiter })
-        }
-        fileLimiter.assertComplete()
-        if (options?.tmpPath) {
-          await options.validateTmpFile?.({ tmpPath: options.tmpPath, realPath: space.realPath, checksum })
-          try {
-            const destinationParent = dirName(space.realPath)
-            if (!(await isPathExists(destinationParent))) {
-              await this.filesVersions.createDirectoryWithHistory(user, space, destinationParent)
-            }
-            if (!range) {
-              versionWrite = await this.filesVersions.prepareWrite(user, space, space.realPath, options.tmpPath)
-            }
-            await publishStagedUpload(options.tmpPath, space.realPath, true)
-          } catch (e) {
-            // cleanup tmp file
-            await removeFiles(options.tmpPath).catch((error) =>
-              this.logger.warn({ tag: this.saveStream.name, msg: `Failed to remove temporary upload: ${toErrorMessage(error)}` })
-            )
-            this.logger.error({ tag: this.saveStream.name, msg: `unable to move ${options.tmpPath} -> ${space.realPath} : ${toErrorMessage(e)}` })
-            if (e instanceof FileError) throw e
-            throw new FileError(HttpStatus.INTERNAL_SERVER_ERROR, 'Unable to move tmp file to dst file')
-          }
-        }
-      } catch (error) {
-        if (versionWrite) await this.filesVersions.recordFailedWrite(versionWrite)
-        throw error
-      }
-
-      // Keep the published archive if an event listener throws.
-      const versionTarget = versionWrite && (await this.filesVersions.recordWrite(versionWrite, user))
-      FileEvent.emit('event', { user, space, action: fileEventAction, rPath: space.realPath, ...(versionTarget && { versionTarget }) })
-      return options?.checksumAlg ? checksum! : fExists
-    } finally {
-      if (fileLock) {
-        try {
-          await this.filesLockManager.removeLock(space.dbFile, fileLock)
-        } catch (e) {
-          this.logger.warn({ tag: this.saveStream.name, msg: `Failed to remove lock ${fileLock.key}: ${toErrorMessage(e)}` })
-        }
-      }
-    }
   }
 
   async prepareUploadOverwriteDestination(user: UserModel, space: SpaceEnv): Promise<void> {
@@ -1101,7 +961,7 @@ export class FilesManager {
       throw new FileError(HttpStatus.NOT_FOUND, 'Lock not found')
     }
     for (const lock of fileLocks) {
-      if (lock.owner.id !== user.id) {
+      if (lock.owner.id && lock.owner.id !== user.id) {
         const notification: NotificationContent = {
           app: NOTIFICATION_APP.UNLOCK_REQUEST,
           event: NOTIFICATION_APP_EVENT.UNLOCK_REQUEST,
@@ -1109,7 +969,7 @@ export class FilesManager {
           url: dirName(space.url)
         }
         this.notificationsManager
-          .create([lock.owner.id as number], notification, {
+          .create([lock.owner.id], notification, {
             author: user
           })
           .catch((e: Error) => this.logger.error({ tag: this.unlockRequest.name, msg: toErrorMessage(e) }))
@@ -1204,7 +1064,7 @@ export class FilesManager {
     })
   }
 
-  private checkNotTrashRepository(space: SpaceEnv): void {
+  checkNotTrashRepository(space: SpaceEnv): void {
     if (space.inTrashRepository) {
       throw new FileError(HttpStatus.FORBIDDEN, 'The trash is read-only')
     }

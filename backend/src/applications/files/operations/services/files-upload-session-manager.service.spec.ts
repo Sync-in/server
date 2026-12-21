@@ -37,7 +37,7 @@ import { FilesUploadSessionManager } from './files-upload-session-manager.servic
 describe(FilesUploadSessionManager.name, () => {
   const originalMaxChunkSize = configuration.applications.files.transfers.maxChunkSize
   const originalMaxUploadSize = configuration.applications.files.transfers.maxUploadSize
-  const user = { id: 42, login: 'alice' } as unknown as UserModel
+  const user = { id: '42', login: 'alice' } as unknown as UserModel
   const filesLockManager = {
     create: vi.fn(),
     removeLock: vi.fn()
@@ -115,7 +115,7 @@ describe(FilesUploadSessionManager.name, () => {
     const reply = makeReply()
     const createSpy = vi
       .spyOn(manager, 'create')
-      .mockResolvedValue({ ino: 123, offset: 4, size: 4, state: FILE_UPLOAD_SESSION_STATE.COMPLETE, validatedOffset: 4 })
+      .mockResolvedValue({ ino: '9007199254740993', offset: 4, size: 4, state: FILE_UPLOAD_SESSION_STATE.COMPLETE, validatedOffset: 4 })
 
     await manager.writeUploadSessionChunk(req, uploadId, reply, HTTP_METHOD.PUT, true)
 
@@ -129,7 +129,7 @@ describe(FilesUploadSessionManager.name, () => {
       { checksum: 'a'.repeat(64), mtime: '1' },
       true
     )
-    expect(reply.header).toHaveBeenCalledWith(FILE_UPLOAD_SESSION_HEADER.INO, '123')
+    expect(reply.header).toHaveBeenCalledWith(FILE_UPLOAD_SESSION_HEADER.INO, '9007199254740993')
     expect(reply.header).toHaveBeenCalledWith(FILE_UPLOAD_SESSION_HEADER.VALIDATED_OFFSET, '4')
   })
 
@@ -195,10 +195,10 @@ describe(FilesUploadSessionManager.name, () => {
     expect(status).toEqual({ offset: 3, size: 6, state: FILE_UPLOAD_SESSION_STATE.UPLOADING })
 
     const completion = await appendUpload(uploadId, 6, 3, 'def')
-    const stats = await fs.stat(space.realPath)
+    const stats = await fs.stat(space.realPath, { bigint: true })
 
     expect(await fs.readFile(space.realPath, 'utf8')).toBe('abcdef')
-    expect(completion).toEqual({ ino: stats.ino, offset: 6, size: 6, state: FILE_UPLOAD_SESSION_STATE.COMPLETE })
+    expect(completion).toEqual({ ino: BigInt.asUintN(64, stats.ino).toString(), offset: 6, size: 6, state: FILE_UPLOAD_SESSION_STATE.COMPLETE })
     await expect(manager.status(user, space, uploadId)).rejects.toMatchObject({ status: HttpStatus.NOT_FOUND })
     await expect(appendUpload(uploadId, 6, 6, '')).rejects.toMatchObject({ status: HttpStatus.NOT_FOUND })
     expect(emitSpy).toHaveBeenCalledTimes(1)
@@ -353,26 +353,27 @@ describe(FilesUploadSessionManager.name, () => {
     const checksum = crypto.createHash('sha512-256').update(content).digest('hex')
 
     const { status } = await createSyncUpload(content.length, content, HTTP_METHOD.PUT, { checksum, mtime })
-    const stats = await fs.stat(space.realPath)
+    const stats = await fs.stat(space.realPath, { bigint: true })
 
-    expect(status.ino).toBe(stats.ino)
+    expect(status.ino).toBe(BigInt.asUintN(64, stats.ino).toString())
     expect(status.validatedOffset).toBe(content.length)
-    expect(Math.floor(stats.mtimeMs / 1000)).toBe(mtime)
+    expect(stats.mtime.getTime()).toBe(mtime * 1000)
     expect(filesManager.prepareUploadOverwriteDestination).toHaveBeenCalledWith(user, space)
   })
 
   it('applies a signed Sync PUT timestamp before preparing the revision and preserves it on publication', async () => {
+    const mtime = -1
     await fs.writeFile(space.realPath, 'old')
     const utimes = vi.spyOn(fs, 'utimes')
     filesVersions.prepareWrite.mockImplementationOnce(async (_user, _space, _path, stagedPath: string) => {
-      expect((await fs.stat(stagedPath)).mtimeMs).toBe(-1000)
+      expect((await fs.stat(stagedPath)).mtimeMs).toBe(mtime * 1000)
     })
 
-    await createSyncUpload(4, 'sync', HTTP_METHOD.PUT, { mtime: -1 })
+    await createSyncUpload(4, 'sync', HTTP_METHOD.PUT, { mtime })
 
     expect(filesVersions.prepareWrite).toHaveBeenCalledOnce()
     expect(utimes).toHaveBeenCalledOnce()
-    expect((await fs.stat(space.realPath)).mtimeMs).toBe(-1000)
+    expect((await fs.stat(space.realPath)).mtimeMs).toBe(mtime * 1000)
   })
 
   it('streams a fast Sync chunk without checksum state and accepts signed mtime metadata', async () => {
@@ -382,10 +383,10 @@ describe(FilesUploadSessionManager.name, () => {
       status: { offset: 1, state: FILE_UPLOAD_SESSION_STATE.UPLOADING, validatedOffset: 1 }
     })
     await expect(manager.status(user, space, uploadId)).resolves.toMatchObject({ offset: 1, validatedOffset: 1 })
-    await expect(fs.readFile(path.join(sessionDirectory(uploadId), FILE_UPLOAD_SESSION.MANIFEST), 'utf8')).resolves.toContain(
-      `"checksumMode":"${FILE_UPLOAD_SESSION_CHECKSUM_MODE.SYNC_RAW}"`
-    )
-    await expect(fs.readFile(path.join(sessionDirectory(uploadId), FILE_UPLOAD_SESSION.MANIFEST), 'utf8')).resolves.toContain('"mtime":-1')
+    expect(JSON.parse(await fs.readFile(path.join(sessionDirectory(uploadId), FILE_UPLOAD_SESSION.MANIFEST), 'utf8'))).toMatchObject({
+      checksumMode: FILE_UPLOAD_SESSION_CHECKSUM_MODE.SYNC_RAW,
+      mtime: -1
+    })
     await expect(fs.stat(path.join(sessionDirectory(uploadId), FILE_UPLOAD_SESSION.STATE))).rejects.toMatchObject({ code: 'ENOENT' })
     await expect(fs.readFile(path.join(sessionDirectory(uploadId), FILE_UPLOAD_SESSION.PAYLOAD), 'utf8')).resolves.toBe('a')
   })

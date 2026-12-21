@@ -132,7 +132,7 @@ export class FilesTreeComponent implements OnInit, AfterViewInit, OnDestroy {
 
   private setSelection(node: FilesTreeNode | null) {
     this.selectedNode.set(node)
-    this.selected.emit(node && ![0, -1, -2].includes(node.data.id) ? node.data : null)
+    this.selected.emit(node && !this.isTreeRoot(node) ? node.data : null)
   }
 
   ngOnInit() {
@@ -200,26 +200,29 @@ export class FilesTreeComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   protected isTreeRoot(node: FilesTreeNode) {
-    return node.data.id === 0 || node.data.id === -1 || node.data.id === -2
+    return node.parent === null
   }
 
   protected getTreeNodeIcon(node: FilesTreeNode) {
-    if (node.data.id === -1) return this.icons.LucideLayers
-    if (node.data.id === -2) return this.icons.LucideShare2
+    if (node.data.id === SPACES_PATH.SPACES) return this.icons.LucideLayers
+    if (node.data.id === SPACES_PATH.SHARES) return this.icons.LucideShare2
     return node.data.isDir ? this.icons.LucideFolder : this.icons.LucideFile
   }
 
   private getRepositoryRootName(selection: FilesTreeNode): string | undefined {
     let repositoryRoot = selection
-    while (repositoryRoot.parent && ![0, -1, -2].includes(repositoryRoot.parent.data?.id)) repositoryRoot = repositoryRoot.parent
-    return [-1, -2].includes(repositoryRoot.parent?.data?.id) ? repositoryRoot.data.name : undefined
+    while (repositoryRoot.parent && !this.isTreeRoot(repositoryRoot.parent)) repositoryRoot = repositoryRoot.parent
+    if (repositoryRoot.parent?.data.id === SPACES_PATH.SPACES || repositoryRoot.parent?.data.id === SPACES_PATH.SHARES) {
+      return repositoryRoot.data.name
+    }
+    return undefined
   }
 
   private initRoot() {
     const roots: FileTree[] = []
     if (this.user.userHavePermission(USER_PERMISSION.PERSONAL_SPACE)) {
       roots.push({
-        id: 0,
+        id: SPACES_PATH.PERSONAL,
         name: this.layout.translateString(SPACES_TITLE.PERSONAL_SPACE),
         path: `${SPACES_PATH.FILES}/${SPACE_ALIAS.PERSONAL}`,
         isDir: true,
@@ -233,7 +236,7 @@ export class FilesTreeComponent implements OnInit, AfterViewInit, OnDestroy {
     }
     if (this.allowSpaces() && this.user.userHavePermission(USER_PERMISSION.SPACES)) {
       roots.push({
-        id: -1,
+        id: SPACES_PATH.SPACES,
         name: this.layout.translateString(SPACES_TITLE.COLLABORATIVE_SPACES),
         path: SPACES_PATH.SPACES,
         isDir: true,
@@ -247,7 +250,7 @@ export class FilesTreeComponent implements OnInit, AfterViewInit, OnDestroy {
     }
     if (this.allowShares() && this.user.userHavePermission(USER_PERMISSION.SHARES)) {
       roots.push({
-        id: -2,
+        id: SPACES_PATH.SHARES,
         name: this.layout.translateString(SPACES_TITLE.SHARES),
         path: SPACES_PATH.SHARES,
         isDir: true,
@@ -322,7 +325,7 @@ export class FilesTreeComponent implements OnInit, AfterViewInit, OnDestroy {
       .getTreeNode(node.data.path, this.showFiles())
       .then(async (children) => {
         node.children = children.map((child) => this.createNode(child, node))
-        node.data.hasChildren = [0, -1, -2].includes(node.data.id) || node.children.length > 0
+        node.data.hasChildren = this.isTreeRoot(node) || node.children.length > 0
         if (!node.data.hasChildren) {
           node.isExpanded = false
           this.expandedPaths.delete(node.data.path)
@@ -478,7 +481,7 @@ export class FilesTreeComponent implements OnInit, AfterViewInit, OnDestroy {
       }
     }
     if (node) {
-      if ([-1, -2].indexOf(node.data.id) > -1) {
+      if (node.data.id === SPACES_PATH.SPACES || node.data.id === SPACES_PATH.SHARES) {
         this.errorMsg.set(null)
         this.srcAllowed.set(true)
         this.dstAllowed.set(false)

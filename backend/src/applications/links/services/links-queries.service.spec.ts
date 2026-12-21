@@ -42,7 +42,7 @@ describe(LinksQueries.name, () => {
   it('accepts only the exact opaque UUID value reserved in the case-folded cache key', async () => {
     cacheGet.mockResolvedValue('AbCd')
 
-    await expect(service.isReservedUUID(1, 'AbCd')).resolves.toBe(true)
-    await expect(service.isReservedUUID(1, 'abcd')).resolves.toBe(false)
+    await expect(service.isReservedUUID('1', 'AbCd')).resolves.toBe(true)
+    await expect(service.isReservedUUID('1', 'abcd')).resolves.toBe(false)
   })
 })

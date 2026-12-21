@@ -1,7 +1,7 @@
 import type { FileDBProps } from '../../files/core/interfaces/file-db-props.interface.js'
 
 export interface SpaceTrash {
-  id: number
+  id: string
   name: string
   alias: string
   enabled: boolean

@@ -5,7 +5,7 @@ import {
   AuthTwoFaVerificationGuard,
   AuthTwoFaVerificationWithoutPasswordGuard
 } from '../../authentication/providers/two-fa/guards/auth-two-fa-verification.guard.js'
-import { integerFromStringSchema } from '../../configuration/config.schema.js'
+import { unsignedBigIntIdSchema } from '../../infrastructure/database/identifiers.js'
 import { GROUP_TYPE } from './constants/group.js'
 import { ADMIN_USERS_ROUTE } from './constants/routes.js'
 import { USER_ROLE } from './constants/user.js'
@@ -44,7 +44,7 @@ export class AdminUsersController {
   }
 
   @Get(`${ADMIN_USERS_ROUTE.USERS}/:id`)
-  getUser(@Param('id', { schema: integerFromStringSchema }) userId: number): Promise<AdminUser> {
+  getUser(@Param('id', { schema: unsignedBigIntIdSchema }) userId: string): Promise<AdminUser> {
     return this.adminUsersManager.getUser(userId)
   }
 
@@ -57,7 +57,7 @@ export class AdminUsersController {
   @Put(`${ADMIN_USERS_ROUTE.USERS}/:id`)
   @UseGuards(AuthTwoFaVerificationWithoutPasswordGuard)
   updateUser(
-    @Param('id', { schema: integerFromStringSchema }) userId: number,
+    @Param('id', { schema: unsignedBigIntIdSchema }) userId: string,
     @Body({ schema: updateUserSchema }) updateUserDto: UpdateUserDto
   ): Promise<AdminUser> {
     return this.adminUsersManager.updateUserOrGuest(userId, updateUserDto)
@@ -66,7 +66,7 @@ export class AdminUsersController {
   @Delete(`${ADMIN_USERS_ROUTE.USERS}/:id`)
   @UseGuards(AuthTwoFaVerificationGuard)
   deleteUser(
-    @Param('id', { schema: integerFromStringSchema }) userId: number,
+    @Param('id', { schema: unsignedBigIntIdSchema }) userId: string,
     @Body({ schema: deleteUserSchema }) deleteUserDto: DeleteUserDto
   ): Promise<void> {
     return this.adminUsersManager.deleteUserFromAdmin(userId, deleteUserDto)
@@ -78,7 +78,7 @@ export class AdminUsersController {
   }
 
   @Get(`${ADMIN_USERS_ROUTE.GUESTS}/:id`)
-  getGuest(@Param('id', { schema: integerFromStringSchema }) guestId: number): Promise<GuestUser> {
+  getGuest(@Param('id', { schema: unsignedBigIntIdSchema }) guestId: string): Promise<GuestUser> {
     return this.adminUsersManager.getGuest(guestId)
   }
 
@@ -91,7 +91,7 @@ export class AdminUsersController {
   @Put(`${ADMIN_USERS_ROUTE.GUESTS}/:id`)
   @UseGuards(AuthTwoFaVerificationWithoutPasswordGuard)
   updateGuest(
-    @Param('id', { schema: integerFromStringSchema }) guestId: number,
+    @Param('id', { schema: unsignedBigIntIdSchema }) guestId: string,
     @Body({ schema: updateUserSchema }) updateGuestDto: UpdateUserDto
   ): Promise<GuestUser> {
     return this.adminUsersManager.updateGuest(guestId, updateGuestDto)
@@ -99,7 +99,7 @@ export class AdminUsersController {
 
   @Delete(`${ADMIN_USERS_ROUTE.GUESTS}/:id`)
   @UseGuards(AuthTwoFaVerificationGuard)
-  deleteGuest(@Param('id', { schema: integerFromStringSchema }) guestId: number): Promise<void> {
+  deleteGuest(@Param('id', { schema: unsignedBigIntIdSchema }) guestId: string): Promise<void> {
     return this.adminUsersManager.deleteGuestFromAdmin(guestId)
   }
 
@@ -119,7 +119,7 @@ export class AdminUsersController {
   }
 
   @Get(`${ADMIN_USERS_ROUTE.GROUPS}/:id`)
-  getGroup(@Param('id', { schema: integerFromStringSchema }) groupId: number): Promise<AdminGroup> {
+  getGroup(@Param('id', { schema: unsignedBigIntIdSchema }) groupId: string): Promise<AdminGroup> {
     return this.adminUsersManager.getGroup(groupId)
   }
 
@@ -130,37 +130,37 @@ export class AdminUsersController {
 
   @Put(`${ADMIN_USERS_ROUTE.GROUPS}/:id`)
   updateGroup(
-    @Param('id', { schema: integerFromStringSchema }) groupId: number,
+    @Param('id', { schema: unsignedBigIntIdSchema }) groupId: string,
     @Body({ schema: createOrUpdateGroupSchema }) updateGroupDto: CreateOrUpdateGroupDto
   ): Promise<AdminGroup> {
     return this.adminUsersManager.updateGroup(groupId, updateGroupDto)
   }
 
   @Delete(`${ADMIN_USERS_ROUTE.GROUPS}/:id`)
-  deleteGroup(@Param('id', { schema: integerFromStringSchema }) groupId: number): Promise<void> {
+  deleteGroup(@Param('id', { schema: unsignedBigIntIdSchema }) groupId: string): Promise<void> {
     return this.adminUsersManager.deleteGroup(groupId)
   }
 
   @Patch(`${ADMIN_USERS_ROUTE.GROUPS}/:groupId/${ADMIN_USERS_ROUTE.USERS}`)
   addUsersToGroup(
-    @Param('groupId', { schema: integerFromStringSchema }) groupId: number,
-    @Body({ schema: userIdsSchema }) userIds: number[]
+    @Param('groupId', { schema: unsignedBigIntIdSchema }) groupId: string,
+    @Body({ schema: userIdsSchema }) userIds: string[]
   ): Promise<void> {
     return this.adminUsersManager.addUsersToGroup(groupId, userIds)
   }
 
   @Delete(`${ADMIN_USERS_ROUTE.GROUPS}/:groupId/${ADMIN_USERS_ROUTE.USERS}/:userId`)
   removeUserFromGroup(
-    @Param('groupId', { schema: integerFromStringSchema }) groupId: number,
-    @Param('userId', { schema: integerFromStringSchema }) userId: number
+    @Param('groupId', { schema: unsignedBigIntIdSchema }) groupId: string,
+    @Param('userId', { schema: unsignedBigIntIdSchema }) userId: string
   ): Promise<void> {
     return this.adminUsersManager.removeUserFromGroup(groupId, userId)
   }
 
   @Patch(`${ADMIN_USERS_ROUTE.GROUPS}/:groupId/${ADMIN_USERS_ROUTE.USERS}/:userId`)
   updateUserFromGroup(
-    @Param('groupId', { schema: integerFromStringSchema }) groupId: number,
-    @Param('userId', { schema: integerFromStringSchema }) userId: number,
+    @Param('groupId', { schema: unsignedBigIntIdSchema }) groupId: string,
+    @Param('userId', { schema: unsignedBigIntIdSchema }) userId: string,
     @Body({ schema: updateUserFromGroupSchema }) updateUserFromGroupDto: UpdateUserFromGroupDto
   ): Promise<void> {
     return this.adminUsersManager.updateUserFromGroup(groupId, userId, updateUserFromGroupDto)
@@ -170,7 +170,7 @@ export class AdminUsersController {
   @UseGuards(AuthTwoFaVerificationGuard)
   impersonateUser(
     @GetUser() admin: UserModel,
-    @Param('id', { schema: integerFromStringSchema }) userId: number,
+    @Param('id', { schema: unsignedBigIntIdSchema }) userId: string,
     @Res({ passthrough: true }) res: FastifyReply
   ): Promise<LoginResponseDto> {
     return this.adminUsersManager.impersonateUser(admin, userId, res)

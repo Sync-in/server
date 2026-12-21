@@ -1,4 +1,5 @@
 import { Test, TestingModule } from '@nestjs/testing'
+import type { BigIntStats } from 'node:fs'
 import fs from 'node:fs/promises'
 import { Cache } from '../../../infrastructure/cache/cache.service.js'
 import { DB_TOKEN_PROVIDER } from '../../../infrastructure/database/constants.js'
@@ -20,12 +21,12 @@ import { SpacesQueries } from './spaces-queries.service.js'
 describe(SpacesBrowser.name, () => {
   let spacesBrowserService: SpacesBrowser
   const directoryStats = {
-    ino: 1,
-    size: 0,
-    birthtime: new Date(0),
-    mtime: new Date(0),
+    ino: 1n,
+    size: 0n,
+    birthtimeNs: 0n,
+    mtimeNs: 0n,
     isDirectory: () => true
-  } as any
+  } as BigIntStats
 
   beforeAll(async () => {
     const module: TestingModule = await Test.createTestingModule({
@@ -65,7 +66,7 @@ describe(SpacesBrowser.name, () => {
   })
 
   it('should expose the space name while preserving its alias', async () => {
-    const user = { id: 1, preferences: { showHiddenFiles: true } } as UserModel
+    const user = { id: '1', preferences: { showHiddenFiles: true } } as UserModel
     const space = {
       alias: 'communication',
       name: 'Communication',
@@ -98,7 +99,7 @@ describe(SpacesBrowser.name, () => {
     { name: 'link user', isUser: false, isLink: true, syncs: false, favorites: false }
   ])('resolves and propagates browse details for a $name', async ({ isUser, isLink, syncs, favorites }) => {
     const user = {
-      id: 1,
+      id: '1',
       isUser,
       isLink,
       preferences: { showHiddenFiles: true }
@@ -133,7 +134,7 @@ describe(SpacesBrowser.name, () => {
           id: null,
           path: null,
           root: {
-            id: 1,
+            id: '1',
             alias: 'downloads',
             name: 'Downloads',
             externalPath: '/storage/downloads',
@@ -153,7 +154,7 @@ describe(SpacesBrowser.name, () => {
     expect(getLocksByPath).not.toHaveBeenCalled()
     expect(result).toMatchObject({
       name: 'Downloads',
-      root: { id: 1, alias: 'downloads', enabled: true }
+      root: { id: '1', alias: 'downloads', enabled: true }
     })
   })
 
@@ -175,11 +176,11 @@ describe(SpacesBrowser.name, () => {
             shareExternalId: null
           },
           root: {
-            id: 1,
+            id: '1',
             alias: 'downloads',
             name: 'Downloads',
             permissions: 'a:d:m',
-            owner: { id: 42, login: 'share-owner', email: null, fullName: null }
+            owner: { id: '42', login: 'share-owner', email: null, fullName: null }
           }
         },
         dbFile: null
@@ -208,19 +209,19 @@ describe(SpacesBrowser.name, () => {
             shareExternalId: null
           },
           root: {
-            id: 1,
+            id: '1',
             alias: 'downloads',
             name: 'Downloads',
             permissions: 'a:d:m',
-            owner: { id: 42, login: 'share-owner', email: null, fullName: null }
+            owner: { id: '42', login: 'share-owner', email: null, fullName: null }
           }
         },
-        dbFile: { spaceId: 7, spaceExternalRootId: 11, path: '.', inTrash: false }
+        dbFile: { spaceId: '7', spaceExternalRootId: '11', path: '.', inTrash: false }
       },
       { syncs: false, favorites: false }
     )
 
-    expect(getLocksByPath).toHaveBeenCalledWith({ spaceId: 7, spaceExternalRootId: 11, path: '.', inTrash: false })
+    expect(getLocksByPath).toHaveBeenCalledWith({ spaceId: '7', spaceExternalRootId: '11', path: '.', inTrash: false })
   })
 
   it('hides active temporary storage but keeps former Sync temporary files visible', async () => {
@@ -230,12 +231,12 @@ describe(SpacesBrowser.name, () => {
       { name: '.visible', isDirectory: () => false, isFile: () => true }
     ] as any)
     vi.spyOn(fs, 'stat').mockResolvedValue({
-      ino: 1,
-      size: 7,
-      birthtime: new Date(0),
-      mtime: new Date(0),
+      ino: 1n,
+      size: 7n,
+      birthtimeNs: 0n,
+      mtimeNs: 0n,
       isDirectory: () => false
-    } as any)
+    } as BigIntStats)
     const names: string[] = []
 
     for await (const file of (spacesBrowserService as any).parsePath({ realPath: '/storage', relativeUrl: '/space' })) {
@@ -246,7 +247,7 @@ describe(SpacesBrowser.name, () => {
   })
 
   it('reconciles hidden files before excluding them from the response', async () => {
-    const user = { id: 1, isUser: true, isLink: false, preferences: { showHiddenFiles: false } } as UserModel
+    const user = { id: '1', isUser: true, isLink: false, preferences: { showHiddenFiles: false } } as UserModel
     const space = {
       alias: 'personal',
       name: 'Personal',
@@ -255,7 +256,7 @@ describe(SpacesBrowser.name, () => {
       browsePermissions: vi.fn().mockReturnValue('a:m')
     } as unknown as SpaceEnv
     const hiddenFSFile = { name: '.hidden', path: '', size: 1 }
-    const hiddenDBFile = { id: 1, name: '.hidden', path: '', size: 1 }
+    const hiddenDBFile = { id: '9007199254740993', name: '.hidden', path: '', size: 1 }
     vi.spyOn(spacesBrowserService as any, 'parseFS').mockResolvedValue([hiddenFSFile])
     vi.spyOn(spacesBrowserService as any, 'parseDB').mockResolvedValue([hiddenDBFile])
     vi.spyOn(spacesBrowserService as any, 'parseRootFiles').mockResolvedValue([])
@@ -271,7 +272,7 @@ describe(SpacesBrowser.name, () => {
   })
 
   it('includes hidden files when explicitly requested', async () => {
-    const user = { id: 1, isUser: true, isLink: false, preferences: { showHiddenFiles: false } } as UserModel
+    const user = { id: '1', isUser: true, isLink: false, preferences: { showHiddenFiles: false } } as UserModel
     const space = {
       alias: 'personal',
       name: 'Personal',
@@ -280,7 +281,7 @@ describe(SpacesBrowser.name, () => {
       browsePermissions: vi.fn().mockReturnValue('a:m')
     } as unknown as SpaceEnv
     const hiddenFSFile = { name: '.hidden', path: '', size: 1 }
-    const hiddenDBFile = { id: 1, name: '.hidden', path: '', size: 1 }
+    const hiddenDBFile = { id: '1', name: '.hidden', path: '', size: 1 }
     vi.spyOn(spacesBrowserService as any, 'parseFS').mockResolvedValue([hiddenFSFile])
     vi.spyOn(spacesBrowserService as any, 'parseDB').mockResolvedValue([hiddenDBFile])
     vi.spyOn(spacesBrowserService as any, 'parseRootFiles').mockResolvedValue([])
@@ -294,7 +295,7 @@ describe(SpacesBrowser.name, () => {
   })
 
   it('removes stale database metadata for a hidden file missing from the filesystem', async () => {
-    const user = { id: 1, isUser: true, isLink: false, preferences: { showHiddenFiles: false } } as UserModel
+    const user = { id: '1', isUser: true, isLink: false, preferences: { showHiddenFiles: false } } as UserModel
     const space = {
       alias: 'personal',
       name: 'Personal',
@@ -302,7 +303,7 @@ describe(SpacesBrowser.name, () => {
       inTrashRepository: false,
       browsePermissions: vi.fn().mockReturnValue('a:m')
     } as unknown as SpaceEnv
-    const hiddenDBFile = { id: 1, name: '.hidden', path: '', size: 1 }
+    const hiddenDBFile = { id: '1', name: '.hidden', path: '', size: 1 }
     vi.spyOn(spacesBrowserService as any, 'parseFS').mockResolvedValue([])
     vi.spyOn(spacesBrowserService as any, 'parseDB').mockResolvedValue([hiddenDBFile])
     vi.spyOn(spacesBrowserService as any, 'parseRootFiles').mockResolvedValue([])

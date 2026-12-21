@@ -124,10 +124,10 @@ export class CollaboraOnlineManager {
       // A non-breaking space hides the duplicate label because an empty value falls back to BaseFileName.
       BreadcrumbDocName: '\u00a0',
       Version: file.version,
-      OwnerId: `${req.space.dbFile.ownerId || req.user.id}`,
+      OwnerId: req.space.dbFile.ownerId || req.user.id,
       Size: file.size,
       LastModifiedTime: file.lastModified,
-      UserId: `${req.user.id}`,
+      UserId: req.user.id,
       UserFriendlyName: `${req.user.fullName} (${req.user.email})`,
       ReadOnly: readOnly,
       ...(!readOnly && req.user.postMessageOrigin && { PostMessageOrigin: req.user.postMessageOrigin }),

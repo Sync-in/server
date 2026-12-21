@@ -1,5 +1,44 @@
-import { customType } from 'drizzle-orm/mysql-core'
+import { type ColumnBaseConfig, entityKind } from 'drizzle-orm'
+import { type AnyMySqlTable, customType, MySqlColumnBuilderWithAutoIncrement, MySqlColumnWithAutoIncrement } from 'drizzle-orm/mysql-core'
 import { DB_CHARSET } from './constants.js'
+import type { MySqlBigIntStringConfig } from './interfaces/database.interface.js'
+
+class MySqlBigIntString extends MySqlColumnWithAutoIncrement<ColumnBaseConfig<'string', 'MySqlBigIntString'>, { unsigned: boolean }> {
+  static override readonly [entityKind] = 'MySqlBigIntString'
+
+  getSQLType(): string {
+    return this.config.unsigned ? 'bigint unsigned' : 'bigint'
+  }
+
+  override mapFromDriverValue(value: number | string): string {
+    return String(value)
+  }
+
+  override mapToDriverValue(value: string): bigint {
+    // mysql2 formats bigint parameters as exact numeric literals in text queries.
+    return BigInt(value)
+  }
+}
+
+class MySqlBigIntStringBuilder<TName extends string> extends MySqlColumnBuilderWithAutoIncrement<
+  MySqlBigIntStringConfig<TName>,
+  { unsigned: boolean }
+> {
+  static override readonly [entityKind] = 'MySqlBigIntStringBuilder'
+
+  constructor(name: TName, unsigned: boolean) {
+    super(name, 'string', 'MySqlBigIntString')
+    this.config.unsigned = unsigned
+  }
+
+  build(table: AnyMySqlTable): MySqlBigIntString {
+    return new MySqlBigIntString(table, this.config)
+  }
+}
+
+export function bigIntColumn<TName extends string>(name: TName, { unsigned }: { unsigned: boolean }): MySqlBigIntStringBuilder<TName> {
+  return new MySqlBigIntStringBuilder(name, unsigned)
+}
 
 export const collatedVarchar = customType<{
   data: string

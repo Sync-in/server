@@ -1,7 +1,6 @@
 import { toErrorMessage } from '../../../../common/errors.js'
 import { Injectable, Logger } from '@nestjs/common'
 import fs from 'fs/promises'
-import { Stats } from 'node:fs'
 import path from 'node:path'
 import {
   CACHE_INDEXING_EVENT_LAST_RUN_KEY,
@@ -13,12 +12,19 @@ import {
   CACHE_INDEXING_RUNNING_TTL,
   INDEXABLE_EXTENSIONS
 } from '../constants/indexing.js'
+import type {
+  FileContentIdentity,
+  FileContentMetadata,
+  FileContentRecordMetadata,
+  IndexedFileContent
+} from '../interfaces/file-content-index.interface.js'
 import { FileContentIndexContext, FileParseContext } from '../interfaces/file-parse-index.js'
 import { FilesContentStore } from '../models/files-content-store.js'
-import { FileContent, FileContentMetadata } from '../schemas/file-content.interface.js'
 import { docTextify } from '../utils/doc-textify/doc-textify.js'
 import { OCRManager } from '../utils/doc-textify/utils/ocr.js'
-import { getExtensionWithoutDot, getMimeType, isInternalStorageEntry } from '../../core/utils/files.js'
+import type { FileStats } from '../../core/interfaces/file-stats.interface.js'
+import { getExtensionWithoutDot, getFileStats, getMimeType, isInternalStorageEntry } from '../../core/utils/files.js'
+import { parseFileRepositoryKey } from '../../core/events/files-events.utils.js'
 import { FilesContentParser } from './files-content-parser.service.js'
 import { genIndexingKey, genRunId } from '../utils/indexing.js'
 import { FILE_REPOSITORY } from '../../core/constants/operations.js'
@@ -117,21 +123,22 @@ export class FilesContentIndexer {
       }
 
       const cacheKeys: string[] = []
-      const [userIds, spaceIds, shareIds]: [number[], number[], number[]] = [[], [], []]
+      const [userIds, spaceIds, shareIds]: [string[], string[], string[]] = [[], [], []]
       for (const k of await this.cache.keys(`${CACHE_INDEXING_EVENT_PREFIX}-*`)) {
         cacheKeys.push(k)
-        const keySegments = k.split('-')
-        const [repository, idPart] = keySegments.slice(-2)
-        const id = Number.parseInt(idPart ?? '', 10)
-
-        if (repository === FILE_REPOSITORY.USER) {
-          userIds.push(id)
-        } else if (repository === FILE_REPOSITORY.SPACE) {
-          spaceIds.push(id)
-        } else if (repository === FILE_REPOSITORY.SHARE) {
-          shareIds.push(id)
-        } else {
-          this.logger.warn({ tag: this.processIndexingQueue.name, msg: `Unknown type: ${repository}` })
+        const repository = parseFileRepositoryKey(k)
+        switch (repository?.type) {
+          case FILE_REPOSITORY.USER:
+            userIds.push(repository.id)
+            break
+          case FILE_REPOSITORY.SPACE:
+            spaceIds.push(repository.id)
+            break
+          case FILE_REPOSITORY.SHARE:
+            shareIds.push(repository.id)
+            break
+          default:
+            this.logger.warn({ tag: this.processIndexingQueue.name, msg: `Invalid indexing key: ${k}` })
         }
       }
 
@@ -158,7 +165,7 @@ export class FilesContentIndexer {
     }
   }
 
-  private async parseAndIndexAllFiles(userIds?: number[], spaceIds?: number[], shareIds?: number[]): Promise<void> {
+  private async parseAndIndexAllFiles(userIds?: string[], spaceIds?: string[], shareIds?: string[]): Promise<void> {
     await this.setRunning(true)
     this.ocrManager = OCRManager.getInstance(this.logger)
     try {
@@ -291,32 +298,44 @@ export class FilesContentIndexer {
       return { indexedRecords: 0, indexingErrors: 0 }
     }
 
-    const dbRecords = await this.filesContentStore.getRecordMetadataByIds(
-      indexName,
-      batch.map((f) => f.id)
-    )
-    const seenRecordIds: number[] = []
+    const dbRecords = await this.filesContentStore.getRecordMetadataByIds(indexName, [...new Set(batch.map((file) => file.id))])
+    const seenRecords: FileContentIdentity[] = []
     let indexedRecords = 0
     let indexingErrors = 0
 
     for (const fileMetadata of batch) {
-      const dbRecord = dbRecords.get(fileMetadata.id)
-      if (dbRecord && dbRecord.size === fileMetadata.size && dbRecord.path === fileMetadata.path && dbRecord.name === fileMetadata.name) {
-        seenRecordIds.push(fileMetadata.id)
-        continue
+      const records = dbRecords.get(fileMetadata.id)
+      const dbRecord = records?.find((record) => record.dev === fileMetadata.dev)
+      if (dbRecord) {
+        // Reserve the row in memory before flushing the seen markers at the end of the batch.
+        dbRecord.seenRunId = runId
+        if (matchesFileLocationAndSize(dbRecord, fileMetadata)) {
+          seenRecords.push({ id: fileMetadata.id, dev: fileMetadata.dev })
+          continue
+        }
+      } else if (records) {
+        // A device change can mean the volume was replaced. Check mtime as well and leave rows already seen on their device.
+        const [candidate, otherCandidate] = records.filter(
+          (record) => record.seenRunId !== runId && record.mtime === fileMetadata.mtime && matchesFileLocationAndSize(record, fileMetadata)
+        )
+        if (candidate && !otherCandidate && (await this.filesContentStore.reconcileRecord(indexName, candidate, fileMetadata.dev, runId))) {
+          records[records.indexOf(candidate)] = { ...candidate, dev: fileMetadata.dev, seenRunId: runId }
+          indexedRecords++
+          continue
+        }
       }
 
-      if ((await this.filesContentStore.insertRecord(indexName, await this.buildFileContent(fileMetadata), runId)) === false) {
+      if (!(await this.filesContentStore.insertRecord(indexName, await this.buildFileContent(fileMetadata), runId))) {
         indexingErrors++
         if (dbRecord) {
           // keep the previous record if refreshing its content failed
-          seenRecordIds.push(fileMetadata.id)
+          seenRecords.push({ id: fileMetadata.id, dev: fileMetadata.dev })
         }
       }
       indexedRecords++
     }
 
-    if (!(await this.filesContentStore.markRecordsSeen(indexName, seenRecordIds, runId))) {
+    if (!(await this.filesContentStore.markRecordsSeen(indexName, seenRecords, runId))) {
       throw new Error(`${indexName} - unable to mark records as seen`)
     }
     return { indexedRecords, indexingErrors }
@@ -351,9 +370,9 @@ export class FilesContentIndexer {
     // ignore temporary documents
     if (fileName.startsWith('~$')) return null
 
-    let stats: Stats
+    let stats: FileStats
     try {
-      stats = await fs.stat(realPath)
+      stats = await getFileStats(realPath)
     } catch (e) {
       this.logger.warn({ tag: this.getFileMetadata.name, msg: `unable to stats: ${realPath} - ${toErrorMessage(e)}` })
       // unreadable or missing files are treated as unseen records
@@ -368,6 +387,7 @@ export class FilesContentIndexer {
 
     return {
       id: stats.ino,
+      dev: stats.dev,
       path: filePath,
       name: fileName,
       mime: getMimeType(realPath, false),
@@ -378,9 +398,10 @@ export class FilesContentIndexer {
     }
   }
 
-  private async buildFileContent(fileMetadata: FileContentMetadata): Promise<FileContent> {
+  private async buildFileContent(fileMetadata: FileContentMetadata): Promise<IndexedFileContent> {
     return {
       id: fileMetadata.id,
+      dev: fileMetadata.dev,
       path: fileMetadata.path,
       name: fileMetadata.name,
       mime: fileMetadata.mime,
@@ -410,4 +431,8 @@ export class FilesContentIndexer {
     }
     return null
   }
+}
+
+function matchesFileLocationAndSize(record: FileContentRecordMetadata, file: FileContentMetadata): boolean {
+  return record.size === file.size && record.path === file.path && record.name === file.name
 }

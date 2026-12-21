@@ -487,7 +487,7 @@ export class FilesUploadSessionManager {
     }
   }
 
-  private publish(user: UserModel, space: SpaceEnv, context: FileUploadSessionContext): Promise<number> {
+  private publish(user: UserModel, space: SpaceEnv, context: FileUploadSessionContext): Promise<string> {
     return this.withPublicationLock(user, space, this.publish.name, async () => {
       const overwrite = context.manifest.method === HTTP_METHOD.PUT
       await this.assertDestinationFilesystem(space, overwrite)
@@ -521,15 +521,16 @@ export class FilesUploadSessionManager {
       try {
         // PUT preserves the staged timestamp by renaming. POST may copy across filesystems.
         if (!overwrite && context.manifest.mtime !== undefined) await touchFile(space.realPath, context.manifest.mtime)
-        const stats = await fs.lstat(space.realPath)
-        if (!stats.isFile() || stats.size !== context.manifest.expectedSize) {
+        // Read the published entry directly and preserve its full inode precision for upload-ino.
+        const stats = await fs.lstat(space.realPath, { bigint: true })
+        if (!stats.isFile() || stats.size !== BigInt(context.manifest.expectedSize)) {
           throw new HttpException('Published upload is invalid', HttpStatus.INTERNAL_SERVER_ERROR)
         }
         const versionTarget = await this.filesVersions.recordWrite(versionWrite, user)
         // A notification failure after publication leaves any archived revision intact.
         versionWrite = undefined
         FileEvent.emit('event', { user, space, action, rPath: space.realPath, ...(versionTarget && { versionTarget }) })
-        return stats.ino
+        return BigInt.asUintN(64, stats.ino).toString()
       } finally {
         if (versionWrite) await this.filesVersions.recordFailedWrite(versionWrite)
         await removeFiles(context.directory).catch((error: unknown) =>
@@ -725,7 +726,7 @@ export class FilesUploadSessionManager {
   }
 
   private setStatusHeaders(status: FileUploadSessionStatus, res: FastifyReply, includeIno = false): void {
-    if (includeIno && status.ino !== undefined) void res.header(FILE_UPLOAD_SESSION_HEADER.INO, String(status.ino))
+    if (includeIno && status.ino !== undefined) void res.header(FILE_UPLOAD_SESSION_HEADER.INO, status.ino)
     void res.header(FILE_UPLOAD_SESSION_HEADER.OFFSET, String(status.offset))
     void res.header(FILE_UPLOAD_SESSION_HEADER.LENGTH, String(status.size))
     void res.header(FILE_UPLOAD_SESSION_HEADER.STATE, status.state)
@@ -825,7 +826,7 @@ export class FilesUploadSessionManager {
     return directory
   }
 
-  private sessionDirectory(temporaryRoot: string, userId: number, uploadId: string): string {
+  private sessionDirectory(temporaryRoot: string, userId: string, uploadId: string): string {
     return path.join(temporaryRoot, fileUploadSessionDirectoryName(userId, uploadId))
   }
 

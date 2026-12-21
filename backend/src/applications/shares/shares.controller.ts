@@ -1,5 +1,5 @@
 import { Body, Controller, Delete, Get, Param, Post, Put, UseGuards } from '@nestjs/common'
-import { integerFromStringSchema } from '../../configuration/config.schema.js'
+import { unsignedBigIntIdSchema } from '../../infrastructure/database/identifiers.js'
 import { LINK_TYPE } from '../links/constants/links.js'
 import { type CreateOrUpdateLinkDto, createOrUpdateLinkSchema } from '../links/dto/create-or-update-link.dto.js'
 import { LinkGuest } from '../links/interfaces/link-guest.interface.js'
@@ -34,7 +34,7 @@ export class SharesController {
   }
 
   @Get(':id')
-  getShareWithMembers(@GetUser() user: UserModel, @Param('id', { schema: integerFromStringSchema }) shareId: number): Promise<ShareProps> {
+  getShareWithMembers(@GetUser() user: UserModel, @Param('id', { schema: unsignedBigIntIdSchema }) shareId: string): Promise<ShareProps> {
     return this.sharesManager.getShareWithMembers(user, shareId)
   }
 
@@ -52,29 +52,29 @@ export class SharesController {
   @Put(':id')
   updateShare(
     @GetUser() user: UserModel,
-    @Param('id', { schema: integerFromStringSchema }) shareId: number,
+    @Param('id', { schema: unsignedBigIntIdSchema }) shareId: string,
     @Body({ schema: createOrUpdateShareSchema }) createOrUpdateShareDto: ValidatedCreateOrUpdateShareDto
   ): Promise<ShareProps> {
     return this.sharesManager.updateShare(user, shareId, createOrUpdateShareDto)
   }
 
   @Delete(':id')
-  deleteShare(@GetUser() user: UserModel, @Param('id', { schema: integerFromStringSchema }) shareId: number): Promise<void> {
+  deleteShare(@GetUser() user: UserModel, @Param('id', { schema: unsignedBigIntIdSchema }) shareId: string): Promise<void> {
     return this.sharesManager.deleteShare(user, shareId)
   }
 
   /* MANAGE CHILD SHARES */
 
   @Get(`:id/${SHARES_ROUTE.CHILDREN}`)
-  listChildShares(@GetUser() user: UserModel, @Param('id', { schema: integerFromStringSchema }) shareId: number): Promise<ShareChild[]> {
+  listChildShares(@GetUser() user: UserModel, @Param('id', { schema: unsignedBigIntIdSchema }) shareId: string): Promise<ShareChild[]> {
     return this.sharesManager.listChildShares(user, shareId)
   }
 
   @Get(`:id/${SHARES_ROUTE.CHILDREN}/:cid`)
   getShareChild(
     @GetUser() user: UserModel,
-    @Param('id', { schema: integerFromStringSchema }) shareId: number,
-    @Param('cid', { schema: integerFromStringSchema }) childId: number
+    @Param('id', { schema: unsignedBigIntIdSchema }) shareId: string,
+    @Param('cid', { schema: unsignedBigIntIdSchema }) childId: string
   ): Promise<ShareProps> {
     return this.sharesManager.getChildShare(user, shareId, childId)
   }
@@ -82,8 +82,8 @@ export class SharesController {
   @Put(`:id/${SHARES_ROUTE.CHILDREN}/:cid`)
   updateShareChild(
     @GetUser() user: UserModel,
-    @Param('id', { schema: integerFromStringSchema }) shareId: number,
-    @Param('cid', { schema: integerFromStringSchema }) childId: number,
+    @Param('id', { schema: unsignedBigIntIdSchema }) shareId: string,
+    @Param('cid', { schema: unsignedBigIntIdSchema }) childId: string,
     @Body({ schema: createOrUpdateShareSchema }) createOrUpdateShareDto: ValidatedCreateOrUpdateShareDto
   ): Promise<ShareProps> {
     return this.sharesManager.updateChildShare(user, shareId, childId, createOrUpdateShareDto)
@@ -92,8 +92,8 @@ export class SharesController {
   @Delete(`:id/${SHARES_ROUTE.CHILDREN}/:cid`)
   deleteShareChild(
     @GetUser() user: UserModel,
-    @Param('id', { schema: integerFromStringSchema }) shareId: number,
-    @Param('cid', { schema: integerFromStringSchema }) childId: number
+    @Param('id', { schema: unsignedBigIntIdSchema }) shareId: string,
+    @Param('cid', { schema: unsignedBigIntIdSchema }) childId: string
   ): Promise<void> {
     return this.sharesManager.deleteChildShare(user, shareId, childId)
   }
@@ -112,15 +112,15 @@ export class SharesController {
   }
 
   @Get(`${SHARES_ROUTE.LINKS}/:id`)
-  getShareLink(@GetUser() user: UserModel, @Param('id', { schema: integerFromStringSchema }) shareId: number): Promise<ShareLink> {
+  getShareLink(@GetUser() user: UserModel, @Param('id', { schema: unsignedBigIntIdSchema }) shareId: string): Promise<ShareLink> {
     return this.sharesManager.getShareLink(user, shareId)
   }
 
   @Get(`${SHARES_ROUTE.LINKS}/:id/${SHARES_ROUTE.CHILDREN}/:cid`)
   getChildShareLink(
     @GetUser() user: UserModel,
-    @Param('id', { schema: integerFromStringSchema }) shareId: number,
-    @Param('cid', { schema: integerFromStringSchema }) childId: number
+    @Param('id', { schema: unsignedBigIntIdSchema }) shareId: string,
+    @Param('cid', { schema: unsignedBigIntIdSchema }) childId: string
   ): Promise<ShareLink> {
     return this.sharesManager.getChildShare(user, shareId, childId, true)
   }
@@ -128,9 +128,9 @@ export class SharesController {
   @Get(`${SHARES_ROUTE.LINKS}/:id/:type(space|share)/:typeId`)
   getLinkFromSpaceOrShare(
     @GetUser() user: UserModel,
-    @Param('id', { schema: integerFromStringSchema }) linkId: number,
+    @Param('id', { schema: unsignedBigIntIdSchema }) linkId: string,
     @Param('type', { schema: linkTypeParameterSchema }) type: LINK_TYPE,
-    @Param('typeId', { schema: integerFromStringSchema }) typeId: number
+    @Param('typeId', { schema: unsignedBigIntIdSchema }) typeId: string
   ): Promise<LinkGuest> {
     return this.sharesManager.getLinkFromSpaceOrShare(user, linkId, typeId, type)
   }
@@ -138,9 +138,9 @@ export class SharesController {
   @Put(`${SHARES_ROUTE.LINKS}/:id/:type(space|share)/:typeId`)
   updateLinkFromSpaceOrShare(
     @GetUser() user: UserModel,
-    @Param('id', { schema: integerFromStringSchema }) linkId: number,
+    @Param('id', { schema: unsignedBigIntIdSchema }) linkId: string,
     @Param('type', { schema: linkTypeParameterSchema }) type: LINK_TYPE,
-    @Param('typeId', { schema: integerFromStringSchema }) typeId: number,
+    @Param('typeId', { schema: unsignedBigIntIdSchema }) typeId: string,
     @Body({ schema: createOrUpdateLinkSchema }) createOrUpdateLinkDto: CreateOrUpdateLinkDto
   ): Promise<LinkGuest> {
     return this.sharesManager.updateLinkFromSpaceOrShare(user, linkId, typeId, type, createOrUpdateLinkDto, true)

@@ -1,11 +1,12 @@
 import { z } from 'zod'
-import { integerNumberSchema } from '../../../configuration/config.schema.js'
+import { unsignedBigIntIdSchema } from '../../../infrastructure/database/identifiers.js'
+import { fileReferenceIdSchema } from '../../files/core/schemas/files-validation.schema.js'
 import { sanitizeName, sanitizePath } from '../../files/core/utils/files.js'
 import { SPACE_ALIAS, SPACE_REPOSITORY } from '../constants/spaces.js'
 import type { SpaceRootProps } from '../models/space-root-props.model.js'
 
 const spaceRootOwnerSchema = z.object({
-  id: integerNumberSchema,
+  id: unsignedBigIntIdSchema,
   login: z.string().min(1)
 })
 
@@ -27,7 +28,7 @@ const conditionalSpaceRootOwnerSchema = z
   .optional()
 
 export const spaceRootFileSchema = z.object({
-  id: integerNumberSchema,
+  id: fileReferenceIdSchema,
   path: z
     .string()
     .overwrite((value) => sanitizePath(value).replace(`${SPACE_REPOSITORY.FILES}/${SPACE_ALIAS.PERSONAL}/`, ''))
@@ -56,7 +57,7 @@ const transformSpaceRootFile = (value: unknown): unknown => {
 }
 
 const spaceRootBaseSchema = z.object({
-  id: integerNumberSchema,
+  id: z.union([fileReferenceIdSchema, z.literal('')]),
   alias: sanitizedRootNameSchema,
   name: sanitizedRootNameSchema,
   permissions: z.string(),
@@ -69,7 +70,7 @@ const spaceRootBaseSchema = z.object({
 
 export const spaceRootSchema = spaceRootBaseSchema.transform((root, ctx): SpaceRootProps => {
   const file = root.file as SpaceRootFileDto | null | undefined
-  if (!root.externalPath && file?.id) {
+  if (!root.externalPath && file?.id != null) {
     const result = normalizedSpaceRootFileSchema.safeParse(file)
     if (!result.success) {
       for (const issue of result.error.issues) {

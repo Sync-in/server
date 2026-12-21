@@ -1,4 +1,5 @@
 import type { FILE_REPOSITORY } from '../../core/constants/operations.js'
+import type { FileRepositoryIdentity } from '../../core/interfaces/file-repository.interface.js'
 
 export interface FileParseContext {
   realPath: string
@@ -6,9 +7,7 @@ export interface FileParseContext {
   isDir: boolean
 }
 
-export interface FileParseContentPath {
-  id: number
-  type: FILE_REPOSITORY
+export type FileParseContentPath = FileRepositoryIdentity & {
   paths: FileParseContext[]
 }
 
@@ -18,9 +17,7 @@ export interface FileContentIndexContext {
   regexBasePath?: RegExp
 }
 
-export interface FileParseTrashRetentionPath {
-  id: number
-  type: FILE_REPOSITORY
+export type FileParseTrashRetentionPath = Exclude<FileRepositoryIdentity, { type: FILE_REPOSITORY.SHARE }> & {
   realPath: string
   retentionDays: number
 }

@@ -18,7 +18,7 @@ export interface FileTaskTransferOptions {
   overwrite?: boolean
   signal: AbortSignal
   stagingDir?: string
-  userId: number
+  userId: string
 }
 
 export interface FileTaskCopyTaskOptions extends FileTaskTransferOptions {

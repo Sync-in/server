@@ -75,7 +75,7 @@ describe(FilesScheduler.name, () => {
     Object.assign(service as any, {
       db: {
         select: vi.fn().mockReturnValue({
-          from: vi.fn().mockResolvedValue([{ id: 7, login: 'alice', role: USER_ROLE.USER }])
+          from: vi.fn().mockResolvedValue([{ id: '7', login: 'alice', role: USER_ROLE.USER }])
         })
       },
       spacesQueries: { spacesQuotaPaths: vi.fn().mockResolvedValue([{ externalPaths: [temporaryPath] }]) },
@@ -160,7 +160,7 @@ describe(FilesScheduler.name, () => {
     cache.keys.mockResolvedValue(['ftask-7-active'])
     cache.mget.mockResolvedValue([{ id: 'active', type: FILE_OPERATION.COPY }])
 
-    await cleanupDiscoveredUser(7, expiration)
+    await cleanupDiscoveredUser('7', expiration)
 
     await expect(fs.readdir(temporaryPath).then((entries) => entries.sort())).resolves.toEqual(
       [
@@ -178,7 +178,7 @@ describe(FilesScheduler.name, () => {
       'legacy.tmp',
       'server-user-0-upload-transfer-file',
       'server-user-07-upload-transfer-file',
-      'server-user-9007199254740992-upload-transfer-file'
+      'server-user-18446744073709551616-upload-transfer-file'
     ]
     await Promise.all(names.map((name) => fs.writeFile(path.join(temporaryPath, name), name)))
     const temporaryDirectories = new Map()
@@ -201,11 +201,11 @@ describe(FilesScheduler.name, () => {
     const temporaryDirectories = new Map()
 
     await (service as any).discoverTemporaryRoot(temporaryPath, temporaryDirectories)
-    await (service as any).cleanupTemporaryDirectories(42, [...temporaryDirectories.get(42).values()], Date.now())
+    await (service as any).cleanupTemporaryDirectories('42', [...temporaryDirectories.get('42').values()], Date.now())
 
     await expect(fs.readFile(activePath, 'utf8')).resolves.toBe('active')
     await expect(fs.readFile(otherActorPath, 'utf8')).resolves.toBe('other')
-    expect([...temporaryDirectories.keys()].sort((a, b) => a - b)).toEqual([42, 420])
+    expect([...temporaryDirectories.keys()].sort()).toEqual(['42', '420'])
     expect(cache.keys).toHaveBeenCalledWith('ftask-42-*')
   })
 
@@ -216,7 +216,7 @@ describe(FilesScheduler.name, () => {
     const expired = new Date(0)
     await fs.utimes(sessionPath, expired, expired)
 
-    await cleanupDiscoveredUser(7, Date.now() - 1_000)
+    await cleanupDiscoveredUser('7', Date.now() - 1_000)
 
     await expect(fs.stat(sessionPath)).resolves.toBeDefined()
   })
@@ -236,7 +236,7 @@ describe(FilesScheduler.name, () => {
       fs.utimes(lockPath, expired, expired)
     ])
 
-    await cleanupDiscoveredUser(7, Date.now() - 1_000)
+    await cleanupDiscoveredUser('7', Date.now() - 1_000)
 
     await expect(fs.stat(sessionPath)).rejects.toMatchObject({ code: 'ENOENT' })
     expect(cache.keys).not.toHaveBeenCalled()
@@ -252,7 +252,7 @@ describe(FilesScheduler.name, () => {
     await fs.utimes(manifestPath, expired, expired)
     await fs.utimes(sessionPath, new Date(), new Date())
 
-    await cleanupDiscoveredUser(7, Date.now() - 86_400_000)
+    await cleanupDiscoveredUser('7', Date.now() - 86_400_000)
 
     await expect(fs.stat(sessionPath)).rejects.toMatchObject({ code: 'ENOENT' })
   })
@@ -276,14 +276,14 @@ describe(FilesScheduler.name, () => {
     const temporaryDirectories = new Map()
     await (service as any).discoverTemporaryRoot(firstPath, temporaryDirectories)
     await (service as any).discoverTemporaryRoot(secondPath, temporaryDirectories)
-    await (service as any).cleanupTemporaryDirectories(7, [...temporaryDirectories.get(7).values()], expiration)
+    await (service as any).cleanupTemporaryDirectories('7', [...temporaryDirectories.get('7').values()], expiration)
 
     await expect(fs.readdir(firstPath)).resolves.toEqual([])
     await expect(fs.readdir(secondPath)).resolves.toEqual(['server-user-7-copy-concurrent-report.txt'])
     expect(cache.keys).toHaveBeenCalledOnce()
   })
 
-  async function cleanupDiscoveredUser(userId: number, expiration: number): Promise<void> {
+  async function cleanupDiscoveredUser(userId: string, expiration: number): Promise<void> {
     const temporaryDirectories = new Map()
     await (service as any).discoverTemporaryRoot(temporaryPath, temporaryDirectories)
     await (service as any).cleanupTemporaryDirectories(userId, [...temporaryDirectories.get(userId).values()], expiration)

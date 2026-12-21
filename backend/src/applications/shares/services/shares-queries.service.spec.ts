@@ -29,21 +29,22 @@ describe(SharesQueries.name, () => {
   it('uses the external root selected by the permissions query without another lookup', async () => {
     execute.mockResolvedValue([
       {
-        id: 30,
+        id: '30',
         alias: 'grandchild',
         permissions: 'd:r',
         root: {
           externalPath: '/mnt/archive',
-          externalParentShareId: 10
+          externalParentShareId: '10'
         }
       }
     ])
     const findHighestParentShare = vi.spyOn(service, 'findHighestParentShare')
 
-    const result = await service.permissions(7, 'grandchild')
+    const result = await service.permissions('9007199254740993', 'grandchild')
 
+    expect(execute).toHaveBeenCalledWith({ userId: 9007199254740993n, shareAlias: 'grandchild', isAdmin: 0 })
     expect(findHighestParentShare).not.toHaveBeenCalled()
-    expect(result!.root!.externalParentShareId).toBe(10)
+    expect(result!.root!.externalParentShareId).toBe('10')
     expect(result!.permissions).toBe('d:r')
   })
 
@@ -51,7 +52,7 @@ describe(SharesQueries.name, () => {
     execute.mockResolvedValue([])
     const findHighestParentShare = vi.spyOn(service, 'findHighestParentShare')
 
-    await expect(service.permissions(7, 'grandchild')).resolves.toBeUndefined()
+    await expect(service.permissions('7', 'grandchild')).resolves.toBeUndefined()
     expect(findHighestParentShare).not.toHaveBeenCalled()
   })
 })

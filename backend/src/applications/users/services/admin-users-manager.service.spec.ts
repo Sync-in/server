@@ -83,12 +83,12 @@ describe(AdminUsersManager.name, () => {
   const setGuest = (g: any) => adminQueriesMock.usersQueries.listGuests.mockResolvedValueOnce(g)
 
   const baseUser = {
-    id: 10,
+    id: '10',
     login: 'john',
     email: 'john@example.com',
     isActive: true,
     role: USER_ROLE.USER,
-    groups: [{ id: 1 }, { id: 3 }]
+    groups: [{ id: '1' }, { id: '3' }]
   } as any
 
   beforeAll(async () => {
@@ -156,27 +156,27 @@ describe(AdminUsersManager.name, () => {
   describe('getUser / getGuest', () => {
     it('user ok + not found + guest ok', async () => {
       setUser(baseUser)
-      expect(await service.getUser(10)).toEqual(baseUser)
-      expect(adminQueriesMock.listUsers).toHaveBeenCalledWith(10)
+      expect(await service.getUser('10')).toEqual(baseUser)
+      expect(adminQueriesMock.listUsers).toHaveBeenCalledWith('10')
 
       setUser(null)
-      await expectHttp(service.getUser(999))
+      await expectHttp(service.getUser('999'))
 
-      const guest = { id: 22, login: 'guest', email: 'g@x', managers: [], role: USER_ROLE.GUEST }
+      const guest = { id: '22', login: 'guest', email: 'g@x', managers: [], role: USER_ROLE.GUEST }
       setGuest(guest as any)
-      expect(await service.getGuest(22)).toEqual(guest)
-      expect(adminQueriesMock.usersQueries.listGuests).toHaveBeenCalledWith(22, 0, true)
+      expect(await service.getGuest('22')).toEqual(guest)
+      expect(adminQueriesMock.usersQueries.listGuests).toHaveBeenCalledWith('22', undefined, true)
     })
   })
 
   describe('createUserOrGuest', () => {
     it.each([
-      { role: USER_ROLE.USER, asAdmin: false, id: 101, exp: 'UserModel' },
-      { role: USER_ROLE.GUEST, asAdmin: true, id: 202, exp: 'AdminGuest' },
-      { role: USER_ROLE.USER, asAdmin: true, id: 707, exp: 'AdminUser' },
-      { role: USER_ROLE.GUEST, asAdmin: false, id: 808, exp: 'UserModel' }
+      { role: USER_ROLE.USER, asAdmin: false, id: '101', exp: 'UserModel' },
+      { role: USER_ROLE.GUEST, asAdmin: true, id: '202', exp: 'AdminGuest' },
+      { role: USER_ROLE.USER, asAdmin: true, id: '707', exp: 'AdminUser' },
+      { role: USER_ROLE.GUEST, asAdmin: false, id: '808', exp: 'UserModel' }
     ])('creation matrix ($role / asAdmin=$asAdmin)', async ({ role, asAdmin, id, exp }) => {
-      const dto: CreateUserDto = { login: 'alice', email: 'a@x', password: 'pwd', managers: role === USER_ROLE.GUEST ? [1] : [] } as any
+      const dto: CreateUserDto = { login: 'alice', email: 'a@x', password: 'pwd', managers: role === USER_ROLE.GUEST ? ['1'] : [] } as any
       adminQueriesMock.usersQueries.checkUserExists.mockResolvedValueOnce(false)
       adminQueriesMock.usersQueries.createUserOrGuest.mockResolvedValueOnce(id)
       spyMakePaths()
@@ -192,7 +192,7 @@ describe(AdminUsersManager.name, () => {
       } else if (exp === 'AdminUser') {
         expect(adminQueriesMock.listUsers).toHaveBeenCalledWith(id)
       } else {
-        expect(adminQueriesMock.usersQueries.listGuests).toHaveBeenCalledWith(id, 0, true)
+        expect(adminQueriesMock.usersQueries.listGuests).toHaveBeenCalledWith(id, undefined, true)
       }
       expect(adminQueriesMock.usersQueries.createUserOrGuest).toHaveBeenCalledWith(
         expect.objectContaining({ login: 'alice', email: 'a@x', password: 'hashed:pwd' }),
@@ -228,7 +228,7 @@ describe(AdminUsersManager.name, () => {
 
   describe('updateUserOrGuest - USER branch', () => {
     it('full update + FS rename + groups diff', async () => {
-      const current = { ...baseUser, groups: [{ id: 1 }, { id: 3 }] }
+      const current = { ...baseUser, groups: [{ id: '1' }, { id: '3' }] }
       setUser(current)
       const updated = { ...current, login: 'johnny', email: 'j@new' }
       setUser(updated)
@@ -241,7 +241,7 @@ describe(AdminUsersManager.name, () => {
       adminQueriesMock.usersQueries.updateUserOrGuest.mockResolvedValueOnce(true)
       adminQueriesMock.updateUserGroups.mockResolvedValueOnce(undefined)
 
-      const dto: UpdateUserDto = { login: 'johnny', email: 'j@new', isActive: true, password: 'newpwd', groups: [3, 5] }
+      const dto: UpdateUserDto = { login: 'johnny', email: 'j@new', isActive: true, password: 'newpwd', groups: ['3', '5'] }
       const res = await service.updateUserOrGuest(current.id, dto)
 
       expect(adminQueriesMock.usersQueries.updateUserOrGuest).toHaveBeenCalledWith(
@@ -249,7 +249,7 @@ describe(AdminUsersManager.name, () => {
         expect.objectContaining({ login: 'johnny', email: 'j@new', isActive: true, passwordAttempts: 0, password: 'hashed:newpwd' }),
         undefined
       )
-      expect(adminQueriesMock.updateUserGroups).toHaveBeenCalledWith(current.id, { add: [5], delete: [1] })
+      expect(adminQueriesMock.updateUserGroups).toHaveBeenCalledWith(current.id, { add: ['5'], delete: ['1'] })
       expect(res).toEqual(updated)
     })
 
@@ -290,11 +290,11 @@ describe(AdminUsersManager.name, () => {
     })
 
     it('updateUserGroups fails', async () => {
-      const current = { ...baseUser, groups: [{ id: 1 }] }
+      const current = { ...baseUser, groups: [{ id: '1' }] }
       setUser(current)
       adminQueriesMock.usersQueries.updateUserOrGuest.mockResolvedValueOnce(true)
       adminQueriesMock.updateUserGroups.mockRejectedValueOnce(new Error('group error'))
-      await expectHttp(service.updateUserOrGuest(current.id, { groups: [2] } as any))
+      await expectHttp(service.updateUserOrGuest(current.id, { groups: ['2'] } as any))
     })
 
     it('no change when login or email unchanged', async () => {
@@ -325,7 +325,7 @@ describe(AdminUsersManager.name, () => {
 
   describe('updateUserOrGuest - GUEST branch', () => {
     it('update guest + managers diff', async () => {
-      const guest = { id: 33, login: 'g', email: 'g@x', managers: [{ id: 2 }, { id: 7 }], role: USER_ROLE.GUEST }
+      const guest = { id: '33', login: 'g', email: 'g@x', managers: [{ id: '2' }, { id: '7' }], role: USER_ROLE.GUEST }
       setGuest(guest as any)
       const updatedGuest = { ...guest, email: 'new@x' }
       setGuest(updatedGuest as any)
@@ -333,53 +333,53 @@ describe(AdminUsersManager.name, () => {
       adminQueriesMock.usersQueries.updateUserOrGuest.mockResolvedValueOnce(true)
       adminQueriesMock.updateGuestManagers.mockResolvedValueOnce(undefined)
 
-      const res = await service.updateUserOrGuest(guest.id, { email: 'new@x', managers: [7, 9] } as UpdateUserDto, USER_ROLE.GUEST)
+      const res = await service.updateUserOrGuest(guest.id, { email: 'new@x', managers: ['7', '9'] } as UpdateUserDto, USER_ROLE.GUEST)
       expect(adminQueriesMock.usersQueries.updateUserOrGuest).toHaveBeenCalledWith(guest.id, { email: 'new@x' }, USER_ROLE.GUEST)
-      expect(adminQueriesMock.updateGuestManagers).toHaveBeenCalledWith(guest.id, { add: [9], delete: [2] })
+      expect(adminQueriesMock.updateGuestManagers).toHaveBeenCalledWith(guest.id, { add: ['9'], delete: ['2'] })
       expect(res).toEqual(updatedGuest)
     })
 
     it('update guest + groups diff', async () => {
       const guest = {
-        id: 33,
+        id: '33',
         login: 'g',
         email: 'g@x',
-        managers: [{ id: 2 }],
-        groups: [{ id: 1 }, { id: 3 }],
+        managers: [{ id: '2' }],
+        groups: [{ id: '1' }, { id: '3' }],
         role: USER_ROLE.GUEST
       }
       setGuest(guest as any)
-      const updatedGuest = { ...guest, groups: [{ id: 3 }, { id: 5 }] }
+      const updatedGuest = { ...guest, groups: [{ id: '3' }, { id: '5' }] }
       setGuest(updatedGuest as any)
 
       adminQueriesMock.updateUserGroups.mockResolvedValueOnce(undefined)
 
-      const res = await service.updateUserOrGuest(guest.id, { groups: [3, 5] } as UpdateUserDto, USER_ROLE.GUEST)
+      const res = await service.updateUserOrGuest(guest.id, { groups: ['3', '5'] } as UpdateUserDto, USER_ROLE.GUEST)
       expect(adminQueriesMock.usersQueries.updateUserOrGuest).not.toHaveBeenCalled()
-      expect(adminQueriesMock.updateUserGroups).toHaveBeenCalledWith(guest.id, { add: [5], delete: [1] })
+      expect(adminQueriesMock.updateUserGroups).toHaveBeenCalledWith(guest.id, { add: ['5'], delete: ['1'] })
       expect(adminQueriesMock.updateGuestManagers).not.toHaveBeenCalled()
       expect(res).toEqual(updatedGuest)
     })
 
     it('validations updateGuest', async () => {
-      expect(() => service.updateGuest(1, {} as any)).toThrow(/no changes to update/i)
-      expect(() => service.updateGuest(1, { managers: [] } as any)).toThrow(/guest must have at least one manager/i)
+      expect(() => service.updateGuest('1', {} as any)).toThrow(/no changes to update/i)
+      expect(() => service.updateGuest('1', { managers: [] } as any)).toThrow(/guest must have at least one manager/i)
     })
 
     it('updateUserGroups échoue pour guest', async () => {
-      const guest = { id: 33, login: 'g', email: 'g@x', managers: [{ id: 2 }], groups: [{ id: 1 }], role: USER_ROLE.GUEST }
+      const guest = { id: '33', login: 'g', email: 'g@x', managers: [{ id: '2' }], groups: [{ id: '1' }], role: USER_ROLE.GUEST }
       setGuest(guest as any)
       adminQueriesMock.updateUserGroups.mockRejectedValueOnce(new Error('group error'))
-      await expect(service.updateUserOrGuest(guest.id, { groups: [2] } as any, USER_ROLE.GUEST)).rejects.toThrow('Unable to update user groups')
+      await expect(service.updateUserOrGuest(guest.id, { groups: ['2'] } as any, USER_ROLE.GUEST)).rejects.toThrow('Unable to update user groups')
       expect(adminQueriesMock.updateGuestManagers).not.toHaveBeenCalled()
     })
 
     it('updateGuestManagers échoue', async () => {
-      const guest = { id: 33, login: 'g', email: 'g@x', managers: [{ id: 2 }], role: USER_ROLE.GUEST }
+      const guest = { id: '33', login: 'g', email: 'g@x', managers: [{ id: '2' }], role: USER_ROLE.GUEST }
       setGuest(guest as any)
       adminQueriesMock.usersQueries.updateUserOrGuest.mockResolvedValueOnce(true)
       adminQueriesMock.updateGuestManagers.mockRejectedValueOnce(new Error('mgr error'))
-      await expectHttp(service.updateUserOrGuest(guest.id, { managers: [3] } as any, USER_ROLE.GUEST))
+      await expectHttp(service.updateUserOrGuest(guest.id, { managers: ['3'] } as any, USER_ROLE.GUEST))
     })
   })
 
@@ -389,10 +389,10 @@ describe(AdminUsersManager.name, () => {
       fs.isPathExists.mockResolvedValueOnce(true)
       fs.removeFiles.mockResolvedValueOnce(undefined)
 
-      await expect(service.deleteUserOrGuest(10, 'john', { deleteSpace: true })).resolves.toBeUndefined()
+      await expect(service.deleteUserOrGuest('10', 'john', { deleteSpace: true })).resolves.toBeUndefined()
 
-      expect(adminQueriesMock.deleteUser).toHaveBeenCalledWith(10, 'john')
-      expect(adminQueriesMock.usersQueries.clearWebDAVAuthCache).toHaveBeenCalledWith(10)
+      expect(adminQueriesMock.deleteUser).toHaveBeenCalledWith('10', 'john')
+      expect(adminQueriesMock.usersQueries.clearWebDAVAuthCache).toHaveBeenCalledWith('10')
       expect(fs.isPathExists).toHaveBeenCalled()
       expect(fs.removeFiles).toHaveBeenCalled()
       expect(fs.moveFiles).not.toHaveBeenCalled()
@@ -400,12 +400,12 @@ describe(AdminUsersManager.name, () => {
 
     it('archives a retained user space before deleting the user', async () => {
       const userSpace = UserModel.getHomePath('john')
-      const archivedUserSpace = UserModel.getDeletedHomePath('john', 10)
+      const archivedUserSpace = UserModel.getDeletedHomePath('john', '10')
       adminQueriesMock.deleteUser.mockResolvedValueOnce(true)
       fs.isPathExists.mockResolvedValueOnce(true)
       fs.moveFiles.mockResolvedValueOnce(undefined)
 
-      await service.deleteUserOrGuest(10, 'john', { deleteSpace: false })
+      await service.deleteUserOrGuest('10', 'john', { deleteSpace: false })
 
       expect(fs.moveFiles).toHaveBeenCalledWith(userSpace, archivedUserSpace)
       expect(fs.moveFiles.mock.invocationCallOrder[0]).toBeLessThan(adminQueriesMock.deleteUser.mock.invocationCallOrder[0]!)
@@ -416,9 +416,9 @@ describe(AdminUsersManager.name, () => {
       adminQueriesMock.deleteUser.mockResolvedValueOnce(true)
       fs.isPathExists.mockResolvedValueOnce(false)
 
-      await service.deleteUserOrGuest(10, 'john', { deleteSpace: false })
+      await service.deleteUserOrGuest('10', 'john', { deleteSpace: false })
 
-      expect(adminQueriesMock.deleteUser).toHaveBeenCalledWith(10, 'john')
+      expect(adminQueriesMock.deleteUser).toHaveBeenCalledWith('10', 'john')
       expect(fs.moveFiles).not.toHaveBeenCalled()
     })
 
@@ -426,19 +426,19 @@ describe(AdminUsersManager.name, () => {
       fs.isPathExists.mockResolvedValueOnce(true)
       fs.moveFiles.mockRejectedValueOnce(new Error('move failed'))
 
-      await expectHttp(service.deleteUserOrGuest(10, 'john', { deleteSpace: false }))
+      await expectHttp(service.deleteUserOrGuest('10', 'john', { deleteSpace: false }))
 
       expect(adminQueriesMock.deleteUser).not.toHaveBeenCalled()
     })
 
     it('restores the user space when database deletion fails', async () => {
       const userSpace = UserModel.getHomePath('john')
-      const archivedUserSpace = UserModel.getDeletedHomePath('john', 10)
+      const archivedUserSpace = UserModel.getDeletedHomePath('john', '10')
       fs.isPathExists.mockResolvedValueOnce(true).mockResolvedValueOnce(false)
       fs.moveFiles.mockResolvedValue(undefined)
       adminQueriesMock.deleteUser.mockRejectedValueOnce(new Error('db crash'))
 
-      await expectHttp(service.deleteUserOrGuest(10, 'john', { deleteSpace: false } as any))
+      await expectHttp(service.deleteUserOrGuest('10', 'john', { deleteSpace: false } as any))
 
       expect(fs.moveFiles).toHaveBeenNthCalledWith(1, userSpace, archivedUserSpace)
       expect(fs.moveFiles).toHaveBeenNthCalledWith(2, archivedUserSpace, userSpace)
@@ -446,12 +446,12 @@ describe(AdminUsersManager.name, () => {
 
     it('restores the user space when the user is no longer found during deletion', async () => {
       const userSpace = UserModel.getHomePath('john')
-      const archivedUserSpace = UserModel.getDeletedHomePath('john', 10)
+      const archivedUserSpace = UserModel.getDeletedHomePath('john', '10')
       fs.isPathExists.mockResolvedValueOnce(true).mockResolvedValueOnce(false)
       fs.moveFiles.mockResolvedValue(undefined)
       adminQueriesMock.deleteUser.mockResolvedValueOnce(false)
 
-      await service.deleteUserOrGuest(10, 'john', { deleteSpace: false })
+      await service.deleteUserOrGuest('10', 'john', { deleteSpace: false })
 
       expect(fs.moveFiles).toHaveBeenNthCalledWith(1, userSpace, archivedUserSpace)
       expect(fs.moveFiles).toHaveBeenNthCalledWith(2, archivedUserSpace, userSpace)
@@ -460,37 +460,37 @@ describe(AdminUsersManager.name, () => {
 
   describe('deleteUserFromAdmin / deleteGuestFromAdmin', () => {
     it('deletes a user from the user endpoint', async () => {
-      adminQueriesMock.usersQueries.from.mockResolvedValueOnce({ id: 10, login: 'to-del', role: USER_ROLE.USER } as any)
+      adminQueriesMock.usersQueries.from.mockResolvedValueOnce({ id: '10', login: 'to-del', role: USER_ROLE.USER } as any)
       adminQueriesMock.deleteUser.mockResolvedValueOnce(true)
 
-      await service.deleteUserFromAdmin(10, { deleteSpace: true })
+      await service.deleteUserFromAdmin('10', { deleteSpace: true })
 
-      expect(adminQueriesMock.deleteUser).toHaveBeenCalledWith(10, 'to-del')
+      expect(adminQueriesMock.deleteUser).toHaveBeenCalledWith('10', 'to-del')
     })
 
     it.each([USER_ROLE.GUEST, USER_ROLE.LINK])('rejects role %s from the user endpoint', async (role) => {
-      adminQueriesMock.usersQueries.from.mockResolvedValueOnce({ id: 10, login: 'mismatch', role } as any)
+      adminQueriesMock.usersQueries.from.mockResolvedValueOnce({ id: '10', login: 'mismatch', role } as any)
 
-      await expectHttp(service.deleteUserFromAdmin(10, { deleteSpace: false }))
+      await expectHttp(service.deleteUserFromAdmin('10', { deleteSpace: false }))
 
       expect(adminQueriesMock.deleteUser).not.toHaveBeenCalled()
     })
 
     it('deletes a guest and always removes its home', async () => {
-      adminQueriesMock.usersQueries.from.mockResolvedValueOnce({ id: 11, login: 'guest', role: USER_ROLE.GUEST } as any)
+      adminQueriesMock.usersQueries.from.mockResolvedValueOnce({ id: '11', login: 'guest', role: USER_ROLE.GUEST } as any)
       adminQueriesMock.deleteUser.mockResolvedValueOnce(true)
       fs.isPathExists.mockResolvedValueOnce(false)
 
-      await service.deleteGuestFromAdmin(11)
+      await service.deleteGuestFromAdmin('11')
 
-      expect(adminQueriesMock.deleteUser).toHaveBeenCalledWith(11, 'guest')
+      expect(adminQueriesMock.deleteUser).toHaveBeenCalledWith('11', 'guest')
       expect(fs.isPathExists).toHaveBeenCalled()
     })
 
     it('rejects a regular user from the guest endpoint', async () => {
-      adminQueriesMock.usersQueries.from.mockResolvedValueOnce({ id: 10, login: 'user', role: USER_ROLE.USER } as any)
+      adminQueriesMock.usersQueries.from.mockResolvedValueOnce({ id: '10', login: 'user', role: USER_ROLE.USER } as any)
 
-      await expectHttp(service.deleteGuestFromAdmin(10))
+      await expectHttp(service.deleteGuestFromAdmin('10'))
 
       expect(adminQueriesMock.deleteUser).not.toHaveBeenCalled()
     })
@@ -498,34 +498,34 @@ describe(AdminUsersManager.name, () => {
 
   describe('groups', () => {
     it('browseGroups with/without name + NOT_FOUND', async () => {
-      adminQueriesMock.groupFromName.mockResolvedValueOnce({ id: 5, name: 'dev', type: GROUP_TYPE.USER })
-      adminQueriesMock.browseGroupMembers.mockResolvedValueOnce([{ id: 1 }, { id: 2 }])
+      adminQueriesMock.groupFromName.mockResolvedValueOnce({ id: '5', name: 'dev', type: GROUP_TYPE.USER })
+      adminQueriesMock.browseGroupMembers.mockResolvedValueOnce([{ id: '1' }, { id: '2' }])
       const withName = await service.browseGroups('dev', GROUP_TYPE.USER)
-      expect(withName.parentGroup).toEqual({ id: 5, name: 'dev', type: GROUP_TYPE.USER })
+      expect(withName.parentGroup).toEqual({ id: '5', name: 'dev', type: GROUP_TYPE.USER })
       expect(withName.members).toHaveLength(2)
 
-      adminQueriesMock.browseRootGroupMembers.mockResolvedValueOnce([{ id: 3 }])
+      adminQueriesMock.browseRootGroupMembers.mockResolvedValueOnce([{ id: '3' }])
       const root = await service.browseGroups(undefined, GROUP_TYPE.USER)
       expect(root.parentGroup).toBeUndefined()
-      expect(root.members).toEqual([{ id: 3 }])
+      expect(root.members).toEqual([{ id: '3' }])
 
       adminQueriesMock.groupFromName.mockResolvedValueOnce(undefined)
       await expectHttp(service.browseGroups('unknown'))
     })
 
     it('getGroup OK / NOT_FOUND', async () => {
-      adminQueriesMock.groupFromId.mockResolvedValueOnce({ id: 9 })
-      expect(await service.getGroup(9)).toEqual({ id: 9 })
+      adminQueriesMock.groupFromId.mockResolvedValueOnce({ id: '9' })
+      expect(await service.getGroup('9')).toEqual({ id: '9' })
       adminQueriesMock.groupFromId.mockResolvedValueOnce(undefined)
-      await expectHttp(service.getGroup(999))
+      await expectHttp(service.getGroup('999'))
     })
 
     it('createGroup OK + validations + creation error', async () => {
       const dto: CreateOrUpdateGroupDto = { name: 'team', type: GROUP_TYPE.USER } as any
       adminQueriesMock.usersQueries.checkGroupNameExists.mockResolvedValueOnce(false)
-      adminQueriesMock.createGroup.mockResolvedValueOnce(123)
-      adminQueriesMock.groupFromId.mockResolvedValueOnce({ id: 123, name: 'team' })
-      expect(await service.createGroup(dto)).toEqual({ id: 123, name: 'team' })
+      adminQueriesMock.createGroup.mockResolvedValueOnce('123')
+      adminQueriesMock.groupFromId.mockResolvedValueOnce({ id: '123', name: 'team' })
+      expect(await service.createGroup(dto)).toEqual({ id: '123', name: 'team' })
 
       await expectHttp(service.createGroup({} as any))
 
@@ -541,55 +541,55 @@ describe(AdminUsersManager.name, () => {
     it('updateGroup success / failure', async () => {
       adminQueriesMock.usersQueries.checkGroupNameExists.mockResolvedValueOnce(false)
       adminQueriesMock.updateGroup.mockResolvedValueOnce(true)
-      adminQueriesMock.groupFromId.mockResolvedValueOnce({ id: 5, name: 'new' })
-      expect(await service.updateGroup(5, { name: 'new' } as any)).toEqual({ id: 5, name: 'new' })
+      adminQueriesMock.groupFromId.mockResolvedValueOnce({ id: '5', name: 'new' })
+      expect(await service.updateGroup('5', { name: 'new' } as any)).toEqual({ id: '5', name: 'new' })
 
       adminQueriesMock.updateGroup.mockResolvedValueOnce(false)
-      await expectHttp(service.updateGroup(5, {} as any))
+      await expectHttp(service.updateGroup('5', {} as any))
     })
 
     it('clears WebDAV authentication for users affected by a group permission change', async () => {
-      adminQueriesMock.usersQueries.allUserIdsFromGroupsAndSubGroups.mockResolvedValueOnce([10, 11])
+      adminQueriesMock.usersQueries.allUserIdsFromGroupsAndSubGroups.mockResolvedValueOnce(['10', '11'])
       adminQueriesMock.updateGroup.mockResolvedValueOnce(true)
-      adminQueriesMock.groupFromId.mockResolvedValueOnce({ id: 5, permissions: '' })
+      adminQueriesMock.groupFromId.mockResolvedValueOnce({ id: '5', permissions: '' })
 
-      await service.updateGroup(5, { permissions: '' } as any)
+      await service.updateGroup('5', { permissions: '' } as any)
 
-      expect(adminQueriesMock.usersQueries.clearWebDAVAuthCache).toHaveBeenCalledWith([10, 11])
+      expect(adminQueriesMock.usersQueries.clearWebDAVAuthCache).toHaveBeenCalledWith(['10', '11'])
     })
 
     it('deleteGroup success / fail', async () => {
-      adminQueriesMock.usersQueries.allUserIdsFromGroupsAndSubGroups.mockResolvedValueOnce([10, 11])
+      adminQueriesMock.usersQueries.allUserIdsFromGroupsAndSubGroups.mockResolvedValueOnce(['10', '11'])
       adminQueriesMock.deleteGroup.mockResolvedValueOnce(true)
-      await expect(service.deleteGroup(5)).resolves.toBeUndefined()
-      expect(adminQueriesMock.usersQueries.clearWebDAVAuthCache).toHaveBeenCalledWith([10, 11])
+      await expect(service.deleteGroup('5')).resolves.toBeUndefined()
+      expect(adminQueriesMock.usersQueries.clearWebDAVAuthCache).toHaveBeenCalledWith(['10', '11'])
       adminQueriesMock.deleteGroup.mockResolvedValueOnce(false)
-      await expectHttp(service.deleteGroup(6))
+      await expectHttp(service.deleteGroup('6'))
     })
 
     it('addUsersToGroup: NOT_FOUND + error', async () => {
       adminQueriesMock.groupFromId.mockResolvedValueOnce(undefined)
-      await expectHttp(service.addUsersToGroup(1, [2, 3]))
+      await expectHttp(service.addUsersToGroup('1', ['2', '3']))
 
-      adminQueriesMock.groupFromId.mockResolvedValueOnce({ id: 1, type: GROUP_TYPE.USER })
+      adminQueriesMock.groupFromId.mockResolvedValueOnce({ id: '1', type: GROUP_TYPE.USER })
       adminQueriesMock.addUsersToGroup.mockRejectedValueOnce(new Error('bad users'))
-      await expectHttp(service.addUsersToGroup(1, [2]))
+      await expectHttp(service.addUsersToGroup('1', ['2']))
     })
 
     it('updateUserFromGroup / removeUserFromGroup BAD_REQUEST errors', async () => {
       adminQueriesMock.updateUserFromGroup.mockRejectedValueOnce(new Error('bad role'))
-      await expectHttp(service.updateUserFromGroup(1, 2, { role: USER_GROUP_ROLE.MEMBER } as UpdateUserFromGroupDto))
+      await expectHttp(service.updateUserFromGroup('1', '2', { role: USER_GROUP_ROLE.MEMBER } as UpdateUserFromGroupDto))
 
       adminQueriesMock.removeUserFromGroup.mockRejectedValueOnce(new Error('not member'))
-      await expectHttp(service.removeUserFromGroup(1, 2))
+      await expectHttp(service.removeUserFromGroup('1', '2'))
     })
   })
 
   describe('searchMembers', () => {
     it('forwards to usersQueries.searchUsersOrGroups', async () => {
       const dto = searchMembersSchema.parse({ search: 'jo' }) as ValidatedSearchMembersDto
-      adminQueriesMock.usersQueries.searchUsersOrGroups.mockResolvedValueOnce([{ id: 1 }])
-      expect(await service.searchMembers(dto)).toEqual([{ id: 1 }])
+      adminQueriesMock.usersQueries.searchUsersOrGroups.mockResolvedValueOnce([{ id: '1' }])
+      expect(await service.searchMembers(dto)).toEqual([{ id: '1' }])
       expect(adminQueriesMock.usersQueries.searchUsersOrGroups).toHaveBeenCalledWith(dto)
     })
   })
@@ -597,26 +597,26 @@ describe(AdminUsersManager.name, () => {
   describe('impersonation', () => {
     const res: any = {}
     it('self / bad password / ok + logout (guard + non-admin + admin)', async () => {
-      const admin = new UserModel({ id: 5 } as any, true)
-      await expectHttp(service.impersonateUser(admin, 5, res))
+      const admin = new UserModel({ id: '5' } as any, true)
+      await expectHttp(service.impersonateUser(admin, '5', res))
 
       adminQueriesMock.usersQueries.compareUserPassword.mockResolvedValueOnce(false)
-      await expectHttp(service.impersonateUser(admin, 6, res))
+      await expectHttp(service.impersonateUser(admin, '6', res))
 
-      const admin2 = new UserModel({ id: 5, clientId: 'c1' } as any, true)
+      const admin2 = new UserModel({ id: '5', clientId: 'c1' } as any, true)
       adminQueriesMock.usersQueries.compareUserPassword.mockResolvedValueOnce(true)
-      adminQueriesMock.usersQueries.from.mockResolvedValueOnce({ id: 6, login: 'user' } as any)
+      adminQueriesMock.usersQueries.from.mockResolvedValueOnce({ id: '6', login: 'user' } as any)
       authManagerMock.setCookies.mockResolvedValueOnce({ accessToken: 't' })
-      expect(await service.impersonateUser(admin2, 6, res)).toEqual({ accessToken: 't' })
+      expect(await service.impersonateUser(admin2, '6', res)).toEqual({ accessToken: 't' })
 
-      const notImpersonated = new UserModel({ id: 1 } as any, true)
+      const notImpersonated = new UserModel({ id: '1' } as any, true)
       await expectHttp(service.logoutImpersonateUser(notImpersonated, res))
 
-      const impersonated = new UserModel({ id: 2, impersonatedFromId: 9, impersonatedClientId: 'X' } as any, true)
-      adminQueriesMock.usersQueries.from.mockResolvedValueOnce({ id: 9, role: USER_ROLE.USER } as any)
+      const impersonated = new UserModel({ id: '2', impersonatedFromId: '9', impersonatedClientId: 'X' } as any, true)
+      adminQueriesMock.usersQueries.from.mockResolvedValueOnce({ id: '9', role: USER_ROLE.USER } as any)
       await expectHttp(service.logoutImpersonateUser(impersonated, res))
 
-      adminQueriesMock.usersQueries.from.mockResolvedValueOnce({ id: 9, role: USER_ROLE.ADMINISTRATOR } as any)
+      adminQueriesMock.usersQueries.from.mockResolvedValueOnce({ id: '9', role: USER_ROLE.ADMINISTRATOR } as any)
       authManagerMock.setCookies.mockResolvedValueOnce({ accessToken: 'admin' })
       expect(await service.logoutImpersonateUser(impersonated, res)).toEqual({ accessToken: 'admin' })
     })
@@ -624,12 +624,12 @@ describe(AdminUsersManager.name, () => {
 
   describe('listing', () => {
     it('forwards listUsers and listGuests', async () => {
-      const users = [{ id: 1 }]
+      const users = [{ id: '1' }]
       adminQueriesMock.listUsers.mockResolvedValueOnce(users as any)
       expect(await service.listUsers()).toEqual(users)
       expect(adminQueriesMock.listUsers).toHaveBeenCalledWith()
 
-      const guests = [{ id: 2 }]
+      const guests = [{ id: '2' }]
       adminQueriesMock.usersQueries.listGuests.mockResolvedValueOnce(guests as any)
       expect(await service.listGuests()).toEqual(guests)
       expect(adminQueriesMock.usersQueries.listGuests).toHaveBeenCalledWith(null, null as never, true)
@@ -638,17 +638,17 @@ describe(AdminUsersManager.name, () => {
 
   describe('createGuest', () => {
     it('adds the creator as default manager and returns admin guest', async () => {
-      const creator = new UserModel({ id: 88 } as any, true)
+      const creator = new UserModel({ id: '88' } as any, true)
       const dto: CreateUserDto = { login: 'gg', email: 'g@x', password: 'pwd', managers: [] } as any
       adminQueriesMock.usersQueries.checkUserExists.mockResolvedValueOnce(false)
-      adminQueriesMock.usersQueries.createUserOrGuest.mockResolvedValueOnce(505)
+      adminQueriesMock.usersQueries.createUserOrGuest.mockResolvedValueOnce('505')
       spyMakePaths()
-      const expectedGuest = { id: 505, login: 'gg', role: USER_ROLE.GUEST }
+      const expectedGuest = { id: '505', login: 'gg', role: USER_ROLE.GUEST }
       setGuest(expectedGuest as any)
 
       expect(await service.createGuest(creator, dto)).toEqual(expectedGuest)
       expect(adminQueriesMock.usersQueries.createUserOrGuest).toHaveBeenCalledWith(
-        expect.objectContaining({ login: 'gg', email: 'g@x', managers: [88] }),
+        expect.objectContaining({ login: 'gg', email: 'g@x', managers: ['88'] }),
         USER_ROLE.GUEST
       )
     })
@@ -656,7 +656,7 @@ describe(AdminUsersManager.name, () => {
 
   describe('updateGuest wrapper', () => {
     it('updateGuest() -> success', async () => {
-      const guest = { id: 33, login: 'g', email: 'g@x', managers: [{ id: 2 }], role: USER_ROLE.GUEST }
+      const guest = { id: '33', login: 'g', email: 'g@x', managers: [{ id: '2' }], role: USER_ROLE.GUEST }
       const updatedGuest = { ...guest, email: 'new@x' }
       setGuest(guest as any)
       adminQueriesMock.usersQueries.updateUserOrGuest.mockResolvedValueOnce(true)

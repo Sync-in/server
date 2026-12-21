@@ -8,19 +8,37 @@ import {
   StreamableFile
 } from '@nestjs/common'
 import { type FastifyReply } from 'fastify'
+import { ACTION } from '../../../common/constants.js'
 import { toErrorMessage } from '../../../common/errors.js'
 import { currentTimeStamp, encodeUrl } from '../../../common/shared.js'
+import { configuration } from '../../../configuration/config.environment.js'
 import { toErrorLog } from '../../../infrastructure/errors.js'
 import { isRetryableConnectionError } from '../../../infrastructure/utils.js'
 import { HTTP_METHOD, HTTP_VERSION } from '../../applications.constants.js'
+import { FILE_OPERATION } from '../../files/core/constants/operations.js'
+import { FileEvent } from '../../files/core/events/file-events.js'
 import type { FileDBProps } from '../../files/core/interfaces/file-db-props.interface.js'
 import type { FileLockDiscovery, FileLockOptions } from '../../files/locks/interfaces/file-lock.interface.js'
 import { FileError } from '../../files/core/models/file-error.js'
 import { LockConflict } from '../../files/locks/models/file-lock-error.js'
 import { FilesLockManager } from '../../files/locks/services/files-lock-manager.service.js'
 import { FilesManager } from '../../files/core/services/files-manager.service.js'
-import { dirName, filePathIdentity, genEtag, isPathExists, isPathIsDir, removeFiles, temporaryFilePath } from '../../files/core/utils/files.js'
-import { FILE_OPERATION } from '../../files/core/constants/operations.js'
+import {
+  dirName,
+  filePathIdentity,
+  fileSize,
+  genEtag,
+  isPathExists,
+  isPathIsDir,
+  makeDir,
+  publishStagedUpload,
+  removeFiles,
+  temporaryFilePath,
+  writeUploadFromStream
+} from '../../files/core/utils/files.js'
+import { createUploadStreamLimiter, parseContentLength, parseContentRange } from '../../files/core/utils/upload-file.js'
+import type { FileVersionWrite } from '../../files/versions/interfaces/file-version.interface.js'
+import { FilesVersions } from '../../files/versions/services/files-versions.service.js'
 import { SPACE_OPERATION, SPACE_REPOSITORY } from '../../spaces/constants/spaces.js'
 import { SpaceEnv } from '../../spaces/models/space-env.model.js'
 import { dbFileFromSpace, ensureTemporaryRootFromSpace } from '../../spaces/utils/paths.js'
@@ -56,7 +74,8 @@ export class WebDAVMethods {
   constructor(
     private readonly webDAVHandler: WebDAVSpaces,
     private readonly filesManager: FilesManager,
-    private readonly filesLockManager: FilesLockManager
+    private readonly filesLockManager: FilesLockManager,
+    private readonly filesVersions: FilesVersions
   ) {}
 
   async headOrGet(req: FastifyDAVSpaceRequest, res: FastifyReply, repository: string): Promise<StreamableFile> {
@@ -228,8 +247,7 @@ export class WebDAVMethods {
     let tmpPath: string | undefined
     let rExists: boolean
     try {
-      // saveStream creates the parent of a supplied tmpPath, so keep the WebDAV destination
-      // parent check here to preserve the expected 409 response.
+      // Check the destination parent before preparing temporary storage to preserve the WebDAV 409 response.
       if (!(await isPathExists(dirName(req.space.realPath)))) {
         throw new FileError(HttpStatus.CONFLICT, 'Parent must exists')
       }
@@ -238,13 +256,7 @@ export class WebDAVMethods {
       if (!isRangeUpload && (await isPathExists(req.space.realPath))) {
         tmpPath = temporaryFilePath(await ensureTemporaryRootFromSpace(req.user, req.space), req.user.id, req.space.realPath, FILE_OPERATION.UPLOAD)
       }
-      rExists = await this.filesManager.saveStream(req.user, req.space, req, {
-        ...(tmpPath && { tmpPath }),
-        dav: {
-          depth: req.dav.depth,
-          lockTokens: extractAllTokens(req.dav.ifHeaders)
-        }
-      })
+      rExists = await this.writePut(req, tmpPath)
     } catch (e) {
       if (tmpPath) {
         await removeFiles(tmpPath).catch((cleanupError: Error) =>
@@ -257,6 +269,92 @@ export class WebDAVMethods {
       .header('etag', genEtag(null, req.space.realPath))
       .status(rExists ? HttpStatus.NO_CONTENT : HttpStatus.CREATED)
       .send()
+  }
+
+  private async writePut(req: FastifyDAVSpaceRequest, tmpPath?: string): Promise<boolean> {
+    this.filesManager.checkNotTrashRepository(req.space)
+    const fExists = await isPathExists(req.space.realPath)
+    if (fExists && (await isPathIsDir(req.space.realPath))) {
+      throw new FileError(HttpStatus.METHOD_NOT_ALLOWED, 'The location is a directory')
+    }
+
+    // Exclude resumable Content-Range requests from version capture.
+    const contentRange = req.headers['content-range']
+    const range = contentRange === undefined ? undefined : parseContentRange(contentRange)
+    const startRange = range?.start ?? 0
+    if (range) {
+      // The WebDAV destination holds the partial file for a ranged PUT.
+      const currentSize = fExists ? await fileSize(req.space.realPath) : 0
+      if (startRange !== currentSize) {
+        throw new FileError(HttpStatus.BAD_REQUEST, 'Content-range : start offset does not match the current file size')
+      }
+    }
+    // Check the complete upload against the limits and the current request against its own range.
+    const rangeLength = range?.total === undefined ? undefined : range.end - startRange + 1
+    const fileLimiter = createUploadStreamLimiter(req.space, configuration.applications.files.transfers.maxUploadSize).createFileLimiter(
+      startRange,
+      rangeLength
+    )
+    const contentLength = parseContentLength(req.headers['content-length'])
+    if (contentLength !== undefined) {
+      fileLimiter.assertKnownSize(contentLength)
+      if (rangeLength !== undefined && contentLength !== rangeLength) {
+        throw new FileError(HttpStatus.BAD_REQUEST, 'Content-range : content length does not match the range')
+      }
+    }
+    if (range?.total !== undefined) {
+      fileLimiter.assertFinalSize(range.total)
+    }
+
+    if (tmpPath) {
+      // Ensure tmpPath parent dir exists
+      await makeDir(dirName(tmpPath), true)
+    } else if (!(await isPathExists(dirName(req.space.realPath)))) {
+      throw new FileError(HttpStatus.CONFLICT, 'Parent must exists')
+    }
+    // PUT checks locks on the target resource with the tokens from the If header.
+    await this.filesLockManager.checkConflicts(req.space.dbFile, DEPTH.RESOURCE, {
+      userId: req.user.id,
+      lockTokens: extractAllTokens(req.dav.ifHeaders)
+    })
+
+    let versionWrite: FileVersionWrite | undefined
+    try {
+      // Opening the destination for a direct upload can truncate it before the first byte is written.
+      if (!range && !tmpPath) {
+        versionWrite = await this.filesVersions.prepareWrite(req.user, req.space, req.space.realPath)
+      }
+      await writeUploadFromStream(tmpPath ?? req.space.realPath, req.raw, { limiter: fileLimiter })
+      fileLimiter.assertComplete()
+      if (tmpPath) {
+        try {
+          const destinationParent = dirName(req.space.realPath)
+          if (!(await isPathExists(destinationParent))) {
+            await this.filesVersions.createDirectoryWithHistory(req.user, req.space, destinationParent)
+          }
+          versionWrite = await this.filesVersions.prepareWrite(req.user, req.space, req.space.realPath, tmpPath)
+          await publishStagedUpload(tmpPath, req.space.realPath, true)
+        } catch (e) {
+          this.logger.error({ tag: this.writePut.name, msg: `unable to move ${tmpPath} -> ${req.space.realPath} : ${toErrorMessage(e)}` })
+          if (e instanceof FileError) throw e
+          throw new FileError(HttpStatus.INTERNAL_SERVER_ERROR, 'Unable to move tmp file to dst file')
+        }
+      }
+    } catch (error) {
+      if (versionWrite) await this.filesVersions.recordFailedWrite(versionWrite)
+      throw error
+    }
+
+    // Keep the published archive if an event listener throws.
+    const versionTarget = versionWrite && (await this.filesVersions.recordWrite(versionWrite, req.user))
+    FileEvent.emit('event', {
+      user: req.user,
+      space: req.space,
+      action: fExists ? ACTION.UPDATE : ACTION.ADD,
+      rPath: req.space.realPath,
+      ...(versionTarget && { versionTarget })
+    })
+    return fExists
   }
 
   @IfHeaderDecorator()

@@ -14,16 +14,19 @@ import {
   currentTimeStamp,
   FILE_NAME_MAX_BYTES,
   getFileNameNumbering,
+  isProvisionalId,
   isValidFileName,
   regExpPreventPathTraversal,
   unicodeCaselessIdentity
 } from '../../../../common/shared.js'
+import { BIGINT_ID_DIGITS_PATTERN, isValidUnsignedBigIntId } from '../../../../infrastructure/database/identifiers.js'
 import { FILES_VERSIONS_DIRECTORY } from '../../versions/constants/versions.js'
 import { REFLINK_UNAVAILABLE_ERROR_CODES } from '../constants/errors.js'
 import { DEFAULT_CHECKSUM_ALGORITHM, DEFAULT_HIGH_WATER_MARK, EXTRA_MIMES_TYPE, TEMPORARY_FILE_PREFIX, TEMPORARY_PATH } from '../constants/files.js'
 import type { FileMoveCopyObserver } from '../interfaces/copy-move-file.interface.js'
 import type { FileDBProps } from '../interfaces/file-db-props.interface.js'
 import type { FileProps } from '../interfaces/file-props.interface.js'
+import type { FileStats, FileStatsOptions } from '../interfaces/file-stats.interface.js'
 import type { WriteFromStreamOptions, WriteUploadStreamOptions } from '../interfaces/write-stream.interface.js'
 import { DestinationChangedError, FileError, SourceCleanupError } from '../models/file-error.js'
 import { maxFileSizeExceededError } from './errors.js'
@@ -62,20 +65,16 @@ export function isInternalStoragePath(basePath: string, candidatePath: string): 
   return relativePath.split(path.sep).some(isInternalStorageEntry)
 }
 
-export function serverTemporaryEntryPrefix(userId: number): string {
-  if (!Number.isSafeInteger(userId) || userId <= 0) {
-    throw new Error('Temporary-file user id must be a positive safe integer')
+export function serverTemporaryEntryPrefix(userId: string): string {
+  if (!isValidUnsignedBigIntId(userId)) {
+    throw new Error('Invalid temporary-file user id')
   }
   return `${TEMPORARY_FILE_PREFIX}${userId}-`
 }
 
-export function serverTemporaryEntryUserId(value: string): number | undefined {
-  const match = /^server-user-(\d+)-/.exec(value)
-  if (!match) return undefined
-  const userId = Number(match[1])
-  // Keep one canonical namespace spelling per actor; leading zeros and unsafe ids must not alias a valid user.
-  if (!Number.isSafeInteger(userId) || userId <= 0 || String(userId) !== match[1]) return undefined
-  return userId
+export function serverTemporaryEntryUserId(value: string): string | undefined {
+  const userId = /^server-user-(\d+)-/.exec(value)?.[1]
+  return isValidUnsignedBigIntId(userId) ? userId : undefined
 }
 
 export function sanitizeName(name: string): string {
@@ -85,11 +84,11 @@ export function sanitizeName(name: string): string {
     .replace(/^\s+|[. ]+$/g, '') // trimStart + trimEnd + strip trailing dots
 }
 
-export function isValidFileReferenceId(fileId: unknown): fileId is number {
-  return typeof fileId === 'number' && Number.isInteger(fileId) && (fileId < 0 || (fileId > 0 && Number.isSafeInteger(fileId)))
+export function isValidFileReferenceId(fileId: unknown): fileId is string {
+  return isValidUnsignedBigIntId(fileId) || (typeof fileId === 'string' && isProvisionalId(fileId) && BIGINT_ID_DIGITS_PATTERN.test(fileId.slice(1)))
 }
 
-export function assertValidFileReferenceId(fileId: number | undefined): asserts fileId is number {
+export function assertValidFileReferenceId(fileId: string | null | undefined): asserts fileId is string {
   if (!isValidFileReferenceId(fileId)) {
     throw new HttpException('Invalid file id', HttpStatus.BAD_REQUEST)
   }
@@ -123,7 +122,10 @@ export async function existingParentPath(rPath: string): Promise<string> {
 }
 
 export async function isCrossDevice(srcPath: string, dstPath: string): Promise<boolean> {
-  const [srcStats, dstParentStats] = await Promise.all([fs.lstat(srcPath), existingParentPath(dstPath).then((parentPath) => fs.stat(parentPath))])
+  const [srcStats, dstParentStats] = await Promise.all([
+    fs.lstat(srcPath, { bigint: true }),
+    existingParentPath(dstPath).then((parentPath) => fs.stat(parentPath, { bigint: true }))
+  ])
   return srcStats.dev !== dstParentStats.dev
 }
 
@@ -232,11 +234,11 @@ function truncateTemporaryBasename(name: string, maxBytes: number): string {
   return truncateUtf8(name, maxBytes)
 }
 
-export function temporaryFilePrefix(userId: number, operation: string, executionId: string): string {
+export function temporaryFilePrefix(userId: string, operation: string, executionId: string): string {
   return `${serverTemporaryEntryPrefix(userId)}${temporaryNameSegment(operation, 'operation')}-${temporaryNameSegment(executionId, 'execution id')}-`
 }
 
-export function temporaryFileName(userId: number, targetPath: string, operation: string, executionId: string = crypto.randomUUID()): string {
+export function temporaryFileName(userId: string, targetPath: string, operation: string, executionId: string = crypto.randomUUID()): string {
   const prefix = temporaryFilePrefix(userId, operation, executionId)
   const basename = sanitizeName(fileName(targetPath)) || 'file'
   const basenameBytes = FILE_NAME_MAX_BYTES - Buffer.byteLength(prefix)
@@ -244,13 +246,13 @@ export function temporaryFileName(userId: number, targetPath: string, operation:
   return `${prefix}${truncateTemporaryBasename(basename, basenameBytes)}`
 }
 
-export function temporaryFilePath(parentPath: string, userId: number, targetPath: string, operation: string, executionId?: string): string {
+export function temporaryFilePath(parentPath: string, userId: string, targetPath: string, operation: string, executionId?: string): string {
   return path.join(parentPath, temporaryFileName(userId, targetPath, operation, executionId))
 }
 
 export async function makeTemporaryDirectory(
   parentPath: string,
-  userId: number,
+  userId: string,
   targetPath: string,
   operation: string,
   executionId?: string
@@ -308,11 +310,40 @@ export function removeFiles(rPath: string): Promise<void> {
   return fs.rm(rPath, { force: true, recursive: true })
 }
 
+function dateFromStatTime(timeNs: bigint): Date {
+  // Match the rounding of Date fields returned by fs.stat in number mode.
+  const nanosecondsPerSecond = 1_000_000_000n
+  const remainder = timeNs % nanosecondsPerSecond
+  const nanoseconds = remainder < 0n ? remainder + nanosecondsPerSecond : remainder
+  const seconds = (timeNs - nanoseconds) / nanosecondsPerSecond
+  return new Date(Math.round(Number(seconds) * 1_000 + Number(nanoseconds) / 1_000_000))
+}
+
+export async function getFileStats(filePath: string, options?: FileStatsOptions): Promise<FileStats> {
+  const stats = options?.followSymlinks === false ? await fs.lstat(filePath, { bigint: true }) : await fs.stat(filePath, { bigint: true })
+  return {
+    ino: BigInt.asUintN(64, stats.ino).toString(),
+    get dev() {
+      return BigInt.asUintN(64, stats.dev).toString()
+    },
+    size: Number(BigInt.asUintN(64, stats.size)),
+    get birthtime() {
+      return dateFromStatTime(stats.birthtimeNs)
+    },
+    get mtime() {
+      return dateFromStatTime(stats.mtimeNs)
+    },
+    isDirectory() {
+      return stats.isDirectory()
+    }
+  }
+}
+
 export async function getProps(rPath: string, fPath?: string, isDir?: boolean): Promise<FileProps> {
-  const stats = await fs.stat(rPath)
+  const stats = await getFileStats(rPath)
   const isDirectory = isDir === undefined ? stats.isDirectory() : isDir
   return {
-    id: -stats.ino, // use negative number to avoid conflicts with existing database ids
+    id: stats.ino === '0' ? stats.ino : `-${stats.ino}`,
     path: dirName(fPath !== undefined ? fPath : rPath),
     name: fileName(fPath !== undefined ? fPath : rPath),
     isDir: isDirectory,
@@ -504,38 +535,12 @@ export function writeFromStream(rPath: string, stream: Readable, options: WriteF
   return pipeline(stream, accounting, dst, { signal })
 }
 
-export async function writeFromStreamAndChecksum(
+export function writeUploadFromStream(
   rPath: string,
   stream: Readable,
-  alg: string,
-  options: WriteFromStreamOptions = {}
-): Promise<string> {
-  const { exclusive = false, start = 0, signal, accountBytes } = options
-  const hash = crypto.createHash(alg)
-  if (start) {
-    // Seed the hash with the existing prefix so the result covers the complete resumed file.
-    const src = createReadStream(rPath, { highWaterMark: DEFAULT_HIGH_WATER_MARK })
-    await pipeline(src, hash, { end: false, signal })
-  }
-  const dst = createWriteStream(rPath, { flags: start ? 'a' : exclusive ? 'wx' : 'w', highWaterMark: DEFAULT_HIGH_WATER_MARK })
-  await pipeline(
-    stream,
-    async function* (source) {
-      for await (const chunk of source) {
-        accountBytes?.(chunk.length)
-        hash.update(chunk)
-        yield chunk
-      }
-    },
-    dst,
-    { signal }
-  )
-  hash.end()
-  return hash.digest('hex')
-}
-
-function uploadWriteOptions({ exclusive, limiter, signal, onProgress }: WriteUploadStreamOptions): WriteFromStreamOptions {
-  return {
+  { exclusive, limiter, signal, onProgress }: WriteUploadStreamOptions
+): Promise<void> {
+  return writeFromStream(rPath, stream, {
     exclusive,
     start: limiter.initialFileSize,
     signal,
@@ -544,15 +549,7 @@ function uploadWriteOptions({ exclusive, limiter, signal, onProgress }: WriteUpl
       limiter.consume(bytes)
       onProgress?.(bytes)
     }
-  }
-}
-
-export function writeUploadFromStream(rPath: string, stream: Readable, options: WriteUploadStreamOptions): Promise<void> {
-  return writeFromStream(rPath, stream, uploadWriteOptions(options))
-}
-
-export function writeUploadFromStreamAndChecksum(rPath: string, stream: Readable, alg: string, options: WriteUploadStreamOptions): Promise<string> {
-  return writeFromStreamAndChecksum(rPath, stream, alg, uploadWriteOptions(options))
+  })
 }
 
 export function copyFileContent(srcPath: string, dstPath: string): Promise<void> {

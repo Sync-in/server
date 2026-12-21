@@ -8,7 +8,6 @@ import { COLLABORA_ONLINE_EXTENSIONS } from '@sync-in-server/backend/src/applica
 import { DRAWIO_EXTENSIONS, DRAWIO_SUPPORTED_EXTENSIONS } from '@sync-in-server/backend/src/applications/files/editors/drawio/drawio.constants'
 import type { FileEditorProviders } from '@sync-in-server/backend/src/applications/files/editors/file-editor-providers.interface'
 import { ONLY_OFFICE_EXTENSIONS } from '@sync-in-server/backend/src/applications/files/editors/only-office/only-office.constants'
-import type { File } from '@sync-in-server/backend/src/applications/files/core/schemas/file.interface'
 import { SPACE_OPERATION } from '@sync-in-server/backend/src/applications/spaces/constants/spaces'
 import { currentTimeStamp, encodeUrl, popFromObject } from '@sync-in-server/backend/src/common/shared'
 import type { Observable } from 'rxjs'
@@ -32,12 +31,8 @@ import {
 } from '../files.constants'
 import type { FileRevisionPreview } from '../interfaces/file-viewer.interface'
 
-export class FileModel implements File {
-  id: number
-  ownerId: number
-  spaceId: number
-  spaceExternalRootId: number
-  shareExternalId: number
+export class FileModel implements FileProps {
+  id: string
   path: string
   name: string
   isDir: boolean
@@ -52,7 +47,7 @@ export class FileModel implements File {
   hasComments: boolean
   isFavorite = false
   root?: {
-    id: number
+    id: NonNullable<FileProps['root']>['id']
     alias: string
     owner: OwnerType
     permissions: string
@@ -62,10 +57,10 @@ export class FileModel implements File {
     description?: string
   }
   lock?: FileLockProps
-  shares: { id: number; alias: string; name: string; type: number }[] = []
-  links: { id: number; alias: string; name: string; type: number }[] = []
-  spaces: { id: number; alias: string; name: string }[] = []
-  syncs: { clientId: string; clientName: string; id: number }[] = []
+  shares: FileProps['shares'] = []
+  links: FileProps['shares'] = []
+  spaces: FileProps['spaces'] = []
+  syncs: FileProps['syncs'] = []
   comments: CommentModel[]
 
   // Computed
@@ -95,7 +90,7 @@ export class FileModel implements File {
   canBeReShared = false
   haveThumbnail = false
 
-  constructor(props: FileProps | File, basePath: string, inShare = false, editorConfig: FileEditorProviders) {
+  constructor(props: FileProps, basePath: string, inShare = false, editorConfig: FileEditorProviders) {
     this.setShares(popFromObject('shares', props))
     Object.assign(this, props)
     this.basePath = basePath
@@ -323,7 +318,7 @@ export class FileModel implements File {
     this.hSize = this.isDir && this.size === 0 ? '●' : convertBytesToText(this.size, 0, true)
   }
 
-  private setShares(shares: { id: number; alias: string; name: string; type: number }[]) {
+  private setShares(shares: FileProps['shares']) {
     if (shares?.length) {
       for (const s of shares) {
         if (s.type === 0) {

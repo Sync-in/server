@@ -3,7 +3,6 @@ import { ACTION } from '../../../common/constants.js'
 import { toErrorMessage } from '../../../common/errors.js'
 import { currentTimeStamp } from '../../../common/shared.js'
 import { FILE_ERROR } from '../../files/core/constants/errors.js'
-import type { FileProps } from '../../files/core/interfaces/file-props.interface.js'
 import { FilesQueries } from '../../files/core/services/files-queries.service.js'
 import { getProps, isPathExists, isPathIsDir } from '../../files/core/utils/files.js'
 import { NOTIFICATION_APP, NOTIFICATION_APP_EVENT } from '../../notifications/constants/notifications.js'
@@ -31,7 +30,7 @@ export class SyncPathsManager {
     private readonly notificationsManager: NotificationsManager
   ) {}
 
-  async createPath(req: FastifySpaceRequest, syncPathDto: SyncPathDto): Promise<{ id: number; permissions: string }> {
+  async createPath(req: FastifySpaceRequest, syncPathDto: SyncPathDto): Promise<{ id: string; permissions: string }> {
     if (!req.user.clientId) {
       throw new HttpException('Client id is missing', HttpStatus.BAD_REQUEST)
     }
@@ -64,7 +63,7 @@ export class SyncPathsManager {
     return { id: pathId, permissions: syncPathDto.permissions }
   }
 
-  async deletePath(user: UserModel, pathId: number, clientId?: string): Promise<void> {
+  async deletePath(user: UserModel, pathId: string, clientId?: string): Promise<void> {
     clientId = user.clientId || clientId
     if (!clientId) {
       throw new HttpException('Client id is missing', HttpStatus.BAD_REQUEST)
@@ -83,7 +82,7 @@ export class SyncPathsManager {
     }
   }
 
-  async updatePath(user: UserModel, clientId: string, pathId: number, syncPathUpdateDto: SyncPathUpdateDto): Promise<SyncPathSettings> {
+  async updatePath(user: UserModel, clientId: string, pathId: string, syncPathUpdateDto: SyncPathUpdateDto): Promise<SyncPathSettings> {
     if (!(await this.syncQueries.clientExistsForOwner(user.id, clientId))) {
       throw new HttpException('You are not allowed to do this action', HttpStatus.FORBIDDEN)
     }
@@ -121,21 +120,21 @@ export class SyncPathsManager {
     if (!(await this.syncQueries.clientExistsForOwner(user.id, user.clientId))) {
       throw new HttpException('You are not allowed to do this action', HttpStatus.FORBIDDEN)
     }
-    const clientPathIds: number[] = syncPathsDto.map((p) => p.id)
-    const clientPathsById = new Map<number, ExistingSyncPathDto>()
+    const clientPathIds = syncPathsDto.map((p) => p.id)
+    const clientPathsById = new Map<string, ExistingSyncPathDto>()
     for (const clientPath of syncPathsDto) {
       if (!clientPathsById.has(clientPath.id)) {
         clientPathsById.set(clientPath.id, clientPath)
       }
     }
-    const serverPathIds = new Set<number>()
+    const serverPathIds = new Set<string>()
 
     const clientDiff: SyncPathsDiff = {
       add: [],
       update: [],
       delete: []
     }
-    const serverPaths: { id: number; settings: SyncPathSettings; remotePath: string }[] = await this.syncQueries.getPaths(user.clientId)
+    const serverPaths = await this.syncQueries.getPaths(user.clientId)
     for (const serverPath of serverPaths) {
       if (!serverPath.remotePath) {
         // unable to determine path, will be stored as deleted
@@ -222,10 +221,11 @@ export class SyncPathsManager {
         // The synchronization direction should be adapted for each root depending on the permissions, this is not yet supported
         throw new HttpException('Syncing the entire space is not yet supported. Please select a subdirectory', HttpStatus.BAD_REQUEST)
       }
-      if (space.root.id && !space.paths.length) {
-        return { spaceId: space.id, spaceRootId: space.root.id }
+      const spaceRootId = space.getSpaceRootId()
+      if (spaceRootId && !space.paths.length) {
+        return { spaceId: space.id, spaceRootId }
       } else {
-        return { spaceId: space.id, spaceRootId: space?.root?.id || null, fileId: await this.getOrCreateFileId(space) }
+        return { spaceId: space.id, spaceRootId, fileId: await this.getOrCreateFileId(space) }
       }
     } else if (space.inSharesRepository) {
       if (space.paths.length) {
@@ -236,12 +236,12 @@ export class SyncPathsManager {
     }
   }
 
-  private async getOrCreateFileId(space: SpaceEnv): Promise<number> {
-    const fileProps: FileProps = await getProps(space.realPath, space.dbFile.path)
-    return this.filesQueries.getOrCreateSpaceFile(fileProps.id!, { ...fileProps, id: undefined }, space.dbFile)
+  private async getOrCreateFileId(space: SpaceEnv): Promise<string> {
+    const fileProps = await getProps(space.realPath, space.dbFile.path)
+    return this.filesQueries.getOrCreateSpaceFile(fileProps.id!, fileProps, space.dbFile)
   }
 
-  private async notify(userId: number, action: ACTION.DELETE, remotePath: string) {
+  private async notify(userId: string, action: ACTION.DELETE, remotePath: string) {
     const notification: NotificationContent = {
       app: NOTIFICATION_APP.SYNC,
       event: NOTIFICATION_APP_EVENT.SYNC[action],

@@ -6,7 +6,7 @@ import { LOCK_DISCOVERY } from './webdav.js'
 describe(LOCK_DISCOVERY.name, () => {
   const baseLock = {
     lockId: 'lock-1',
-    owner: { id: 1, login: 'jo', fullName: 'Jo Doe', email: 'jo@sync-in.com' },
+    owner: { id: '1', login: 'jo', fullName: 'Jo Doe', email: 'jo@sync-in.com' },
     dbFilePath: 'files/jo/report.txt',
     key: 'key-1',
     depth: DEPTH.RESOURCE,

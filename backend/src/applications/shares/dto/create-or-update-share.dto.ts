@@ -1,7 +1,9 @@
 import { z } from 'zod'
 import { integerNumberSchema } from '../../../configuration/config.schema.js'
+import { unsignedBigIntIdSchema } from '../../../infrastructure/database/identifiers.js'
+import { fileReferenceIdSchema } from '../../files/core/schemas/files-validation.schema.js'
 import { sanitizeName, sanitizePath } from '../../files/core/utils/files.js'
-import { createOrUpdateLinkSchema } from '../../links/dto/create-or-update-link.dto.js'
+import { createOrUpdateLinkSchema, linkMemberIdSchema } from '../../links/dto/create-or-update-link.dto.js'
 import { MEMBER_TYPE, MEMBER_TYPE_REVERSE } from '../../users/constants/member.js'
 import type { Member } from '../../users/interfaces/member.interface.js'
 import { SHARE_TYPE } from '../constants/shares.js'
@@ -9,19 +11,18 @@ import { SHARE_TYPE } from '../constants/shares.js'
 const shareMemberTypeSchema = z.enum(MEMBER_TYPE).overwrite((value) => MEMBER_TYPE_REVERSE[value])
 
 export const shareMemberSchema = z.object({
-  id: integerNumberSchema,
+  id: linkMemberIdSchema,
   type: shareMemberTypeSchema,
   permissions: z.string().nullish().default(''),
-  linkId: integerNumberSchema.nullish(),
+  linkId: linkMemberIdSchema.nullish(),
   // used only to update the link
   linkSettings: createOrUpdateLinkSchema.nullish().default(null)
 })
 
 export type ShareMemberDto = z.output<typeof shareMemberSchema>
 
-export type ShareMemberInputDto = Pick<Member, 'id' | 'type'> & {
+export type ShareMemberInputDto = Pick<Member, 'id' | 'type' | 'linkId'> & {
   permissions?: string | null
-  linkId?: number | null
   linkSettings?: Member['linkSettings'] | null
 }
 
@@ -46,8 +47,8 @@ export const shareParentSchema = z.object({
 export type ShareParentDto = z.infer<typeof shareParentSchema>
 
 export const shareFileSchema = z.object({
-  id: integerNumberSchema,
-  ownerId: z.number().nullish(),
+  id: fileReferenceIdSchema.nullish(),
+  ownerId: unsignedBigIntIdSchema.nullish(),
   path: z.string().min(1),
   permissions: z.string().nullish(),
   space: shareFileSpaceSchema.nullish()
@@ -83,7 +84,7 @@ const transformShareFile = (value: unknown): unknown => {
 }
 
 const createOrUpdateShareBaseSchema = z.object({
-  id: integerNumberSchema.nullish(),
+  id: unsignedBigIntIdSchema.or(z.literal('')).nullish(),
   name: sanitizedShareNameSchema.min(1),
   alias: nullableSanitizedShareNameSchema.optional(),
   type: z.enum(SHARE_TYPE).nullish(),
@@ -116,9 +117,9 @@ export const createOrUpdateShareSchema = createOrUpdateShareBaseSchema.transform
   if (file === undefined) return { ...shareProps, externalPath: null }
   if (file === null) return { ...shareProps, externalPath: null, file: null }
 
-  // External space roots have no file id; preserve the former ValidateIf(file?.id) behavior.
+  // External space roots have no file id and skip file validation.
   const shareFile = file as ShareFileDto
-  if (!shareFile.id) return { ...shareProps, externalPath: null, file: shareFile }
+  if (shareFile.id == null) return { ...shareProps, externalPath: null, file: shareFile }
 
   const result = shareFileSchema.safeParse(file)
   if (!result.success) {

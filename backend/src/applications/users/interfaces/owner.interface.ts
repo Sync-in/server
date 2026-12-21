@@ -1,5 +1,5 @@
 export interface Owner {
-  id?: number
+  id?: string
   login: string
   email: string
   fullName: string

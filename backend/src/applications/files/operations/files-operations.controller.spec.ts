@@ -17,7 +17,7 @@ describe(FilesOperationsController.name, () => {
   let filesOperationsController: FilesOperationsController
 
   // Reusable fakes
-  const fakeUser: any = { id: 1, login: 'john', role: 1 }
+  const fakeUser: any = { id: '1', login: 'john', role: 1 }
   const fakeSpace: any = { id: 42, key: 'space-key', url: '/space/a', realPath: '/data/space/a', realBasePath: '/data/space' }
   const fakeReq: any = { user: fakeUser, space: fakeSpace, headers: {}, method: 'GET', ip: '127.0.0.1' }
   const fakeRes: any = { header: vi.fn().mockReturnThis(), status: vi.fn().mockReturnThis(), type: vi.fn().mockReturnThis(), send: vi.fn() }
@@ -98,9 +98,9 @@ describe(FilesOperationsController.name, () => {
       expect(result).toBe(stream)
     })
 
-    it('getProps() should delegate to filesMethods.getProps(space) and return its result', async () => {
+    it('getProps() should return the file properties from the service', async () => {
       const props = {
-        id: -1,
+        id: '-1',
         path: '.',
         name: 'file.txt',
         isDir: false,

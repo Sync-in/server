@@ -1,12 +1,27 @@
 import { HttpException, HttpStatus } from '@nestjs/common'
 import { Test, TestingModule } from '@nestjs/testing'
+import { ACTION } from '../../../common/constants.js'
+import { configuration } from '../../../configuration/config.environment.js'
 import { HTTP_VERSION } from '../../applications.constants.js'
+import { FILE_ERROR } from '../../files/core/constants/errors.js'
+import { FileEvent } from '../../files/core/events/file-events.js'
 import type { FileLock } from '../../files/locks/interfaces/file-lock.interface.js'
 import { FileError } from '../../files/core/models/file-error.js'
 import { LockConflict } from '../../files/locks/models/file-lock-error.js'
 import { FilesLockManager } from '../../files/locks/services/files-lock-manager.service.js'
 import { FilesManager } from '../../files/core/services/files-manager.service.js'
-import { dirName, genEtag, isPathExists, removeFiles } from '../../files/core/utils/files.js'
+import {
+  dirName,
+  fileSize,
+  genEtag,
+  isPathExists,
+  isPathIsDir,
+  publishStagedUpload,
+  removeFiles,
+  writeUploadFromStream
+} from '../../files/core/utils/files.js'
+import type { FileVersionWrite } from '../../files/versions/interfaces/file-version.interface.js'
+import { FilesVersions } from '../../files/versions/services/files-versions.service.js'
 import { SPACE_REPOSITORY } from '../../spaces/constants/spaces.js'
 import * as PathsUtils from '../../spaces/utils/paths.js'
 import { haveSpaceEnvPermissions } from '../../spaces/utils/permissions.js'
@@ -23,11 +38,15 @@ vi.mock('../../files/core/utils/files.js', async (importOriginal) => {
     ...actual,
     isPathExists: vi.fn().mockReturnValue(false),
     isPathIsDir: vi.fn(),
+    fileSize: vi.fn(),
     fileName: vi.fn().mockReturnValue('fileName'),
     dirName: vi.fn(),
     genEtag: vi.fn().mockReturnValue('W/"etag-123"'),
+    makeDir: vi.fn().mockResolvedValue(undefined),
+    publishStagedUpload: vi.fn().mockResolvedValue(undefined),
     removeFiles: vi.fn(() => Promise.resolve()),
-    temporaryFilePath: vi.fn().mockReturnValue('/space/tmp/server-user-1-upload-id-file.txt')
+    temporaryFilePath: vi.fn().mockReturnValue('/space/tmp/server-user-1-upload-id-file.txt'),
+    writeUploadFromStream: vi.fn().mockResolvedValue(undefined)
   }
 })
 
@@ -48,6 +67,7 @@ describe('WebDAVMethods', () => {
   let service: WebDAVMethods
   let filesManager: Mocked<FilesManager>
   let filesLockManager: Mocked<FilesLockManager>
+  let filesVersions: Mocked<Pick<FilesVersions, 'createDirectoryWithHistory' | 'prepareWrite' | 'recordWrite' | 'recordFailedWrite'>>
   let webDAVSpaces: Mocked<WebDAVSpaces>
 
   // Helper to create a mocked response object
@@ -83,7 +103,7 @@ describe('WebDAVMethods', () => {
       method: 'GET',
       headers: {},
       raw: { httpVersionMajor: 1 },
-      user: { id: 1, login: 'test-user', fullName: 'Test User', email: 'test-user@sync-in.com', tmpPath: '/tmp/test-user' },
+      user: { id: '1', login: 'test-user', fullName: 'Test User', email: 'test-user@sync-in.com', tmpPath: '/tmp/test-user' },
       dav: {
         url: '/webdav/test/file.txt',
         depth: '0',
@@ -98,12 +118,12 @@ describe('WebDAVMethods', () => {
         ifHeaders: []
       },
       space: {
-        id: 1,
+        id: '1',
         alias: 'test-space',
         url: '/webdav/test/file.txt',
         realPath: '/real/path/to/file.txt',
         inSharesList: false,
-        dbFile: { path: 'file.txt', spaceId: 1, inTrash: false }
+        dbFile: { path: 'file.txt', spaceId: '1', inTrash: false }
       },
       ...overrides
     }) as any
@@ -113,12 +133,19 @@ describe('WebDAVMethods', () => {
     filesManager = {
       sendFileFromSpace: vi.fn(),
       mkFile: vi.fn(),
-      saveStream: vi.fn(),
+      checkNotTrashRepository: vi.fn(FilesManager.prototype.checkNotTrashRepository),
       delete: vi.fn(),
       touch: vi.fn(),
       mkDir: vi.fn(),
       copyMove: vi.fn()
     } as any
+
+    filesVersions = {
+      createDirectoryWithHistory: vi.fn(),
+      prepareWrite: vi.fn(),
+      recordWrite: vi.fn(),
+      recordFailedWrite: vi.fn()
+    }
 
     filesLockManager = {
       create: vi.fn(),
@@ -142,7 +169,8 @@ describe('WebDAVMethods', () => {
         WebDAVMethods,
         { provide: WebDAVSpaces, useValue: webDAVSpaces },
         { provide: FilesManager, useValue: filesManager },
-        { provide: FilesLockManager, useValue: filesLockManager }
+        { provide: FilesLockManager, useValue: filesLockManager },
+        { provide: FilesVersions, useValue: filesVersions }
       ]
     }).compile()
 
@@ -391,7 +419,7 @@ describe('WebDAVMethods', () => {
       it('should unlock resource and return 204', async () => {
         vi.mocked(isPathExists).mockResolvedValue(true)
         const lock = {
-          owner: { id: 1, login: 'test-user' },
+          owner: { id: '1', login: 'test-user' },
           key: 'lock-key-123'
         } as any
         filesLockManager.removeLockByToken.mockResolvedValue([true, lock])
@@ -434,7 +462,7 @@ describe('WebDAVMethods', () => {
         filesLockManager.removeLockByToken.mockResolvedValue([
           false,
           {
-            owner: { id: 1, login: 'test-user' },
+            owner: { id: '1', login: 'test-user' },
             key: 'stale-lock-key'
           } as any
         ])
@@ -451,7 +479,7 @@ describe('WebDAVMethods', () => {
         filesLockManager.removeLockByToken.mockResolvedValue([
           false,
           {
-            owner: { id: 999, login: 'other-user' },
+            owner: { id: '999', login: 'other-user' },
             key: 'lock-key-456'
           } as any
         ])
@@ -630,7 +658,7 @@ describe('WebDAVMethods', () => {
           },
           space: {
             ...createBaseRequest().space,
-            dbFile: { path: 'folder', spaceId: 1, inTrash: false }
+            dbFile: { path: 'folder', spaceId: '1', inTrash: false }
           }
         })
         const res = createMockResponse()
@@ -707,125 +735,265 @@ describe('WebDAVMethods', () => {
   })
 
   describe('put', () => {
-    describe('Success cases', () => {
-      it('should return 204 when updating existing file', async () => {
-        filesManager.saveStream.mockResolvedValue(true) // file existed
-        const req = createBaseRequest({ method: 'PUT' })
-        const res = createMockResponse()
+    const tmpPath = '/space/tmp/server-user-1-upload-id-file.txt'
 
-        const result = await service.put(req, res)
+    beforeEach(() => {
+      vi.mocked(isPathIsDir).mockResolvedValue(false)
+      vi.mocked(fileSize).mockResolvedValue(0)
+    })
 
-        expect(filesManager.saveStream).toHaveBeenCalledWith(
-          req.user,
-          req.space,
-          req,
-          expect.objectContaining({ dav: expect.any(Object), tmpPath: '/space/tmp/server-user-1-upload-id-file.txt' })
-        )
-        expect(res.statusCode).toBe(HttpStatus.NO_CONTENT)
-        expect(res.headers['etag']).toBeDefined()
-        expect(result).toBe(res)
+    it.each([true, false])('stages an overwrite after checking the If tokens (parent exists at publication: %s)', async (parentExists) => {
+      const req = createBaseRequest({
+        method: 'PUT',
+        dav: { ...createBaseRequest().dav, ifHeaders: IfHeaderUtils.parseIfHeader('(<opaquelocktoken:xyz>)') }
       })
-
-      it('should return 201 when creating new file', async () => {
-        filesManager.saveStream.mockResolvedValue(false) // file didn't exist
-        const req = createBaseRequest({ method: 'PUT' })
-        const res = createMockResponse()
-        vi.mocked(isPathExists).mockImplementation(async (rPath: string) => rPath === '/real/path/to')
-
-        const result = await service.put(req, res)
-
-        expect(filesManager.saveStream.mock.calls[0][3]).not.toHaveProperty('tmpPath')
-        expect(res.statusCode).toBe(HttpStatus.CREATED)
-        expect(res.headers['etag']).toBeDefined()
-        expect(result).toBe(res)
-      })
-
-      it('should extract and pass lock tokens from if-headers', async () => {
-        filesManager.saveStream.mockResolvedValue(true)
-        const req = createBaseRequest({
-          method: 'PUT',
-          dav: {
-            ...createBaseRequest().dav,
-            ifHeaders: [{ token: { value: 'opaquelocktoken:xyz', mustMatch: true } }]
-          }
+      const res = createMockResponse()
+      const emit = vi.spyOn(FileEvent, 'emit')
+      vi.mocked(writeUploadFromStream).mockImplementationOnce(async () => {
+        expect(filesLockManager.checkConflicts).toHaveBeenCalledWith(req.space.dbFile, DEPTH.RESOURCE, {
+          userId: req.user.id,
+          lockTokens: ['opaquelocktoken:xyz']
         })
-        const res = createMockResponse()
-        vi.spyOn(IfHeaderUtils, 'extractAllTokens').mockReturnValue(['opaquelocktoken:xyz'])
-
-        await service.put(req, res)
-
-        expect(filesManager.saveStream).toHaveBeenCalledWith(
-          req.user,
-          req.space,
-          req,
-          expect.objectContaining({
-            dav: expect.objectContaining({
-              lockTokens: ['opaquelocktoken:xyz']
-            })
-          })
-        )
+        expect(publishStagedUpload).not.toHaveBeenCalled()
+        expect(emit).not.toHaveBeenCalled()
+        if (!parentExists) vi.mocked(isPathExists).mockResolvedValueOnce(false)
       })
 
-      it('should write content-range updates directly to preserve resumability', async () => {
-        filesManager.saveStream.mockResolvedValue(true)
-        const req = createBaseRequest({ method: 'PUT', headers: { 'content-range': 'bytes 4-7/8' } })
-        const res = createMockResponse()
+      await expect(service.put(req, res)).resolves.toBe(res)
 
-        await service.put(req, res)
-
-        expect(filesManager.saveStream.mock.calls[0][3]).not.toHaveProperty('tmpPath')
+      expect(res.statusCode).toBe(HttpStatus.NO_CONTENT)
+      expect(res.headers.etag).toBeDefined()
+      expect(isPathExists).not.toHaveBeenCalledWith(tmpPath)
+      expect(writeUploadFromStream).toHaveBeenCalledWith(tmpPath, req.raw, expect.objectContaining({ limiter: expect.any(Object) }))
+      if (parentExists) expect(filesVersions.createDirectoryWithHistory).not.toHaveBeenCalled()
+      else expect(filesVersions.createDirectoryWithHistory).toHaveBeenCalledWith(req.user, req.space, '/real/path/to')
+      expect(publishStagedUpload).toHaveBeenCalledWith(tmpPath, req.space.realPath, true)
+      expect(emit).toHaveBeenCalledWith('event', {
+        user: req.user,
+        space: req.space,
+        action: ACTION.UPDATE,
+        rPath: req.space.realPath
       })
     })
 
-    describe('Error handling', () => {
-      it('should handle lock conflict error', async () => {
-        const lockError = new LockConflict(
-          {
-            dbFilePath: 'file.txt',
-            options: { lockRoot: '/webdav/locked' }
-          } as any,
-          'Lock conflict'
-        )
-        filesManager.saveStream.mockRejectedValue(lockError)
-        const req = createBaseRequest({ method: 'PUT' })
-        const res = createMockResponse()
+    it('returns 201 when creating a file directly', async () => {
+      const req = createBaseRequest({ method: 'PUT' })
+      const res = createMockResponse()
+      vi.mocked(isPathExists).mockImplementation(async (rPath: string) => rPath === '/real/path/to')
 
-        await service.put(req, res)
+      await expect(service.put(req, res)).resolves.toBe(res)
 
-        expect(res.statusCode).toBe(HttpStatus.LOCKED)
+      expect(res.statusCode).toBe(HttpStatus.CREATED)
+      expect(res.headers.etag).toBeDefined()
+      expect(writeUploadFromStream).toHaveBeenCalledWith(req.space.realPath, req.raw, expect.objectContaining({ limiter: expect.any(Object) }))
+      expect(publishStagedUpload).not.toHaveBeenCalled()
+    })
+
+    it.each([true, false])('finalizes the version according to the staged publication result (%s)', async (published) => {
+      const req = createBaseRequest({ method: 'PUT' })
+      const res = createMockResponse()
+      const versionWrite = {} as FileVersionWrite
+      const versionTarget = { type: 'user' as const, id: req.user.id, login: req.user.login, relativePath: 'file.txt' }
+      const emit = vi.spyOn(FileEvent, 'emit')
+      filesVersions.prepareWrite.mockImplementationOnce(async () => {
+        expect(writeUploadFromStream).toHaveBeenCalledOnce()
+        expect(publishStagedUpload).not.toHaveBeenCalled()
+        return versionWrite
+      })
+      filesVersions.recordWrite.mockResolvedValueOnce(versionTarget)
+      if (!published) vi.mocked(publishStagedUpload).mockRejectedValueOnce(new Error('Move failed'))
+
+      await service.put(req, res)
+
+      expect(filesVersions.prepareWrite).toHaveBeenCalledWith(req.user, req.space, req.space.realPath, tmpPath)
+      if (published) {
+        expect(res.statusCode).toBe(HttpStatus.NO_CONTENT)
+        expect(filesVersions.recordWrite).toHaveBeenCalledWith(versionWrite, req.user)
+        expect(emit).toHaveBeenCalledWith('event', {
+          user: req.user,
+          space: req.space,
+          action: ACTION.UPDATE,
+          rPath: req.space.realPath,
+          versionTarget
+        })
+      } else {
+        expect(res.statusCode).toBe(HttpStatus.INTERNAL_SERVER_ERROR)
+        expect(res.body).toBe('Unable to move tmp file to dst file')
+        expect(filesVersions.recordWrite).not.toHaveBeenCalled()
+        expect(filesVersions.recordFailedWrite).toHaveBeenCalledWith(versionWrite)
+        expect(removeFiles).toHaveBeenCalledExactlyOnceWith(tmpPath)
+        expect(emit).not.toHaveBeenCalled()
+      }
+    })
+
+    it('keeps the archive when a file event listener throws', async () => {
+      const req = createBaseRequest({ method: 'PUT' })
+      const res = createMockResponse()
+      const versionWrite = {} as FileVersionWrite
+      filesVersions.prepareWrite.mockResolvedValueOnce(versionWrite)
+      vi.spyOn(FileEvent, 'emit').mockImplementationOnce(() => {
+        throw new Error('File event failed')
       })
 
-      it('should handle file error', async () => {
-        const fileError = new FileError(409, 'File conflict')
-        filesManager.saveStream.mockRejectedValue(fileError)
-        const req = createBaseRequest({ method: 'PUT' })
-        const res = createMockResponse()
+      await expect(service.put(req, res)).rejects.toThrow(HttpException)
 
-        await service.put(req, res)
+      expect(filesVersions.recordWrite).toHaveBeenCalledWith(versionWrite, req.user)
+      expect(filesVersions.recordFailedWrite).not.toHaveBeenCalled()
+    })
 
-        expect(res.statusCode).toBe(409)
-        expect(res.body).toBe('File conflict')
-        expect(removeFiles).toHaveBeenCalledWith('/space/tmp/server-user-1-upload-id-file.txt')
+    it.each([false, true])('accepts a content range starting at zero for absent and empty files (%s)', async (exists) => {
+      const req = createBaseRequest({ method: 'PUT', headers: { 'content-range': 'bytes 0-4/5' } })
+      const res = createMockResponse()
+      vi.mocked(isPathExists).mockImplementation(async (rPath: string) => rPath === '/real/path/to' || exists)
+      vi.mocked(writeUploadFromStream).mockImplementationOnce(async (_path, _stream, { limiter }) => limiter.consume(5))
+
+      await service.put(req, res)
+
+      expect(res.statusCode).toBe(exists ? HttpStatus.NO_CONTENT : HttpStatus.CREATED)
+      expect(writeUploadFromStream).toHaveBeenCalledWith(
+        req.space.realPath,
+        req.raw,
+        expect.objectContaining({ limiter: expect.objectContaining({ initialFileSize: 0 }) })
+      )
+      expect(filesVersions.prepareWrite).not.toHaveBeenCalled()
+      expect(publishStagedUpload).not.toHaveBeenCalled()
+    })
+
+    it('resumes directly and counts only the remaining bytes against the quota', async () => {
+      const req = createBaseRequest({ method: 'PUT', headers: { 'content-range': 'bytes 8-9/10', 'content-length': '2' } })
+      req.space.storageQuota = 10
+      req.space.storageUsage = 8
+      const res = createMockResponse()
+      vi.mocked(fileSize).mockResolvedValueOnce(8)
+      vi.mocked(writeUploadFromStream).mockImplementationOnce(async (_path, _stream, { limiter }) => limiter.consume(2))
+
+      await service.put(req, res)
+
+      expect(res.statusCode).toBe(HttpStatus.NO_CONTENT)
+      expect(writeUploadFromStream).toHaveBeenCalledWith(
+        req.space.realPath,
+        req.raw,
+        expect.objectContaining({ limiter: expect.objectContaining({ initialFileSize: 8 }) })
+      )
+      expect(filesVersions.prepareWrite).not.toHaveBeenCalled()
+      expect(publishStagedUpload).not.toHaveBeenCalled()
+    })
+
+    it('accepts an intermediate content range independently of the final size', async () => {
+      const req = createBaseRequest({ method: 'PUT', headers: { 'content-range': 'bytes 100-104/200' } })
+      const res = createMockResponse()
+      vi.mocked(fileSize).mockResolvedValueOnce(100)
+      vi.mocked(writeUploadFromStream).mockImplementationOnce(async (_path, _stream, { limiter }) => limiter.consume(5))
+
+      await service.put(req, res)
+
+      expect(res.statusCode).toBe(HttpStatus.NO_CONTENT)
+      expect(filesVersions.prepareWrite).not.toHaveBeenCalled()
+      expect(publishStagedUpload).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      ['abc', 'body size does not match the range'],
+      ['abcde', 'body size exceeds the range']
+    ])('rejects a body of the wrong size for the range (%s) and retains the partial file', async (body, error) => {
+      const req = createBaseRequest({ method: 'PUT', headers: { 'content-range': 'bytes 4-7/8' } })
+      const res = createMockResponse()
+      const emit = vi.spyOn(FileEvent, 'emit')
+      vi.mocked(fileSize).mockResolvedValueOnce(4)
+      vi.mocked(writeUploadFromStream).mockImplementationOnce(async (_path, _stream, { limiter }) => limiter.consume(body.length))
+
+      await service.put(req, res)
+
+      expect(res.statusCode).toBe(HttpStatus.BAD_REQUEST)
+      expect(res.body).toBe(`Content-range : ${error}`)
+      expect(emit).not.toHaveBeenCalled()
+      expect(removeFiles).not.toHaveBeenCalled()
+    })
+
+    it('rejects a non-zero range on a missing file', async () => {
+      const req = createBaseRequest({ method: 'PUT', headers: { 'content-range': 'bytes 5-9/10' } })
+      const res = createMockResponse()
+      vi.mocked(isPathExists).mockImplementation(async (rPath: string) => rPath === '/real/path/to')
+
+      await service.put(req, res)
+
+      expect(res.statusCode).toBe(HttpStatus.BAD_REQUEST)
+      expect(res.body).toBe('Content-range : start offset does not match the current file size')
+      expect(writeUploadFromStream).not.toHaveBeenCalled()
+    })
+
+    it.each([undefined, '2'])('enforces quota for streamed or declared body length (%s)', async (contentLength) => {
+      const req = createBaseRequest({ method: 'PUT', headers: { 'content-length': contentLength } })
+      req.space.storageQuota = 10
+      req.space.storageUsage = 9
+      const res = createMockResponse()
+      if (contentLength === undefined) {
+        vi.mocked(writeUploadFromStream).mockImplementationOnce(async (_path, _stream, { limiter }) => limiter.consume(2))
+      }
+
+      await service.put(req, res)
+
+      expect(res.statusCode).toBe(HttpStatus.INSUFFICIENT_STORAGE)
+      expect(res.body).toBe(FILE_ERROR.STORAGE_QUOTA_EXCEEDED)
+      expect(res.headers.connection).toBe('close')
+      if (contentLength !== undefined) {
+        expect(writeUploadFromStream).not.toHaveBeenCalled()
+        expect(filesLockManager.checkConflicts).not.toHaveBeenCalled()
+      }
+    })
+
+    it.each([false, true])('enforces the upload limit for a body or a content range total (%s)', async (ranged) => {
+      const size = configuration.applications.files.transfers.maxUploadSize + 1
+      const req = createBaseRequest({
+        method: 'PUT',
+        headers: ranged ? { 'content-range': `bytes 0-0/${size}`, 'content-length': '1' } : { 'content-length': String(size) }
       })
+      const res = createMockResponse()
 
-      it('should not clean up direct content-range updates after an error', async () => {
-        filesManager.saveStream.mockRejectedValue(new FileError(HttpStatus.BAD_REQUEST, 'Interrupted upload'))
-        const req = createBaseRequest({ method: 'PUT', headers: { 'content-range': 'bytes 4-7/8' } })
-        const res = createMockResponse()
+      await service.put(req, res)
 
-        await service.put(req, res)
+      expect(res.statusCode).toBe(HttpStatus.PAYLOAD_TOO_LARGE)
+      expect(res.body).toBe(FILE_ERROR.MAX_FILE_SIZE_EXCEEDED)
+      expect(res.headers.connection).toBe('close')
+      expect(writeUploadFromStream).not.toHaveBeenCalled()
+      expect(filesLockManager.checkConflicts).not.toHaveBeenCalled()
+    })
 
-        expect(removeFiles).not.toHaveBeenCalled()
-      })
+    it('protects the trash from writes', async () => {
+      const req = createBaseRequest({ method: 'PUT' })
+      req.space.inTrashRepository = true
+      const res = createMockResponse()
 
-      it('should throw HttpException for unexpected errors', async () => {
-        const unexpectedError = new Error('Unexpected error')
-        filesManager.saveStream.mockRejectedValue(unexpectedError)
-        const req = createBaseRequest({ method: 'PUT' })
-        const res = createMockResponse()
+      await service.put(req, res)
 
-        await expect(service.put(req, res)).rejects.toThrow(HttpException)
-      })
+      expect(res.statusCode).toBe(HttpStatus.FORBIDDEN)
+      expect(res.body).toBe('The trash is read-only')
+      expect(writeUploadFromStream).not.toHaveBeenCalled()
+    })
+
+    it('maps a lock conflict to 423 without writing', async () => {
+      const req = createBaseRequest({ method: 'PUT' })
+      const res = createMockResponse()
+      filesLockManager.checkConflicts.mockRejectedValueOnce(
+        new LockConflict({ dbFilePath: 'file.txt', options: { lockRoot: '/webdav/locked' } } as any, 'Lock conflict')
+      )
+
+      await service.put(req, res)
+
+      expect(res.statusCode).toBe(HttpStatus.LOCKED)
+      expect(writeUploadFromStream).not.toHaveBeenCalled()
+    })
+
+    it('returns a file error and removes the staged overwrite', async () => {
+      const req = createBaseRequest({ method: 'PUT' })
+      const res = createMockResponse()
+      vi.mocked(writeUploadFromStream).mockRejectedValueOnce(new FileError(HttpStatus.CONFLICT, 'File conflict'))
+
+      await service.put(req, res)
+
+      expect(res.statusCode).toBe(HttpStatus.CONFLICT)
+      expect(res.body).toBe('File conflict')
+      expect(removeFiles).toHaveBeenCalledWith(tmpPath)
     })
   })
 
@@ -1310,7 +1478,7 @@ describe('WebDAVMethods', () => {
           ...createBaseRequest().space,
           url: '/webdav/test/copy.txt',
           realPath: '/real/path/to/copy.txt',
-          dbFile: { path: 'copy.txt', spaceId: 1, inTrash: false }
+          dbFile: { path: 'copy.txt', spaceId: '1', inTrash: false }
         }
         webDAVSpaces.spaceEnv.mockResolvedValue(dstSpace)
         vi.mocked(isPathExists).mockResolvedValue(false)
@@ -1347,7 +1515,7 @@ describe('WebDAVMethods', () => {
           ...createBaseRequest().space,
           url: '/webdav/test/existing.txt',
           realPath: '/real/path/to/existing.txt',
-          dbFile: { path: 'existing.txt', spaceId: 1, inTrash: false }
+          dbFile: { path: 'existing.txt', spaceId: '1', inTrash: false }
         }
         webDAVSpaces.spaceEnv.mockResolvedValue(dstSpace)
         vi.mocked(isPathExists).mockResolvedValue(true)
@@ -1374,7 +1542,7 @@ describe('WebDAVMethods', () => {
           ...createBaseRequest().space,
           url: '/webdav/test/moved.txt',
           realPath: '/real/path/to/moved.txt',
-          dbFile: { path: 'moved.txt', spaceId: 1, inTrash: false }
+          dbFile: { path: 'moved.txt', spaceId: '1', inTrash: false }
         }
         webDAVSpaces.spaceEnv.mockResolvedValue(dstSpace)
         vi.mocked(isPathExists).mockResolvedValue(false)
@@ -1400,7 +1568,7 @@ describe('WebDAVMethods', () => {
           ...createBaseRequest().space,
           url: '/webdav/test/existing.txt',
           realPath: '/real/path/to/existing.txt',
-          dbFile: { path: 'existing.txt', spaceId: 1, inTrash: false }
+          dbFile: { path: 'existing.txt', spaceId: '1', inTrash: false }
         }
         webDAVSpaces.spaceEnv.mockResolvedValue(dstSpace)
         vi.mocked(isPathExists).mockResolvedValue(true)
@@ -1427,7 +1595,7 @@ describe('WebDAVMethods', () => {
           ...createBaseRequest().space,
           url: '/webdav/test/dest.txt',
           realPath: '/real/path/to/dest.txt',
-          dbFile: { path: 'dest.txt', spaceId: 1, inTrash: false }
+          dbFile: { path: 'dest.txt', spaceId: '1', inTrash: false }
         }
         webDAVSpaces.spaceEnv.mockResolvedValueOnce(dstSpace)
         const sourceEtag = 'W/"source-etag"'
@@ -1454,7 +1622,7 @@ describe('WebDAVMethods', () => {
           ...createBaseRequest().space,
           url: '/webdav/test/dest.txt',
           realPath: '/real/path/to/dest.txt',
-          dbFile: { path: 'dest.txt', spaceId: 1, inTrash: false }
+          dbFile: { path: 'dest.txt', spaceId: '1', inTrash: false }
         }
         webDAVSpaces.spaceEnv.mockResolvedValue(dstSpace)
         vi.mocked(isPathExists).mockResolvedValue(true)
@@ -1483,7 +1651,7 @@ describe('WebDAVMethods', () => {
           ...createBaseRequest().space,
           url: '/webdav/test/dest.txt',
           realPath: '/real/path/to/dest.txt',
-          dbFile: { path: 'dest.txt', spaceId: 1, inTrash: false }
+          dbFile: { path: 'dest.txt', spaceId: '1', inTrash: false }
         }
         webDAVSpaces.spaceEnv.mockResolvedValue(dstSpace)
         vi.spyOn<any, any>(service, 'evaluateIfHeaders').mockResolvedValue(true)
@@ -1514,7 +1682,7 @@ describe('WebDAVMethods', () => {
           ...createBaseRequest().space,
           url: '/webdav/test/dest.txt',
           realPath: '/real/path/to/dest.txt',
-          dbFile: { path: 'dest.txt', spaceId: 1, inTrash: false }
+          dbFile: { path: 'dest.txt', spaceId: '1', inTrash: false }
         }
         webDAVSpaces.spaceEnv.mockResolvedValue(dstSpace)
         vi.spyOn<any, any>(service, 'evaluateIfHeaders').mockResolvedValue(true)
@@ -1539,7 +1707,7 @@ describe('WebDAVMethods', () => {
           ...createBaseRequest().space,
           url: '/webdav/test/dest.txt',
           realPath: '/real/path/to/dest.txt',
-          dbFile: { path: 'dest.txt', spaceId: 1, inTrash: false }
+          dbFile: { path: 'dest.txt', spaceId: '1', inTrash: false }
         }
         webDAVSpaces.spaceEnv.mockResolvedValue(dstSpace)
         vi.spyOn<any, any>(service, 'evaluateIfHeaders').mockResolvedValue(true)
@@ -1565,7 +1733,7 @@ describe('WebDAVMethods', () => {
           ...createBaseRequest().space,
           url: '/webdav/test/dest.txt',
           realPath: '/real/path/to/dest.txt',
-          dbFile: { path: 'dest.txt', spaceId: 1, inTrash: false }
+          dbFile: { path: 'dest.txt', spaceId: '1', inTrash: false }
         }
         webDAVSpaces.spaceEnv.mockResolvedValue(dstSpace)
         vi.spyOn<any, any>(service, 'evaluateIfHeaders').mockResolvedValue(true)
@@ -1588,7 +1756,7 @@ describe('WebDAVMethods', () => {
           ...createBaseRequest().space,
           url: '/webdav/test/dest.txt',
           realPath: '/real/path/to/dest.txt',
-          dbFile: { path: 'dest.txt', spaceId: 1, inTrash: false }
+          dbFile: { path: 'dest.txt', spaceId: '1', inTrash: false }
         }
         webDAVSpaces.spaceEnv.mockResolvedValue(dstSpace)
         vi.spyOn<any, any>(service, 'evaluateIfHeaders').mockResolvedValue(true)
@@ -1869,7 +2037,7 @@ describe('WebDAVMethods', () => {
           ...createBaseRequest().space,
           url: '/webdav/explicit/path.txt',
           realPath: '/real/path/to/explicit.txt',
-          dbFile: { path: 'explicit/path.txt', spaceId: 1, inTrash: false }
+          dbFile: { path: 'explicit/path.txt', spaceId: '1', inTrash: false }
         }
         webDAVSpaces.spaceEnv.mockResolvedValue(explicitSpace)
         filesLockManager.getLockByToken.mockResolvedValue({
@@ -1983,7 +2151,7 @@ describe('WebDAVMethods', () => {
           ...createBaseRequest().space,
           url: '/webdav/test/other.txt',
           realPath: '/real/path/to/other.txt',
-          dbFile: { path: 'other.txt', spaceId: 1, inTrash: false }
+          dbFile: { path: 'other.txt', spaceId: '1', inTrash: false }
         }
 
         beforeEach(() => {
@@ -2032,7 +2200,7 @@ describe('WebDAVMethods', () => {
     describe('Multiple conditions', () => {
       it('should evaluate multiple conditions and return true if any matches', async () => {
         vi.mocked(isPathExists).mockResolvedValue(true)
-        vi.mocked(PathsUtils.dbFileFromSpace).mockReturnValue({ path: 'file.txt', spaceId: 1, inTrash: false })
+        vi.mocked(PathsUtils.dbFileFromSpace).mockReturnValue({ path: 'file.txt', spaceId: '1', inTrash: false })
         filesLockManager.getLockByToken.mockResolvedValue(null)
         const req = createBaseRequest({
           dav: {
@@ -2151,7 +2319,7 @@ describe('WebDAVMethods', () => {
 
       it('should return 403 when lock owner is different user', async () => {
         const req = createBaseRequest({
-          user: { id: 1, login: 'user1' },
+          user: { id: '1', login: 'user1' },
           dav: {
             ...createBaseRequest().dav,
             body: undefined,
@@ -2163,7 +2331,7 @@ describe('WebDAVMethods', () => {
         filesLockManager.refreshLockByToken.mockResolvedValue([
           false,
           {
-            owner: { id: 999, login: 'other-user' }
+            owner: { id: '999', login: 'other-user' }
           } as any
         ])
 
@@ -2186,7 +2354,7 @@ describe('WebDAVMethods', () => {
         })
         const res = createMockResponse()
         const mockLock = {
-          owner: { id: 1, login: 'test-user' },
+          owner: { id: '1', login: 'test-user' },
           options: { lockRoot: '/webdav/test/file.txt', lockToken: 'opaquelocktoken:abc' }
         }
         vi.spyOn(IfHeaderUtils, 'extractOneToken').mockReturnValue('opaquelocktoken:abc')
@@ -2211,7 +2379,7 @@ describe('WebDAVMethods', () => {
         })
         const res = createMockResponse()
         const mockLock = {
-          owner: { id: 1, login: 'test-user' },
+          owner: { id: '1', login: 'test-user' },
           options: { lockRoot: '/webdav/test/file.txt' }
         }
         vi.spyOn(IfHeaderUtils, 'extractOneToken').mockReturnValue('opaquelocktoken:abc')
@@ -2232,7 +2400,7 @@ describe('WebDAVMethods', () => {
         })
         const res = createMockResponse()
         vi.spyOn(IfHeaderUtils, 'extractOneToken').mockReturnValue('opaquelocktoken:abc')
-        filesLockManager.refreshLockByToken.mockResolvedValue([false, { owner: { id: 1, login: 'test-user' } } as any])
+        filesLockManager.refreshLockByToken.mockResolvedValue([false, { owner: { id: '1', login: 'test-user' } } as any])
 
         await (service as any).lockRefresh(req, res, req.space.dbFile)
 

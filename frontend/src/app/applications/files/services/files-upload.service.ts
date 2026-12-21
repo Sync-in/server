@@ -455,7 +455,7 @@ export class FilesUploadService {
     task: FileTask,
     run: (task: FileTask, signal: AbortSignal) => Promise<void>,
     notifyCompletion: boolean,
-    userId: number | undefined,
+    userId: FileUploadTaskRequest['userId'],
     userImpersonate: boolean
   ): FileUploadTaskRequest {
     let resolveCompleted: () => void = () => undefined

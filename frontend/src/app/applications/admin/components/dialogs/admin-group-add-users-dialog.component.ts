@@ -19,7 +19,7 @@ import { AdminService } from '../../admin.service'
 })
 export class AdminGroupAddUsersDialogComponent {
   @Input({ required: true }) parentGroup: GroupBrowseModel['parentGroup']
-  @Input({ required: true }) currentMemberIds: number[] = []
+  @Input({ required: true }) currentMemberIds: string[] = []
   @Output() hasChanges = new EventEmitter<boolean>()
   protected readonly layout = inject(LayoutService)
   protected readonly newMembers = signal<MemberModel[]>([])

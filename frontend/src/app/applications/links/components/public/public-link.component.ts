@@ -50,7 +50,7 @@ export class PublicLinkComponent {
       this.file.set(
         new FileModel(
           {
-            id: -1,
+            id: '-1',
             name: link.share.name,
             path: '',
             isDir: link.share.isDir,

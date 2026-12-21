@@ -1,4 +1,5 @@
 import { HttpStatus } from '@nestjs/common'
+import type { BigIntStats } from 'node:fs'
 import fs, { access, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
@@ -11,6 +12,7 @@ import {
   createEmptyFile,
   createSizeLimiter,
   getMimeType,
+  getProps,
   isCrossDevice,
   isInternalStorageEntry,
   isInternalStoragePath,
@@ -30,9 +32,7 @@ import {
   uniqueDatedFilePath,
   uniqueFilePathFromDir,
   writeFromStream,
-  writeFromStreamAndChecksum,
-  writeUploadFromStream,
-  writeUploadFromStreamAndChecksum
+  writeUploadFromStream
 } from './files.js'
 import { FILE_ERROR } from '../constants/errors.js'
 import { UploadStreamLimiter } from './upload-file.js'
@@ -222,20 +222,47 @@ describe(getMimeType.name, () => {
   })
 })
 
+describe(getProps.name, () => {
+  it.each([
+    { ino: 9_007_199_254_740_993n, id: '-9007199254740993' },
+    { ino: 0n, id: '0' }
+  ])('returns file ID $id and rounds dates like numeric stats', async ({ ino, id }) => {
+    const statSpy = vi.spyOn(fs, 'stat').mockResolvedValueOnce({
+      ino,
+      size: 12n,
+      birthtimeNs: 500_000_000n,
+      mtimeNs: 999_600_000n,
+      isDirectory: () => false
+    } as BigIntStats)
+    try {
+      await expect(getProps('/docs/file.txt')).resolves.toMatchObject({
+        id,
+        size: 12,
+        ctime: 500,
+        mtime: 1000
+      })
+      expect(statSpy).toHaveBeenCalledWith('/docs/file.txt', { bigint: true })
+    } finally {
+      statSpy.mockRestore()
+    }
+  })
+})
+
 describe(isCrossDevice.name, () => {
   afterEach(() => {
     vi.restoreAllMocks()
   })
 
-  it('compares the source device with the nearest existing destination parent', async () => {
-    vi.spyOn(fs, 'lstat').mockResolvedValueOnce({ dev: 1 } as any)
-    const statSpy = vi.spyOn(fs, 'stat').mockResolvedValueOnce({ dev: 2 } as any)
+  it('compares exact device IDs with the nearest existing destination parent', async () => {
+    const lstatSpy = vi.spyOn(fs, 'lstat').mockResolvedValueOnce({ dev: 9_007_199_254_740_992n } as any)
+    const statSpy = vi.spyOn(fs, 'stat').mockResolvedValueOnce({ dev: 9_007_199_254_740_993n } as any)
     vi.spyOn(fs, 'access').mockRejectedValueOnce(new Error()).mockRejectedValueOnce(new Error()).mockResolvedValueOnce(undefined)
     const dstPath = path.join(path.sep, 'missing', 'parent', 'destination.txt')
 
     await expect(isCrossDevice('/source.txt', dstPath)).resolves.toBe(true)
 
-    expect(statSpy).toHaveBeenCalledWith(path.parse(dstPath).root)
+    expect(lstatSpy).toHaveBeenCalledWith('/source.txt', { bigint: true })
+    expect(statSpy).toHaveBeenCalledWith(path.parse(dstPath).root, { bigint: true })
   })
 })
 
@@ -299,8 +326,8 @@ describe(moveFiles.name, () => {
     const source = path.join(tmpDir, 'source.txt')
     const destination = path.join(tmpDir, 'destination.txt')
     await writeFile(source, 'complete')
-    const parentStats = await fs.stat(tmpDir)
-    parentStats.dev += 1
+    const parentStats = await fs.stat(tmpDir, { bigint: true })
+    parentStats.dev += 1n
     const statParent = vi.spyOn(fs, 'stat').mockResolvedValueOnce(parentStats)
     const cause = new Error('Unable to remove the source')
     const remove = vi.spyOn(fs, 'rm').mockRejectedValueOnce(cause)
@@ -448,35 +475,7 @@ describe(writeFromStream.name, () => {
   })
 })
 
-describe(writeFromStreamAndChecksum.name, () => {
-  let tmpDir: string
-
-  beforeEach(async () => {
-    tmpDir = await mkdtemp(path.join(os.tmpdir(), 'write-from-stream-checksum-'))
-  })
-
-  afterEach(async () => {
-    await rm(tmpDir, { recursive: true, force: true })
-  })
-
-  it('propagates a byte accounting error in checksum mode', async () => {
-    const filePath = path.join(tmpDir, 'file.txt')
-
-    await expect(
-      writeFromStreamAndChecksum(filePath, Readable.from([Buffer.from('abcd')]), 'sha256', {
-        accountBytes: () => {
-          throw storageQuotaExceededError()
-        }
-      })
-    ).rejects.toMatchObject({
-      httpCode: HttpStatus.INSUFFICIENT_STORAGE,
-      message: FILE_ERROR.STORAGE_QUOTA_EXCEEDED,
-      name: FileError.name
-    })
-  })
-})
-
-describe('upload stream writers', () => {
+describe(writeUploadFromStream.name, () => {
   let tmpDir: string
 
   beforeEach(async () => {
@@ -523,31 +522,20 @@ describe('upload stream writers', () => {
     })
     await expect(readFile(filePath, 'utf8')).resolves.toBe('existing')
   })
-
-  it('enforces the limiter in checksum mode', async () => {
-    const filePath = path.join(tmpDir, 'file.txt')
-    const limiter = new UploadStreamLimiter(3).createFileLimiter()
-
-    await expect(writeUploadFromStreamAndChecksum(filePath, Readable.from([Buffer.from('abcd')]), 'sha256', { limiter })).rejects.toMatchObject({
-      httpCode: HttpStatus.PAYLOAD_TOO_LARGE,
-      message: FILE_ERROR.MAX_FILE_SIZE_EXCEEDED,
-      name: FileError.name
-    })
-  })
 })
 
 describe(temporaryFilePath.name, () => {
   it('uses the operation, execution id and sanitized basename', () => {
     const parentPath = path.join(path.sep, 'storage', '.sync-in-tmp')
 
-    expect(temporaryFilePath(parentPath, 42, '../report.pdf', 'upload', 'task/id')).toBe(
+    expect(temporaryFilePath(parentPath, '42', '../report.pdf', 'upload', 'task/id')).toBe(
       path.join(parentPath, 'server-user-42-upload-task-id-report.pdf')
     )
-    expect(temporaryFilePrefix(42, 'compress', 'task-id')).toBe('server-user-42-compress-task-id-')
+    expect(temporaryFilePrefix('42', 'compress', 'task-id')).toBe('server-user-42-compress-task-id-')
   })
 
   it('keeps generated names within the filesystem byte limit while preserving the extension', () => {
-    const name = temporaryFileName(42, `${'é'.repeat(200)}.tar.gz`, 'compress', 'task-id')
+    const name = temporaryFileName('42', `${'é'.repeat(200)}.tar.gz`, 'compress', 'task-id')
 
     expect(Buffer.byteLength(name)).toBeLessThanOrEqual(255)
     expect(name.endsWith('.gz')).toBe(true)
@@ -556,17 +544,19 @@ describe(temporaryFilePath.name, () => {
 
 describe(serverTemporaryEntryUserId.name, () => {
   it('uses canonical positive user identifiers', () => {
-    expect(serverTemporaryEntryPrefix(42)).toBe('server-user-42-')
-    expect(serverTemporaryEntryUserId('server-user-42-upload-task-file')).toBe(42)
+    expect(serverTemporaryEntryPrefix('9007199254740993')).toBe('server-user-9007199254740993-')
+    expect(serverTemporaryEntryUserId('server-user-9007199254740993-upload-task-file')).toBe('9007199254740993')
   })
 
-  it.each(['desktop-client-download-file', 'server-user-0-upload-file', 'server-user-01-upload-file', 'server-user-9007199254740992-upload-file'])(
-    'rejects an unmanaged or invalid entry: %s',
-    (value) => expect(serverTemporaryEntryUserId(value)).toBeUndefined()
-  )
+  it.each([
+    'desktop-client-download-file',
+    'server-user-0-upload-file',
+    'server-user-01-upload-file',
+    'server-user-18446744073709551616-upload-file'
+  ])('rejects an unmanaged or invalid entry: %s', (value) => expect(serverTemporaryEntryUserId(value)).toBeUndefined())
 
-  it.each([0, -1, Number.MAX_SAFE_INTEGER + 1])('rejects an invalid generated user identifier: %s', (userId) => {
-    expect(() => serverTemporaryEntryPrefix(userId)).toThrow('Temporary-file user id must be a positive safe integer')
+  it.each(['0', '-1', '18446744073709551616'])('rejects an invalid generated user identifier: %s', (userId) => {
+    expect(() => serverTemporaryEntryPrefix(userId)).toThrow('Invalid temporary-file user id')
   })
 })
 

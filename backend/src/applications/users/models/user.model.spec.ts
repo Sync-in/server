@@ -5,16 +5,16 @@ import { UserModel } from './user.model.js'
 
 describe(UserModel.name, () => {
   it('builds a deleted user home outside the active users directory', () => {
-    expect(UserModel.getDeletedHomePath('alice', 42)).toBe(path.resolve(configuration.applications.files.deletedUsersPath, 'alice', '42'))
-    expect(UserModel.getDeletedHomePath('é', 42)).toBe(path.resolve(configuration.applications.files.deletedUsersPath, 'é', '42'))
-    expect(() => UserModel.getDeletedHomePath('../alice', 42)).toThrow()
-    expect(() => UserModel.getDeletedHomePath('alice', 0)).toThrow()
+    expect(UserModel.getDeletedHomePath('alice', '42')).toBe(path.resolve(configuration.applications.files.deletedUsersPath, 'alice', '42'))
+    expect(UserModel.getDeletedHomePath('é', '42')).toBe(path.resolve(configuration.applications.files.deletedUsersPath, 'é', '42'))
+    expect(() => UserModel.getDeletedHomePath('../alice', '42')).toThrow()
+    expect(() => UserModel.getDeletedHomePath('alice', '0')).toThrow()
   })
 
   it('normalizes file preferences and preserves explicit values', () => {
-    const defaultUser = new UserModel({ id: 1, login: 'alice', role: USER_ROLE.USER })
+    const defaultUser = new UserModel({ id: '1', login: 'alice', role: USER_ROLE.USER })
     const customizedUser = new UserModel({
-      id: 2,
+      id: '2',
       login: 'bob',
       role: USER_ROLE.USER,
       preferences: { showHiddenFiles: false, singleClickNavigation: true }
@@ -27,15 +27,15 @@ describe(UserModel.name, () => {
   })
 
   it('treats a zero or null storage quota as unlimited', () => {
-    expect(new UserModel({ id: 1, login: 'alice', role: USER_ROLE.USER, storageUsage: 10, storageQuota: 10 }).quotaIsExceeded).toBe(true)
-    expect(new UserModel({ id: 1, login: 'alice', role: USER_ROLE.USER, storageUsage: 10, storageQuota: 0 }).quotaIsExceeded).toBe(false)
-    expect(new UserModel({ id: 1, login: 'alice', role: USER_ROLE.USER, storageUsage: 10, storageQuota: null }).quotaIsExceeded).toBe(false)
+    expect(new UserModel({ id: '1', login: 'alice', role: USER_ROLE.USER, storageUsage: 10, storageQuota: 10 }).quotaIsExceeded).toBe(true)
+    expect(new UserModel({ id: '1', login: 'alice', role: USER_ROLE.USER, storageUsage: 10, storageQuota: 0 }).quotaIsExceeded).toBe(false)
+    expect(new UserModel({ id: '1', login: 'alice', role: USER_ROLE.USER, storageUsage: 10, storageQuota: null }).quotaIsExceeded).toBe(false)
   })
 
   it('serializes only public user properties', () => {
     const user = new UserModel(
       {
-        id: 1,
+        id: '9007199254740993',
         login: 'alice',
         role: USER_ROLE.USER,
         password: 'password-hash',
@@ -52,12 +52,12 @@ describe(UserModel.name, () => {
     expect(serialized).not.toHaveProperty('secrets')
     expect(serialized).not.toHaveProperty('externalId')
     expect(serialized).not.toHaveProperty('exp')
-    expect(serialized).toEqual(expect.objectContaining({ id: 1, login: 'alice', twoFaEnabled: true, appPasswords: 1 }))
+    expect(serialized).toEqual(expect.objectContaining({ id: '9007199254740993', login: 'alice', twoFaEnabled: true, appPasswords: 1 }))
   })
 
   it('drops private properties when restoring a cached user', () => {
     const user = UserModel.fromSerialized({
-      id: 1,
+      id: '1',
       login: 'alice',
       role: USER_ROLE.USER,
       applications: [],

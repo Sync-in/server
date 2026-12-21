@@ -6,7 +6,7 @@ import {
   AuthTwoFaVerificationOrPasswordGuard,
   AuthTwoFaVerificationWithoutPasswordGuard
 } from '../../authentication/providers/two-fa/guards/auth-two-fa-verification.guard.js'
-import { integerFromStringSchema } from '../../configuration/config.schema.js'
+import { unsignedBigIntIdSchema } from '../../infrastructure/database/identifiers.js'
 import { makeContentDispositionAttachment } from '../files/core/utils/send-file.js'
 import { USERS_ROUTE } from './constants/routes.js'
 import { USER_PERMISSION, USER_ROLE } from './constants/user.js'
@@ -165,27 +165,27 @@ export class UsersController {
   @Put(`${USERS_ROUTE.ME}/${USERS_ROUTE.GROUPS}/:id`)
   updatePersonalGroup(
     @GetUser() user: UserModel,
-    @Param('id', { schema: integerFromStringSchema }) groupId: number,
+    @Param('id', { schema: unsignedBigIntIdSchema }) groupId: string,
     @Body({ schema: userCreateOrUpdateGroupSchema }) userCreateOrUpdateGroupDto: UserCreateOrUpdateGroupDto
   ): Promise<GroupMember> {
     return this.usersManager.updatePersonalGroup(user, groupId, userCreateOrUpdateGroupDto)
   }
 
   @Delete(`${USERS_ROUTE.ME}/${USERS_ROUTE.GROUPS}/:id`)
-  deletePersonalGroup(@GetUser() user: UserModel, @Param('id', { schema: integerFromStringSchema }) groupId: number): Promise<void> {
+  deletePersonalGroup(@GetUser() user: UserModel, @Param('id', { schema: unsignedBigIntIdSchema }) groupId: string): Promise<void> {
     return this.usersManager.deletePersonalGroup(user, groupId)
   }
 
   @Delete(`${USERS_ROUTE.ME}/${USERS_ROUTE.GROUPS}/${USERS_ROUTE.GROUPS_LEAVE}/:id`)
-  leavePersonalGroup(@GetUser() user: UserModel, @Param('id', { schema: integerFromStringSchema }) groupId: number): Promise<void> {
+  leavePersonalGroup(@GetUser() user: UserModel, @Param('id', { schema: unsignedBigIntIdSchema }) groupId: string): Promise<void> {
     return this.usersManager.leavePersonalGroup(user, groupId)
   }
 
   @Patch(`${USERS_ROUTE.ME}/${USERS_ROUTE.GROUPS}/:groupId/${USERS_ROUTE.USERS}`)
   addUsersToGroup(
     @GetUser() user: UserModel,
-    @Param('groupId', { schema: integerFromStringSchema }) groupId: number,
-    @Body({ schema: userIdsSchema }) userIds: number[]
+    @Param('groupId', { schema: unsignedBigIntIdSchema }) groupId: string,
+    @Body({ schema: userIdsSchema }) userIds: string[]
   ): Promise<void> {
     return this.usersManager.addUsersToGroup(user, groupId, userIds)
   }
@@ -193,8 +193,8 @@ export class UsersController {
   @Delete(`${USERS_ROUTE.ME}/${USERS_ROUTE.GROUPS}/:groupId/${USERS_ROUTE.USERS}/:userId`)
   removeUserFromGroup(
     @GetUser() user: UserModel,
-    @Param('groupId', { schema: integerFromStringSchema }) groupId: number,
-    @Param('userId', { schema: integerFromStringSchema }) userId: number
+    @Param('groupId', { schema: unsignedBigIntIdSchema }) groupId: string,
+    @Param('userId', { schema: unsignedBigIntIdSchema }) userId: string
   ): Promise<void> {
     return this.usersManager.removeUserFromGroup(user, groupId, userId)
   }
@@ -202,8 +202,8 @@ export class UsersController {
   @Patch(`${USERS_ROUTE.ME}/${USERS_ROUTE.GROUPS}/:groupId/${USERS_ROUTE.USERS}/:userId`)
   updateUserFromPersonalGroup(
     @GetUser() user: UserModel,
-    @Param('groupId', { schema: integerFromStringSchema }) groupId: number,
-    @Param('userId', { schema: integerFromStringSchema }) userId: number,
+    @Param('groupId', { schema: unsignedBigIntIdSchema }) groupId: string,
+    @Param('userId', { schema: unsignedBigIntIdSchema }) userId: string,
     @Body({ schema: updateUserFromGroupSchema }) updateUserFromGroupDto: UpdateUserFromGroupDto
   ): Promise<void> {
     return this.usersManager.updateUserFromPersonalGroup(user, groupId, userId, updateUserFromGroupDto)
@@ -215,7 +215,7 @@ export class UsersController {
   }
 
   @Get(`${USERS_ROUTE.ME}/${USERS_ROUTE.GUESTS}/:id`)
-  getGuest(@GetUser() user: UserModel, @Param('id', { schema: integerFromStringSchema }) guestId: number): Promise<GuestUser> {
+  getGuest(@GetUser() user: UserModel, @Param('id', { schema: unsignedBigIntIdSchema }) guestId: string): Promise<GuestUser> {
     return this.usersManager.getGuest(user, guestId)
   }
 
@@ -229,14 +229,14 @@ export class UsersController {
   @Put(`${USERS_ROUTE.ME}/${USERS_ROUTE.GUESTS}/:id`)
   updateGuest(
     @GetUser() user: UserModel,
-    @Param('id', { schema: integerFromStringSchema }) guestId: number,
+    @Param('id', { schema: unsignedBigIntIdSchema }) guestId: string,
     @Body({ schema: updateUserSchema }) updateGuestDto: UpdateUserDto
   ): Promise<GuestUser | null> {
     return this.usersManager.updateGuest(user, guestId, updateGuestDto)
   }
 
   @Delete(`${USERS_ROUTE.ME}/${USERS_ROUTE.GUESTS}/:id`)
-  deleteGuest(@GetUser() user: UserModel, @Param('id', { schema: integerFromStringSchema }) guestId: number): Promise<void> {
+  deleteGuest(@GetUser() user: UserModel, @Param('id', { schema: unsignedBigIntIdSchema }) guestId: string): Promise<void> {
     return this.usersManager.deleteGuest(user, guestId)
   }
 }

@@ -4,6 +4,7 @@ import { SPACE_ALIAS } from '@sync-in-server/backend/src/applications/spaces/con
 import { FileLocationModel } from './file-location.model'
 
 export class FileRecentModel extends FileLocationModel implements FileRecent {
+  declare id: FileRecent['id']
   ownerId: number
   shareId: number
   spaceId: number

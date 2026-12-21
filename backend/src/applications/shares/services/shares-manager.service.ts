@@ -11,7 +11,7 @@ import {
   hashPassword
 } from '../../../common/functions.js'
 import type { Entries } from '../../../common/interfaces.js'
-import { createSlug, intersectPermissions, InvalidSlugError } from '../../../common/shared.js'
+import { createSlug, intersectPermissions, InvalidSlugError, isProvisionalId } from '../../../common/shared.js'
 import type { FileProps } from '../../files/core/interfaces/file-props.interface.js'
 import { FileError } from '../../files/core/models/file-error.js'
 import { checkExternalPath, getProps, isPathExists, removeFiles } from '../../files/core/utils/files.js'
@@ -73,15 +73,15 @@ export class SharesManager {
     return this.sharesQueries.listShares(user)
   }
 
-  listSpaceShares(spaceId: number): Promise<ShareChild[]> {
+  listSpaceShares(spaceId: string): Promise<ShareChild[]> {
     return this.sharesQueries.listSpaceShares(spaceId)
   }
 
-  clearSpaceSharePermissions(spaceId: number): Promise<void> {
+  clearSpaceSharePermissions(spaceId: string): Promise<void> {
     return this.sharesQueries.clearSpaceSharePermissions(spaceId)
   }
 
-  listChildShares(user: UserModel, shareId: number): Promise<ShareChild[]> {
+  listChildShares(user: UserModel, shareId: string): Promise<ShareChild[]> {
     return this.sharesQueries.listChildShares(user.id, shareId, +user.isAdmin)
   }
 
@@ -120,7 +120,7 @@ export class SharesManager {
     }
   }
 
-  async getShareWithMembers(user: UserModel, shareId: number, asAdmin = false): Promise<ShareProps> {
+  async getShareWithMembers(user: UserModel, shareId: string, asAdmin = false): Promise<ShareProps> {
     // asAdmin: true if the user is the owner of the parent share or if the share is requested from the administration
     const share = await this.sharesQueries.getShareWithMembers(user, shareId, asAdmin)
     if (!share) {
@@ -158,13 +158,14 @@ export class SharesManager {
       /* SPACES CASE */
       share.externalPath = null
       share.ownerId = user.id
+      const selectedFileId = createOrUpdateShareDto.file!.id
       if (createOrUpdateShareDto.file!.ownerId) {
         /* PERSONAL SPACE CASE */
         // check file
-        if (createOrUpdateShareDto.file!.ownerId === user.id && createOrUpdateShareDto.file!.id > 0) {
+        if (createOrUpdateShareDto.file!.ownerId === user.id && selectedFileId != null && !isProvisionalId(selectedFileId)) {
           // When a user shares a root space they own, it is recommended to create the share from their personal space.
           // `file.path` come from a root space with a custom name (invalid in the personal space context); if so, retrieve the original path.
-          const f = await this.spacesQueries.getUserFile(user.id, createOrUpdateShareDto.file!.id)
+          const f = await this.spacesQueries.getUserFile(user.id, selectedFileId)
           if (f) createOrUpdateShareDto.file!.path = f.path
         }
         const realPath = path.join(user.filesPath, createOrUpdateShareDto.file!.path)
@@ -172,7 +173,7 @@ export class SharesManager {
           this.logger.warn({ tag: this.createShare.name, msg: `location does not exist : ${realPath}` })
           throw new HttpException('The location does not exist', HttpStatus.NOT_FOUND)
         }
-        const fileProps: FileProps = { ...(await getProps(realPath, createOrUpdateShareDto.file!.path)), id: createOrUpdateShareDto.file!.id }
+        const fileProps: FileProps = { ...(await getProps(realPath, createOrUpdateShareDto.file!.path)), id: selectedFileId ?? undefined }
         share.fileId = await this.spacesQueries.getOrCreateUserFile(user.id, fileProps)
       } else if (createOrUpdateShareDto.file!.space?.alias) {
         /* SPACE CASE */
@@ -207,7 +208,7 @@ export class SharesManager {
           space.setPaths(
             user,
             createOrUpdateShareDto.file!.space.root!.alias!,
-            createOrUpdateShareDto.file!.path.split('/').slice(space.root!.id ? 1 : 0)
+            createOrUpdateShareDto.file!.path.split('/').slice(space.getSpaceRootId() ? 1 : 0)
           )
         } catch (e) {
           if (e instanceof FileError) {
@@ -220,19 +221,19 @@ export class SharesManager {
           throw new HttpException('The location does not exist', HttpStatus.NOT_FOUND)
         }
         share.spaceId = space.id
-        share.spaceRootId = space.root?.id || null
+        share.spaceRootId = space.getSpaceRootId()
         // define share.fileId
         // if the file is the same as the space root, ignores share.fileId and only uses spaceId and spaceRootId
         const isExternalSpaceRoot =
-          (createOrUpdateShareDto.file?.id as number) < 0 &&
+          isProvisionalId(selectedFileId) &&
           createOrUpdateShareDto.file?.path === createOrUpdateShareDto.file?.space?.root?.alias &&
           createOrUpdateShareDto.file?.space?.root?.alias === spacePermissions.root?.alias &&
           createOrUpdateShareDto.file?.space?.root?.name === spacePermissions.root?.name
-        const isSpaceRoot = Number(createOrUpdateShareDto.file!.id) === Number(spacePermissions.root?.file?.id)
+        const isSpaceRoot = selectedFileId != null && selectedFileId === spacePermissions.root?.file?.id
         if (!isSpaceRoot && !isExternalSpaceRoot) {
-          const fileProps: FileProps = { ...(await getProps(space.realPath, space.dbFile.path)), id: undefined }
+          const fileProps = await getProps(space.realPath, space.dbFile.path)
           // get or create file id
-          share.fileId = await this.spacesQueries.getOrCreateSpaceFile(createOrUpdateShareDto.file!.id, fileProps, space.dbFile, {
+          share.fileId = await this.spacesQueries.getOrCreateSpaceFile(selectedFileId!, fileProps, space.dbFile, {
             rejectIdMismatch: true
           })
         }
@@ -249,7 +250,7 @@ export class SharesManager {
     return this.getShareWithMembers(user, share.id)
   }
 
-  async updateShare(user: UserModel, shareId: number, createOrUpdateShareDto: ValidatedCreateOrUpdateShareDto, asAdmin = false): Promise<ShareProps> {
+  async updateShare(user: UserModel, shareId: string, createOrUpdateShareDto: ValidatedCreateOrUpdateShareDto, asAdmin = false): Promise<ShareProps> {
     // asAdmin: true if the user is the owner of the parent share or if the share is requested from the administration
     const share: ShareProps = await this.getShareWithMembers(user, shareId, asAdmin)
     // check and update share info
@@ -299,7 +300,7 @@ export class SharesManager {
     return this.getShareWithMembers(user, share.id, asAdmin)
   }
 
-  async deleteShare(user: UserModel, shareId: number, asAdmin = false): Promise<void> {
+  async deleteShare(user: UserModel, shareId: string, asAdmin = false): Promise<void> {
     // asAdmin : true if the user is the owner of the parent share or if the share is requested from an admin
     if (!asAdmin && !user.isAdmin && !(await this.sharesQueries.shareExistsForOwner(user.id, shareId))) {
       throw new HttpException('Unauthorized', HttpStatus.FORBIDDEN)
@@ -313,9 +314,9 @@ export class SharesManager {
     }
   }
 
-  async getChildShare(user: UserModel, shareId: number, childId: number, isLink?: false): Promise<ShareProps>
-  async getChildShare(user: UserModel, shareId: number, childId: number, isLink?: true): Promise<ShareLink>
-  async getChildShare(user: UserModel, shareId: number, childId: number, isLink?: boolean): Promise<ShareProps | ShareLink> {
+  async getChildShare(user: UserModel, shareId: string, childId: string, isLink?: false): Promise<ShareProps>
+  async getChildShare(user: UserModel, shareId: string, childId: string, isLink?: true): Promise<ShareLink>
+  async getChildShare(user: UserModel, shareId: string, childId: string, isLink?: boolean): Promise<ShareProps | ShareLink> {
     await this.checkChildSharePermissions(user, shareId, childId)
     if (isLink) {
       return this.getShareLink(user, childId, true)
@@ -325,15 +326,15 @@ export class SharesManager {
 
   async updateChildShare(
     user: UserModel,
-    shareId: number,
-    childId: number,
+    shareId: string,
+    childId: string,
     createOrUpdateShareDto: ValidatedCreateOrUpdateShareDto
   ): Promise<ShareProps> {
     await this.checkChildSharePermissions(user, shareId, childId)
     return this.updateShare(user, childId, createOrUpdateShareDto, true)
   }
 
-  async deleteChildShare(user: UserModel, shareId: number, childId: number): Promise<void> {
+  async deleteChildShare(user: UserModel, shareId: string, childId: string): Promise<void> {
     await this.checkChildSharePermissions(user, shareId, childId)
     return this.deleteShare(user, childId, true)
   }
@@ -360,7 +361,7 @@ export class SharesManager {
       throw new HttpException('Parent share is disabled', HttpStatus.FORBIDDEN)
     }
 
-    let pShare: Partial<SpaceEnv>
+    let pShare: Partial<ShareEnv>
     let filePath: string
     if (pSharePermissions.root!.externalPath) {
       const highestParentId = await this.sharesQueries.findHighestParentShare(pSharePermissions.id!)
@@ -379,7 +380,7 @@ export class SharesManager {
     }
 
     // create a fake space env -> share env
-    const pShareEnv = new SpaceEnv(pShare, null, false) as SpaceEnv & ShareEnv
+    const pShareEnv = new SpaceEnv(pShare, null, false)
     try {
       pShareEnv.setPaths(user, null, filePath.split('/'))
     } catch (e) {
@@ -398,19 +399,17 @@ export class SharesManager {
     }
 
     /* Manage the case where the child share is created from the parent share itself */
+    const selectedFileId = createOrUpdateShareDto.file!.id
     // special case, the parent share is directly linked to the space root file
     const isLinkedToShareSpaceRoot =
-      pShareEnv.fileId === null &&
-      Number(createOrUpdateShareDto.file!.id) === Number(pSharePermissions.root?.id) &&
-      createOrUpdateShareDto.file!.path === '.'
+      pShare.fileId === null && selectedFileId != null && selectedFileId === pSharePermissions.root?.id && createOrUpdateShareDto.file!.path === '.'
     // special case, the parent share is directly linked to the share with an external path
-    const isLinkedToShareExternalPath =
-      createOrUpdateShareDto.file!.id < 0 && !!pShareEnv.root!.externalPath && createOrUpdateShareDto.file!.path === '.'
-    let fileId: number | null = null
+    const isLinkedToShareExternalPath = isProvisionalId(selectedFileId) && !!pShareEnv.root!.externalPath && createOrUpdateShareDto.file!.path === '.'
+    let fileId: Share['fileId'] = null
     if (!isLinkedToShareSpaceRoot && !isLinkedToShareExternalPath) {
       // fileId is mandatory for a file in a child share
-      const fileProps: FileProps = { ...(await getProps(pShareEnv.realPath, pShareEnv.dbFile.path)), id: undefined }
-      fileId = await this.spacesQueries.getOrCreateSpaceFile(createOrUpdateShareDto.file!.id, fileProps, pShareEnv.dbFile, {
+      const fileProps = await getProps(pShareEnv.realPath, pShareEnv.dbFile.path)
+      fileId = await this.spacesQueries.getOrCreateSpaceFile(selectedFileId!, fileProps, pShareEnv.dbFile, {
         rejectIdMismatch: true
       })
     }
@@ -419,8 +418,8 @@ export class SharesManager {
       name: createOrUpdateShareDto.name,
       alias: await this.uniqueShareAlias(createOrUpdateShareDto.name),
       ownerId: user.id,
-      spaceId: pShareEnv.spaceId,
-      spaceRootId: pShareEnv.spaceRootId,
+      spaceId: pShare.spaceId,
+      spaceRootId: pShare.spaceRootId,
       parentId: pSharePermissions.id,
       fileId: fileId,
       description: createOrUpdateShareDto.description,
@@ -451,7 +450,7 @@ export class SharesManager {
       The shares and child shares of the member should be deleted if the member is removed from the space
       Member permissions on shares and its child shares must be updated if the parent share owner's permissions are updated on the space
     */
-    spaceId: number,
+    spaceId: string,
     currentMembers: SpaceMemberDto[],
     toRemove: SpaceMemberDto[],
     toUpdate: { object: SpaceMemberDto; rmPermissions: SPACE_OPERATION[] }[]
@@ -459,17 +458,17 @@ export class SharesManager {
     // skip if no actions
     if (!toRemove.length && !toUpdate.length) return
     // get all space manager ids (ignore them, they have all permissions on the space)
-    const spaceManagerIds: number[] = currentMembers.filter((m) => m.spaceRole === SPACE_ROLE.IS_MANAGER).map((m) => m.id)
+    const spaceManagerIds = currentMembers.filter((m) => m.spaceRole === SPACE_ROLE.IS_MANAGER).map((m) => m.id)
     const [rmOwners, upOwners] = await this.diffSharesPermissions(currentMembers, toRemove, toUpdate, spaceManagerIds)
     if (!rmOwners.length && !upOwners.length) return
 
-    const owners: Record<number, { type: ACTION.UPDATE; rmPermissions: SPACE_OPERATION[] } | { type: ACTION.DELETE }> = {
-      ...Object.fromEntries(rmOwners.map((uId: number) => [uId, { type: ACTION.DELETE }])),
+    const owners: Record<string, { type: ACTION.UPDATE; rmPermissions: SPACE_OPERATION[] } | { type: ACTION.DELETE }> = {
+      ...Object.fromEntries(rmOwners.map((uId) => [uId, { type: ACTION.DELETE }])),
       ...Object.fromEntries(
         upOwners.reduce(
           (
             acc: [
-              number,
+              string,
               {
                 type: ACTION.UPDATE
                 rmPermissions: SPACE_OPERATION[]
@@ -487,25 +486,22 @@ export class SharesManager {
       )
     }
     // find all parent shares which are owned by the modified/removed members of the space
-    for (const share of await this.sharesQueries.selectParentSharesFromSpaceId(
-      spaceId,
-      Object.keys(owners).map((id: string) => parseInt(id))
-    )) {
-      if ((share.ownerId as number) in owners) {
-        const action = owners[share.ownerId as number]
+    for (const share of await this.sharesQueries.selectParentSharesFromSpaceId(spaceId, Object.keys(owners))) {
+      if (share.ownerId !== null && share.ownerId in owners) {
+        const action = owners[share.ownerId]
         if (action.type === ACTION.UPDATE) {
           this.removeChildSharesPermissions(
             share.id,
             [
               {
-                ids: [share.ownerId as number],
+                ids: [share.ownerId],
                 rmPermissions: action.rmPermissions
               }
             ],
             false
           ).catch((e: Error) => this.logger.error({ tag: this.updateSharesFromSpace.name, msg: toErrorMessage(e) }))
         } else {
-          this.removeShareFromOwners(share.id, [share.ownerId as number], false).catch((e: Error) =>
+          this.removeShareFromOwners(share.id, [share.ownerId], false).catch((e: Error) =>
             this.logger.error({ tag: this.updateSharesFromSpace.name, msg: toErrorMessage(e) })
           )
         }
@@ -519,10 +515,10 @@ export class SharesManager {
 
   async updateSharesFromSpaceRoots(
     /* update or remove shares related to space roots changes */
-    spaceId: number,
-    toRemove: number[],
+    spaceId: string,
+    toRemove: string[],
     toUpdate: {
-      id: number
+      id: string
       rmPermissions: SPACE_OPERATION[]
     }[]
   ): Promise<void> {
@@ -547,19 +543,19 @@ export class SharesManager {
     for (const rootId of toRemove) {
       for (const share of await this.sharesQueries.selectShares({ spaceId: spaceId, spaceRootId: rootId, parentId: null })) {
         // use await ! avoid database lock ! next action is to delete the root space which is cascaded with share.spaceRootId
-        await this.removeShareFromOwners(share.id, [share.ownerId as number], false)
+        if (share.ownerId !== null) await this.removeShareFromOwners(share.id, [share.ownerId], false)
       }
     }
   }
 
-  async removeSharesFromSpace(spaceId: number): Promise<void> {
+  async removeSharesFromSpace(spaceId: string): Promise<void> {
     for (const share of await this.sharesQueries.selectShares({ spaceId: spaceId, parentId: null })) {
       // use await ! avoid database lock ! next action is to delete the space which is cascaded with share.spaceId
-      await this.removeShareFromOwners(share.id, [share.ownerId as number], false)
+      if (share.ownerId !== null) await this.removeShareFromOwners(share.id, [share.ownerId], false)
     }
   }
 
-  async generateLinkUUID(userId: number): Promise<{ uuid: string }> {
+  async generateLinkUUID(userId: string): Promise<{ uuid: string }> {
     let uuid: string = generateShortUUID()
     while (!(await this.linksQueries.isUniqueUUID(userId, uuid))) {
       uuid = generateShortUUID()
@@ -571,7 +567,7 @@ export class SharesManager {
     return this.sharesQueries.listShareLinks(user)
   }
 
-  async getShareLink(user: UserModel, shareId: number, asAdmin: boolean = false): Promise<ShareLink> {
+  async getShareLink(user: UserModel, shareId: string, asAdmin: boolean = false): Promise<ShareLink> {
     const shareLink = await this.sharesQueries.listShareLinks(user, shareId, asAdmin)
     if (!shareLink) {
       throw new HttpException('Unauthorized', HttpStatus.FORBIDDEN)
@@ -584,7 +580,7 @@ export class SharesManager {
     return shareLink
   }
 
-  async getLinkFromSpaceOrShare(user: UserModel, linkId: number, spaceOrShareId: number, type: LINK_TYPE): Promise<LinkGuest> {
+  async getLinkFromSpaceOrShare(user: UserModel, linkId: string, spaceOrShareId: string, type: LINK_TYPE): Promise<LinkGuest> {
     let linkGuest: LinkGuest
     if (type === LINK_TYPE.SPACE) {
       linkGuest = await this.linksQueries.linkFromSpace(user, linkId, spaceOrShareId)
@@ -607,7 +603,7 @@ export class SharesManager {
     /* only used during the share creation from the share manager */
     const linkMembers: T[] = []
     for (const link of links) {
-      if (link.id < 0) {
+      if (isProvisionalId(link.id)) {
         // new link (permissions are needed to create guest link)
         await this.createLinkFromSpaceOrShare(user, link.linkSettings!.uuid!, spaceOrShare.id, type, {
           ...link.linkSettings!,
@@ -631,24 +627,24 @@ export class SharesManager {
 
   async updateLinkFromSpaceOrShare(
     user: UserModel,
-    linkId: number,
-    spaceOrShareId: number,
+    linkId: string,
+    spaceOrShareId: string,
     type: LINK_TYPE,
     createOrUpdateLinkDto: CreateOrUpdateLinkDto,
     fromAPI: true
   ): Promise<LinkGuest>
   async updateLinkFromSpaceOrShare(
     user: UserModel,
-    linkId: number,
-    spaceOrShareId: number,
+    linkId: string,
+    spaceOrShareId: string,
     type: LINK_TYPE,
     createOrUpdateLinkDto: CreateOrUpdateLinkDto,
     fromAPI?: false
   ): Promise<null | undefined>
   async updateLinkFromSpaceOrShare(
     user: UserModel,
-    linkId: number,
-    spaceOrShareId: number,
+    linkId: string,
+    spaceOrShareId: string,
     type: LINK_TYPE,
     createOrUpdateLinkDto: CreateOrUpdateLinkDto,
     fromAPI: boolean = false
@@ -786,16 +782,15 @@ export class SharesManager {
 
   /* MANAGE SHARE LINKS */
 
-  async deleteAllLinkMembers(spaceOrShareId: number, type: LINK_TYPE): Promise<void> {
-    const ids: { id: number; linkId: number }[] = await this.linksQueries.allLinksFromSpaceOrShare(spaceOrShareId, type)
-    await this.deleteGuestLinks(ids)
+  async deleteAllLinkMembers(spaceOrShareId: string, type: LINK_TYPE): Promise<void> {
+    await this.deleteGuestLinks(await this.linksQueries.allLinksFromSpaceOrShare(spaceOrShareId, type))
   }
 
   async deleteLinkMembers(members: SpaceMemberDto[] | ShareMemberDto[]): Promise<void> {
     await this.deleteGuestLinks(members)
   }
 
-  private async uniqueShareAlias(name: string, excludedShareId?: number): Promise<string> {
+  private async uniqueShareAlias(name: string, excludedShareId?: string): Promise<string> {
     try {
       return await createUniqueAlias(createSlug(name), (alias: string) => this.sharesQueries.shareExistsForAlias(alias, excludedShareId), {
         replaceCount: true
@@ -848,8 +843,8 @@ export class SharesManager {
     const status: Record<
       Exclude<ACTION, ACTION.DELETE_PERMANENTLY>,
       {
-        groupIds: number[]
-        userIds: number[]
+        groupIds: string[]
+        userIds: string[]
       }
     > = await this.sharesQueries.updateMembers(share.id, toAdd, convertDiffUpdate(update), toRemove)
 
@@ -895,7 +890,7 @@ export class SharesManager {
   }
 
   private async updateMembersChildSharesPermissions(
-    parentShareId: number,
+    parentShareId: string,
     currentMembers: ShareMemberDto[],
     toRemove: ShareMemberDto[],
     toUpdate: { object: ShareMemberDto; rmPermissions: SPACE_OPERATION[] }[]
@@ -915,10 +910,10 @@ export class SharesManager {
     currentMembers: ShareMemberDto[] | SpaceMemberDto[],
     toRemove: ShareMemberDto[] | SpaceMemberDto[],
     toUpdate: { object: ShareMemberDto | SpaceMemberDto; rmPermissions: SPACE_OPERATION[] }[],
-    ignoreUserIds: number[] = []
-  ): Promise<[number[], { ids: number[]; rmPermissions: SPACE_OPERATION[] }[]]> {
+    ignoreUserIds: string[] = []
+  ): Promise<[string[], { ids: string[]; rmPermissions: SPACE_OPERATION[] }[]]> {
     // remove shares from members
-    const [removeUsersChildShares, removeGroupsChildShares]: number[][] = [[], []]
+    const [removeUsersChildShares, removeGroupsChildShares]: string[][] = [[], []]
     for (const m of toRemove) {
       if (m.type === MEMBER_TYPE.USER || m.type === MEMBER_TYPE.GUEST) {
         if (ignoreUserIds.indexOf(m.id) > -1) {
@@ -946,7 +941,7 @@ export class SharesManager {
     }
 
     // update shares permissions from members
-    const [updateUsersChildShares, updateGroupsChildShares]: { ids: number[]; rmPermissions: SPACE_OPERATION[] }[][] = [[], []]
+    const [updateUsersChildShares, updateGroupsChildShares]: { ids: string[]; rmPermissions: SPACE_OPERATION[] }[][] = [[], []]
     for (const m of toUpdate) {
       // all child share permissions must be updated
       if (m.object.type === MEMBER_TYPE.USER || m.object.type === MEMBER_TYPE.GUEST) {
@@ -998,7 +993,7 @@ export class SharesManager {
     if (updateGroupsChildShares.length) {
       for (const g of updateGroupsChildShares) {
         // ignore user id if the user is already removed or is a member of the parent share
-        const rmUsersPermissionsFromGroups: number[] = []
+        const rmUsersPermissionsFromGroups: string[] = []
         for (const uId of await this.usersQueries.allUserIdsFromGroupsAndSubGroups(g.ids)) {
           if (ignoreUserIds.indexOf(uId) > -1 || removeUsersChildShares.indexOf(uId) > -1) {
             continue
@@ -1043,7 +1038,7 @@ export class SharesManager {
     return [removeUsersChildShares, updateUsersChildShares]
   }
 
-  private async removeShareFromOwners(shareId: number, ownerIds: number[] | 'all', asParent: boolean = true, fromUserId?: number) {
+  private async removeShareFromOwners(shareId: string, ownerIds: string[] | 'all', asParent: boolean = true, fromUserId?: string) {
     // deletes only the first (child) shares, child shares will be deleted in cascade
     const where = { ...(asParent ? { parentId: shareId } : { id: shareId }), ...(ownerIds !== 'all' && { ownerId: ownerIds }) }
     for (const share of await this.sharesQueries.selectShares(where)) {
@@ -1080,9 +1075,9 @@ export class SharesManager {
   }
 
   private async removeChildSharesPermissions(
-    shareId: number,
+    shareId: string,
     userPermissions: {
-      ids: number[] | 'all'
+      ids: string[] | 'all'
       rmPermissions: SPACE_OPERATION[]
     }[],
     asParent: boolean = true
@@ -1122,9 +1117,8 @@ export class SharesManager {
     }
   }
 
-  private async checkChildSharePermissions(user: UserModel, shareId: number, childId: number): Promise<void> {
-    const isOwnerForChildShare = await this.sharesQueries.childExistsForShareOwner(user.id, shareId, childId, user.isAdmin)
-    if (isOwnerForChildShare !== childId) {
+  private async checkChildSharePermissions(user: UserModel, shareId: string, childId: string): Promise<void> {
+    if (!(await this.sharesQueries.childExistsForShareOwner(user.id, shareId, childId, user.isAdmin))) {
       this.logger.warn({
         tag: this.checkChildSharePermissions.name,
         msg: `is not allowed to manage child share (${childId}) from share (${shareId})`
@@ -1133,7 +1127,7 @@ export class SharesManager {
     }
   }
 
-  private async onShareActionForMembers(share: ShareIdentity, action: ACTION, members: { groupIds: number[]; userIds: number[] }, user?: UserModel) {
+  private async onShareActionForMembers(share: ShareIdentity, action: ACTION, members: { groupIds: string[]; userIds: string[] }, user?: UserModel) {
     this.clearCachePermissionsAndOrNotify(
       share,
       action,
@@ -1147,7 +1141,7 @@ export class SharesManager {
   private async createLinkFromSpaceOrShare(
     user: UserModel,
     uuid: string,
-    spaceOrShareId: number,
+    spaceOrShareId: string,
     type: LINK_TYPE,
     createOrUpdateLinkDto: CreateOrUpdateLinkDto
   ): Promise<void> {
@@ -1164,9 +1158,8 @@ export class SharesManager {
       createOrUpdateLinkDto.isActive !== undefined ? createOrUpdateLinkDto.isActive : true
     )
     this.logger.debug({ tag: this.createLinkFromSpaceOrShare.name, msg: `guest link (${guestLink.id}) created` })
-    let linkId: number
     try {
-      linkId = await this.linksQueries.createLinkToSpaceOrShare(guestLink.id!, spaceOrShareId, type, {
+      const linkId = await this.linksQueries.createLinkToSpaceOrShare(guestLink.id!, spaceOrShareId, type, {
         ...createOrUpdateLinkDto,
         uuid: uuid,
         userId: guestLink.id!
@@ -1181,7 +1174,7 @@ export class SharesManager {
     }
   }
 
-  private async deleteGuestLinks(guestLinks: { id: number; linkId?: number | null }[]) {
+  private async deleteGuestLinks(guestLinks: Pick<ShareMemberDto, 'id' | 'linkId'>[]) {
     let deletionError: unknown
     for (const guestLink of guestLinks) {
       try {
@@ -1202,7 +1195,7 @@ export class SharesManager {
 
   /* MANAGE CACHE PERMISSIONS AND NOTIFY */
 
-  private async clearCachePermissionsAndOrNotify(share: ShareDescriptor, action: ACTION, memberIds: number[], user?: UserModel): Promise<void> {
+  private async clearCachePermissionsAndOrNotify(share: ShareDescriptor, action: ACTION, memberIds: string[], user?: UserModel): Promise<void> {
     if (!memberIds?.length) {
       return
     }
@@ -1254,7 +1247,7 @@ export class SharesManager {
       .sendEmailNotification(
         [
           {
-            id: -1,
+            id: '-1',
             email: link.linkSettings!.email,
             language: link.linkSettings!.language as string,
             notification: USER_NOTIFICATION.APPLICATION_EMAIL

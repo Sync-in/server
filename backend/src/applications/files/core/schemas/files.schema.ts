@@ -1,6 +1,6 @@
 import { SQL, sql, type SQLWrapper } from 'drizzle-orm'
 import { AnyMySqlColumn, bigint, boolean, index, mysqlTable, varchar } from 'drizzle-orm/mysql-core'
-import { collatedVarchar } from '../../../../infrastructure/database/columns.js'
+import { bigIntColumn, collatedVarchar } from '../../../../infrastructure/database/columns.js'
 import { DB_PATH_COLLATION } from '../../../../infrastructure/database/constants.js'
 import { shares } from '../../../shares/schemas/shares.schema.js'
 import { spacesRoots } from '../../../spaces/schemas/spaces-roots.schema.js'
@@ -17,14 +17,13 @@ import { users } from '../../../users/schemas/users.schema.js'
 export const files = mysqlTable(
   'files',
   {
-    id: bigint('id', { mode: 'number', unsigned: true }).autoincrement().primaryKey(),
-    ownerId: bigint('ownerId', { mode: 'number', unsigned: true }).references(() => users.id, { onDelete: 'cascade' }),
-    spaceId: bigint('spaceId', { mode: 'number', unsigned: true }).references(() => spaces.id, { onDelete: 'cascade' }),
-    spaceExternalRootId: bigint('spaceExternalRootId', {
-      mode: 'number',
-      unsigned: true
-    }).references((): AnyMySqlColumn => spacesRoots.id, { onDelete: 'cascade' }),
-    shareExternalId: bigint('shareExternalId', { mode: 'number', unsigned: true }).references(() => shares.id, { onDelete: 'cascade' }),
+    id: bigIntColumn('id', { unsigned: true }).autoincrement().primaryKey(),
+    ownerId: bigIntColumn('ownerId', { unsigned: true }).references(() => users.id, { onDelete: 'cascade' }),
+    spaceId: bigIntColumn('spaceId', { unsigned: true }).references(() => spaces.id, { onDelete: 'cascade' }),
+    spaceExternalRootId: bigIntColumn('spaceExternalRootId', { unsigned: true }).references((): AnyMySqlColumn => spacesRoots.id, {
+      onDelete: 'cascade'
+    }),
+    shareExternalId: bigIntColumn('shareExternalId', { unsigned: true }).references(() => shares.id, { onDelete: 'cascade' }),
     path: collatedVarchar('path', { length: 4096, collation: DB_PATH_COLLATION }).notNull(),
     name: collatedVarchar('name', { length: 255, collation: DB_PATH_COLLATION }).notNull(),
     isDir: boolean('isDir').notNull(),

@@ -5,7 +5,7 @@ import { USER_ONLINE_STATUS_LIST } from '../user.constants'
 import { userAvatarUrl } from '../user.functions'
 
 export class UserOnlineModel implements UserOnline {
-  id: number
+  id: UserOnline['id']
   login: string
   email: string
   fullName: string

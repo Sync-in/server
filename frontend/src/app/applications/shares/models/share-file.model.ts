@@ -6,7 +6,7 @@ import { defaultMimeUrl } from '../../files/files.constants'
 import { setMimeUrl } from '../shares.functions'
 
 export class ShareFileModel implements ShareFile {
-  id: number
+  id: ShareFile['id']
   alias: string
   name: string
   description: string
@@ -14,10 +14,10 @@ export class ShareFileModel implements ShareFile {
   externalPath: boolean
   createdAt: Date
   modifiedAt: Date
-  parent: { id: number; alias: string; name: string }
+  parent: ShareFile['parent']
   file: FileSpace
   counts: { users: number; groups: number; links: number; shares: number }
-  syncs: { clientId: string; clientName: string; id: number }[] = []
+  syncs: ShareFile['syncs'] = []
   hasComments: boolean
 
   // Computed

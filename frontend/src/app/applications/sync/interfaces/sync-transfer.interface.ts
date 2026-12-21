@@ -10,5 +10,6 @@ export interface SyncTransfer {
   fileDst?: string
   mime?: string
   error?: string
-  syncPathId?: number
+  syncPathId?: string
+  id?: string
 }

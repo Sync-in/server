@@ -95,7 +95,7 @@ describe(SyncClientsManager.name, () => {
   }
   const makeClient = (overrides: any = {}) => ({
     id: 'cid',
-    ownerId: 1,
+    ownerId: '1',
     tokenExpiration: 2000,
     enabled: true,
     info: { type: 'desktop' },
@@ -103,7 +103,7 @@ describe(SyncClientsManager.name, () => {
   })
   const makeUser = (overrides: any = {}) =>
     new UserModel({
-      id: 1,
+      id: '1',
       isActive: true,
       login: 'u',
       email: 'u@x',
@@ -187,24 +187,24 @@ describe(SyncClientsManager.name, () => {
 
     test.each([
       ['Unauthorized when credentials are invalid', null, HttpStatus.UNAUTHORIZED],
-      ['Forbidden when user lacks DESKTOP_APP permission', { id: 10, login: 'john', havePermission: () => false }, HttpStatus.FORBIDDEN]
+      ['Forbidden when user lacks DESKTOP_APP permission', { id: '10', login: 'john', havePermission: () => false }, HttpStatus.FORBIDDEN]
     ])('should throw %s', async (_label, user, status) => {
       authProvider.validateUser.mockResolvedValue(user)
       await expect(service.register(baseDto as any, '1.2.3.4')).rejects.toMatchObject({ status })
     })
 
     it('should return client token when registration succeeds', async () => {
-      authProvider.validateUser.mockResolvedValue({ id: 10, login: 'john', havePermission: () => true })
+      authProvider.validateUser.mockResolvedValue({ id: '10', login: 'john', havePermission: () => true })
       syncQueries.getOrCreateClient.mockResolvedValue('token-abc')
 
       const r = await service.register(baseDto as any, '1.2.3.4')
       expect(r).toEqual({ clientId: 'client-1', clientToken: 'token-abc' } satisfies SyncClientAuthRegistration)
-      expect(syncQueries.getOrCreateClient).toHaveBeenCalledWith(10, 'client-1', baseDto.info, '1.2.3.4')
+      expect(syncQueries.getOrCreateClient).toHaveBeenCalledWith('10', 'client-1', baseDto.info, '1.2.3.4')
     })
 
     it('should wait for access tracking before rejecting an invalid 2FA code', async () => {
       const user = {
-        id: 10,
+        id: '10',
         login: 'john',
         twoFaEnabled: true,
         secrets: { twoFaSecret: 'secret', recoveryCodes: ['recovery'] },
@@ -224,7 +224,7 @@ describe(SyncClientsManager.name, () => {
     })
 
     it('should throw Internal Server Error when persistence fails', async () => {
-      authProvider.validateUser.mockResolvedValue({ id: 10, login: 'john', havePermission: () => true })
+      authProvider.validateUser.mockResolvedValue({ id: '10', login: 'john', havePermission: () => true })
       syncQueries.getOrCreateClient.mockRejectedValue(new Error('db error'))
       await expect(service.register(baseDto as any, '1.2.3.4')).rejects.toMatchObject({ status: HttpStatus.INTERNAL_SERVER_ERROR })
     })
@@ -233,12 +233,12 @@ describe(SyncClientsManager.name, () => {
   describe('unregister', () => {
     it('should delete client without error', async () => {
       syncQueries.deleteClient.mockResolvedValue(undefined)
-      await expect(service.unregister({ id: 1, clientId: 'c1' } as any)).resolves.toBeUndefined()
-      expect(syncQueries.deleteClient).toHaveBeenCalledWith(1, 'c1')
+      await expect(service.unregister({ id: '1', clientId: 'c1' } as any)).resolves.toBeUndefined()
+      expect(syncQueries.deleteClient).toHaveBeenCalledWith('1', 'c1')
     })
     it('should throw Internal Server Error when deletion fails', async () => {
       syncQueries.deleteClient.mockRejectedValue(new Error('db error'))
-      await expect(service.unregister({ id: 1, clientId: 'c1' } as any)).rejects.toMatchObject({ status: HttpStatus.INTERNAL_SERVER_ERROR })
+      await expect(service.unregister({ id: '1', clientId: 'c1' } as any)).rejects.toMatchObject({ status: HttpStatus.INTERNAL_SERVER_ERROR })
     })
   })
 
@@ -301,8 +301,8 @@ describe(SyncClientsManager.name, () => {
     })
 
     it('should perform COOKIE authentication and renew client token when needed', async () => {
-      syncQueries.getClient.mockResolvedValue(makeClient({ ownerId: 7 }))
-      usersManager.fromUserId.mockResolvedValue(makeUser({ id: 7, login: 'john', email: 'john@doe', firstName: 'John', lastName: 'Doe' }))
+      syncQueries.getClient.mockResolvedValue(makeClient({ ownerId: '7' }))
+      usersManager.fromUserId.mockResolvedValue(makeUser({ id: '7', login: 'john', email: 'john@doe', firstName: 'John', lastName: 'Doe' }))
       usersManager.updateAccesses.mockRejectedValueOnce(new Error('update-access-fail')) // silence expected
       authManager.setCookies.mockResolvedValue({ access_token: 'a', refresh_token: 'b' })
       vi.spyOn(service, 'renewTokenAndExpiration').mockResolvedValue('new-client-token')
@@ -316,21 +316,20 @@ describe(SyncClientsManager.name, () => {
     })
 
     it('should perform TOKEN authentication and not renew when not needed', async () => {
-      syncQueries.getClient.mockResolvedValue(makeClient({ ownerId: 8 }))
-      usersManager.fromUserId.mockResolvedValue(makeUser({ id: 8, login: 'alice', email: 'alice@doe', firstName: 'Alice' }))
-      authManager.getTokens.mockResolvedValue({ access_token: 'x', refresh_token: 'y' })
+      syncQueries.getClient.mockResolvedValue(makeClient({ ownerId: '8' }))
+      usersManager.fromUserId.mockResolvedValue(makeUser({ id: '8', login: 'alice', email: 'alice@doe', firstName: 'Alice' }))
+      const tokens = { access: 'x', refresh: 'y', access_expiration: 1000, refresh_expiration: 2000 }
+      authManager.getTokens.mockResolvedValue(tokens)
       vi.spyOn(service, 'renewTokenAndExpiration').mockResolvedValue(undefined)
 
-      const r: any = await service.authenticate(CLIENT_AUTH_TYPE.TOKEN, dto as any, ip, {} as FastifyReply)
+      const r = await service.authenticate(CLIENT_AUTH_TYPE.TOKEN, dto as any, ip, {} as FastifyReply)
       expect(authManager.getTokens).toHaveBeenCalledTimes(1)
-      expect(r.capabilities).toEqual({ transfers: serverConfig.files.transfers })
-      expect(r.server).toBe(serverConfig)
-      expect(r.client_token_update).toBeUndefined()
+      expect(r).toStrictEqual({ ...tokens, server: serverConfig, client_token_update: undefined })
     })
 
     it('should throw when auth type is unknown (else branch)', async () => {
-      syncQueries.getClient.mockResolvedValue(makeClient({ ownerId: 9 }))
-      usersManager.fromUserId.mockResolvedValue(makeUser({ id: 9, login: 'bob', email: 'bob@doe', firstName: 'Bob' }))
+      syncQueries.getClient.mockResolvedValue(makeClient({ ownerId: '9' }))
+      usersManager.fromUserId.mockResolvedValue(makeUser({ id: '9', login: 'bob', email: 'bob@doe', firstName: 'Bob' }))
       vi.spyOn(service, 'renewTokenAndExpiration').mockResolvedValue(undefined)
       await expect(service.authenticate('unknown' as any, { clientId: 'cid', token: 'ctok' } as any, ip, {} as FastifyReply)).rejects.toBeInstanceOf(
         TypeError
@@ -342,14 +341,14 @@ describe(SyncClientsManager.name, () => {
     it('should proxy to SyncQueries.getClients', async () => {
       const fake = [{ id: 'c1', paths: [] }]
       syncQueries.getClients.mockResolvedValue(fake)
-      const r = await service.getClients({ id: 1, clientId: 'c1' } as any)
+      const r = await service.getClients({ id: '1', clientId: 'c1' } as any)
       expect(r).toBe(fake)
-      expect(syncQueries.getClients).toHaveBeenCalledWith({ id: 1, clientId: 'c1' })
+      expect(syncQueries.getClients).toHaveBeenCalledWith({ id: '1', clientId: 'c1' })
     })
   })
 
   describe('renewTokenAndExpiration', () => {
-    const owner = { id: 1, login: 'bob' } as any
+    const owner = { id: '1', login: 'bob' } as any
 
     it('should return undefined when token expiration is far enough', async () => {
       vi.mocked(commonShared.currentTimeStamp).mockReturnValue(1_000)
@@ -384,12 +383,12 @@ describe(SyncClientsManager.name, () => {
   describe('deleteClient', () => {
     it('should delete client successfully', async () => {
       syncQueries.deleteClient.mockResolvedValue(undefined)
-      await expect(service.deleteClient({ id: 5 } as any, 'cid')).resolves.toBeUndefined()
-      expect(syncQueries.deleteClient).toHaveBeenCalledWith(5, 'cid')
+      await expect(service.deleteClient({ id: '5' } as any, 'cid')).resolves.toBeUndefined()
+      expect(syncQueries.deleteClient).toHaveBeenCalledWith('5', 'cid')
     })
     it('should throw Internal Server Error when deletion fails', async () => {
       syncQueries.deleteClient.mockRejectedValue(new Error('db error'))
-      await expect(service.deleteClient({ id: 5 } as any, 'cid')).rejects.toMatchObject({ status: HttpStatus.INTERNAL_SERVER_ERROR })
+      await expect(service.deleteClient({ id: '5' } as any, 'cid')).rejects.toMatchObject({ status: HttpStatus.INTERNAL_SERVER_ERROR })
     })
   })
 

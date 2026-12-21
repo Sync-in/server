@@ -4,17 +4,18 @@ import { dJs } from '../../../common/utils/time'
 import { FileLocationModel } from './file-location.model'
 
 export class FileFavoriteModel extends FileLocationModel implements FileFavorite {
-  fileId: number
+  declare id: FileFavorite['id']
+  fileId: string
   targetPath: string | null
   isDir: boolean
   size: number
   ctime: number
   createdAt: Date
   hasComments: boolean
-  shares: { id: number; alias: string; name: string; type: number }[] = []
-  links: { id: number; alias: string; name: string; type: number }[] = []
-  spaces: { id: number; alias: string; name: string }[] = []
-  syncs: { clientId: string; clientName: string; id: number }[] = []
+  shares: FileFavorite['shares'] = []
+  links: FileFavorite['shares'] = []
+  spaces: FileFavorite['spaces'] = []
+  syncs: FileFavorite['syncs'] = []
   isDisabled: boolean
   hTimeAgo: string
   nbBadges = 0
@@ -40,7 +41,7 @@ export class FileFavoriteModel extends FileLocationModel implements FileFavorite
     this.nbBadges = this.galleryBadges.length
   }
 
-  private setShares(shares: { id: number; alias: string; name: string; type: number }[]) {
+  private setShares(shares: FileFavorite['shares']) {
     for (const share of shares || []) {
       if (share.type === 0) {
         this.shares.push(share)

@@ -9,7 +9,13 @@ import type { UserModel } from '../users/models/user.model.js'
 import { recentCommentsLimitQuerySchema } from './comments.schema.js'
 import { COMMENTS_RECENTS_DEFAULT_LIMIT, COMMENTS_RECENTS_MAX_LIMIT } from './constants/recents.js'
 import { COMMENTS_ROUTE } from './constants/routes.js'
-import { type CreateOrUpdateCommentDto, createOrUpdateCommentSchema, type DeleteCommentDto, deleteCommentSchema } from './dto/comment.dto.js'
+import {
+  type CreateOrUpdateCommentDto,
+  createOrUpdateCommentSchema,
+  type DeleteCommentDto,
+  deleteCommentSchema,
+  updateCommentSchema
+} from './dto/comment.dto.js'
 import { CommentRecent } from './interfaces/comment-recent.interface.js'
 import type { Comment } from './schemas/comment.interface.js'
 import { CommentsManager } from './services/comments-manager.service.js'
@@ -38,7 +44,7 @@ export class CommentsController {
   updateFromSpace(
     @GetUser() user: UserModel,
     @GetSpace() space: SpaceEnv,
-    @Body({ schema: createOrUpdateCommentSchema }) updateCommentDto: CreateOrUpdateCommentDto
+    @Body({ schema: updateCommentSchema }) updateCommentDto: CreateOrUpdateCommentDto
   ): Promise<Comment> {
     return this.commentsManager.updateComment(user, space, updateCommentDto)
   }

@@ -15,7 +15,6 @@ import {
   Post,
   Proppatch,
   Put,
-  Query,
   Req,
   Res,
   StreamableFile,
@@ -26,7 +25,7 @@ import { type FastifyReply, type FastifyRequest } from 'fastify'
 import { AuthTokenSkip } from '../../authentication/decorators/auth-token-skip.decorator.js'
 import { AuthRateLimitGuard } from '../../authentication/guards/auth-rate-limit.guard.js'
 import { type FastifyAuthenticatedRequest } from '../../authentication/interfaces/auth-request.interface.js'
-import { integerFromStringSchema } from '../../configuration/config.schema.js'
+import { unsignedBigIntIdSchema } from '../../infrastructure/database/identifiers.js'
 import { HTTP_METHOD } from '../applications.constants.js'
 import { fileUploadSessionIdSchema } from '../files/operations/dto/file-upload-session.dto.js'
 import { FilesUploadSessionManager } from '../files/operations/services/files-upload-session-manager.service.js'
@@ -62,7 +61,6 @@ import {
   syncPropsSchema
 } from './dtos/sync-operations.dto.js'
 import { type SyncPathDto, syncPathSchema, syncPathsSchema, type SyncPathUpdateDto, syncPathUpdateSchema } from './dtos/sync-path.dto.js'
-import { type SyncUploadDto, syncUploadSchema } from './dtos/sync-upload.dto.js'
 import { SyncDiffGzipBodyInterceptor } from './interceptors/sync-diff-gzip-body.interceptor.js'
 import { AppStoreManifest } from './interfaces/store-manifest.interface.js'
 import { SyncClientAuthCookie, SyncClientAuthRegistration, SyncClientAuthToken } from './interfaces/sync-client-auth.interface.js'
@@ -164,7 +162,7 @@ export class SyncController {
   deleteClientPath(
     @GetUser() user: UserModel,
     @Param('id', { schema: clientIdParameterSchema }) clientId: string,
-    @Param('pathId', { schema: integerFromStringSchema }) pathId: number
+    @Param('pathId', { schema: unsignedBigIntIdSchema }) pathId: string
   ): Promise<void> {
     return this.syncPathsManager.deletePath(user, pathId, clientId)
   }
@@ -175,7 +173,7 @@ export class SyncController {
   updatePath(
     @GetUser() user: UserModel,
     @Param('id', { schema: clientIdParameterSchema }) clientId: string,
-    @Param('pathId', { schema: integerFromStringSchema }) pathId: number,
+    @Param('pathId', { schema: unsignedBigIntIdSchema }) pathId: string,
     @Body({ schema: syncPathUpdateSchema }) syncPathUpdateDto: SyncPathUpdateDto
   ): Promise<SyncPathSettings> {
     return this.syncPathsManager.updatePath(user, clientId, pathId, syncPathUpdateDto)
@@ -188,7 +186,7 @@ export class SyncController {
     @Req() req: FastifySpaceRequest,
     @Body({ schema: syncPathSchema }) syncPathDto: SyncPathDto
   ): Promise<{
-    id: number
+    id: string
     permissions: string
   }> {
     return this.syncPathsManager.createPath(req, syncPathDto)
@@ -197,7 +195,7 @@ export class SyncController {
   @Delete(`${SYNC_ROUTE.PATHS}/:id`)
   @UserHavePermission(USER_PERMISSION.DESKTOP_APP_SYNC)
   @UseGuards(UserPermissionsGuard)
-  deletePath(@GetUser() user: UserModel, @Param('id', { schema: integerFromStringSchema }) pathId: number): Promise<void> {
+  deletePath(@GetUser() user: UserModel, @Param('id', { schema: unsignedBigIntIdSchema }) pathId: string): Promise<void> {
     return this.syncPathsManager.deletePath(user, pathId)
   }
 
@@ -216,7 +214,7 @@ export class SyncController {
   @UseInterceptors(SyncDiffGzipBodyInterceptor)
   diff(
     @GetUser() user: UserModel,
-    @Param('id', { schema: integerFromStringSchema }) pathId: number,
+    @Param('id', { schema: unsignedBigIntIdSchema }) pathId: string,
     @Body({ schema: syncDiffSchema }) syncDiffDto: SyncDiffDto,
     @Res({ passthrough: true }) res: FastifyReply
   ): Promise<void> {
@@ -229,22 +227,10 @@ export class SyncController {
     return this.syncManager.download(req, res)
   }
 
-  @Post(`${SYNC_ROUTE.OPERATION}/*`)
-  @SyncEnvironment()
-  uploadCreate(@Req() req: FastifySpaceRequest, @Query({ schema: syncUploadSchema }) syncUploadDto: SyncUploadDto): Promise<{ ino: number }> {
-    return this.syncManager.upload(req, syncUploadDto)
-  }
-
-  @Put(`${SYNC_ROUTE.OPERATION}/*`)
-  @SyncEnvironment()
-  uploadOverwrite(@Req() req: FastifySpaceRequest, @Query({ schema: syncUploadSchema }) syncUploadDto: SyncUploadDto): Promise<{ ino: number }> {
-    return this.syncManager.upload(req, syncUploadDto)
-  }
-
   @Post(`${SYNC_ROUTE.OPERATION}/${SYNC_ROUTE.MAKE}/*`)
   @ExistingFileSpacePermission(SPACE_OPERATION.MODIFY)
   @SyncEnvironment()
-  make(@Req() req: FastifySpaceRequest, @Body({ schema: syncMakeSchema }) syncMakeDto: SyncMakeDto): Promise<{ ino: number }> {
+  make(@Req() req: FastifySpaceRequest, @Body({ schema: syncMakeSchema }) syncMakeDto: SyncMakeDto): Promise<{ ino: string }> {
     return this.syncManager.make(req, syncMakeDto)
   }
 
@@ -265,7 +251,7 @@ export class SyncController {
   copy(
     @Req() req: FastifySpaceRequest,
     @Body({ schema: syncCopyMoveSchema }) syncCopyMoveDto: SyncCopyMoveDto
-  ): Promise<{ ino: number; mtime: number }> {
+  ): Promise<{ ino: string; mtime: number }> {
     return this.syncManager.copyMove(req, syncCopyMoveDto, false)
   }
 

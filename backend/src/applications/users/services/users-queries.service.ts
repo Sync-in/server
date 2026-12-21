@@ -15,7 +15,7 @@ import {
   convertToSelect,
   dateTimeUTC,
   dbCheckAffectedRows,
-  dbGetInsertedId,
+  dbGetInsertedUnsignedId,
   dbParseJson
 } from '../../../infrastructure/database/utils.js'
 import { SharesQueries } from '../../shares/services/shares-queries.service.js'
@@ -76,11 +76,11 @@ export class UsersQueries {
     })
   }
 
-  setOnlineStatus(userId: number, onlineStatus: USER_ONLINE_STATUS): Promise<boolean> {
+  setOnlineStatus(userId: string, onlineStatus: USER_ONLINE_STATUS): Promise<boolean> {
     return this.updateUserOrGuest(userId, { onlineStatus: onlineStatus })
   }
 
-  getOnlineUsers(userIds: number[]): Promise<UserOnline[]> {
+  getOnlineUsers(userIds: string[]): Promise<UserOnline[]> {
     return this.db
       .select({
         id: users.id,
@@ -98,12 +98,12 @@ export class UsersQueries {
     return !!group?.name
   }
 
-  async compareUserPassword(userId: number, password: string): Promise<boolean> {
+  async compareUserPassword(userId: string, password: string): Promise<boolean> {
     const [hash] = await this.selectUsers(['password'], [eq(users.id, userId)])
     return comparePassword(password, hash?.password)
   }
 
-  async from(userId?: number | null, loginOrEmail?: string): Promise<User | null> {
+  async from(userId?: string | null, loginOrEmail?: string): Promise<User | null> {
     // retrieve user with application permissions
     let pQuery = userId ? this.fromIdPermissionsQuery : this.fromLoginOrEmailPermissionsQuery
     if (!pQuery) {
@@ -131,7 +131,7 @@ export class UsersQueries {
         this.fromLoginOrEmailPermissionsQuery = pQuery
       }
     }
-    const r = await pQuery.execute(userId ? { userId } : { loginOrEmail: loginOrEmail?.trim() })
+    const r = await pQuery.execute(userId ? { userId: BigInt(userId) } : { loginOrEmail: loginOrEmail?.trim() })
     if (!r.length) return null
     const [user, groupsPermissions] = [r[0].user, r[0].groupsPermissions]
     // merge user and groups permissions
@@ -164,12 +164,12 @@ export class UsersQueries {
     return user
   }
 
-  async getUserSecrets(userId: number): Promise<UserSecrets> {
+  async getUserSecrets(userId: string): Promise<UserSecrets> {
     const [r] = await this.db.select({ secrets: users.secrets }).from(users).where(eq(users.id, userId)).limit(1)
     return r!.secrets || {}
   }
 
-  async mutateUserSecrets<T>(userId: number, mutate: (secrets: UserSecrets) => { result: T; secrets?: UserSecrets }): Promise<T> {
+  async mutateUserSecrets<T>(userId: string, mutate: (secrets: UserSecrets) => { result: T; secrets?: UserSecrets }): Promise<T> {
     // Every secrets writer must use the latest document while holding the same row lock.
     return this.db.transaction(async (tx) => {
       const [user] = await tx.select({ secrets: users.secrets }).from(users).where(eq(users.id, userId)).limit(1).for('update')
@@ -184,7 +184,7 @@ export class UsersQueries {
     })
   }
 
-  async updateUserPreferences(userId: number, patch: Partial<UserPreferences>): Promise<UserPreferences> {
+  async updateUserPreferences(userId: string, patch: Partial<UserPreferences>): Promise<UserPreferences> {
     return this.db.transaction(async (tx) => {
       const [user] = await tx.select({ preferences: users.preferences }).from(users).where(eq(users.id, userId)).limit(1).for('update')
       if (!user) {
@@ -216,7 +216,7 @@ export class UsersQueries {
       .where(and(...where)) as Promise<Pick<User, K>[]>
   }
 
-  async usersHaveRole(userIds: number[], role: USER_ROLE): Promise<boolean> {
+  async usersHaveRole(userIds: string[], role: USER_ROLE): Promise<boolean> {
     const uniqueUserIds = [...new Set(userIds)]
     if (!uniqueUserIds.length) return true
     const matchingUsers = await this.db
@@ -226,24 +226,24 @@ export class UsersQueries {
     return matchingUsers.length === uniqueUserIds.length
   }
 
-  async selectUserProperties<K extends keyof User>(userId: number, fields: readonly K[]): Promise<Pick<User, K> | undefined> {
+  async selectUserProperties<K extends keyof User>(userId: string, fields: readonly K[]): Promise<Pick<User, K> | undefined> {
     const select = convertToSelect(users, fields)
     const [user] = (await this.db.select(select).from(users).where(eq(users.id, userId)).limit(1)) as Pick<User, K>[]
     return user
   }
 
   async createUserOrGuest(createUserDto: CreateUserDto, userRole: USER_ROLE): Promise<User['id']> {
-    const userId: number = dbGetInsertedId(await this.db.insert(users).values({ ...createUserDto, role: userRole } as User))
+    const userId = dbGetInsertedUnsignedId(await this.db.insert(users).values({ ...createUserDto, role: userRole } as User))
     if (createUserDto.groups?.length) {
-      await this.db.insert(usersGroups).values(createUserDto.groups.map((gid: number) => ({ userId: userId, groupId: gid })))
+      await this.db.insert(usersGroups).values(createUserDto.groups.map((gid: string) => ({ userId: userId, groupId: gid })))
     }
     if (userRole === USER_ROLE.GUEST && createUserDto.managers?.length) {
-      await this.db.insert(usersGuests).values(createUserDto.managers.map((uid: number) => ({ guestId: userId, userId: uid })))
+      await this.db.insert(usersGuests).values(createUserDto.managers.map((uid: string) => ({ guestId: userId, userId: uid })))
     }
     return userId
   }
 
-  async updateUserOrGuest(userId: number, set: Partial<Record<Exclude<keyof User, 'secrets'>, any>>, userRole?: USER_ROLE): Promise<boolean> {
+  async updateUserOrGuest(userId: string, set: Partial<Record<Exclude<keyof User, 'secrets'>, any>>, userRole?: USER_ROLE): Promise<boolean> {
     try {
       dbCheckAffectedRows(
         await this.db
@@ -266,7 +266,7 @@ export class UsersQueries {
     }
   }
 
-  async bindExternalId(userId: number, externalId: string): Promise<boolean> {
+  async bindExternalId(userId: string, externalId: string): Promise<boolean> {
     try {
       const isBound = await this.db.transaction(async (tx) => {
         const [user]: Pick<User, 'externalId'>[] = await tx
@@ -306,7 +306,7 @@ export class UsersQueries {
     }
   }
 
-  async updateAccesses(userId: number, ip: string | null, attemptsAction: 'preserve' | 'reset' | 'increment'): Promise<UserAccessUpdateResult> {
+  async updateAccesses(userId: string, ip: string | null, attemptsAction: 'preserve' | 'reset' | 'increment'): Promise<UserAccessUpdateResult> {
     const passwordAttemptsUpdate =
       attemptsAction === 'reset'
         ? sql`, ${sql.identifier(users.passwordAttempts.name)} = ${sql.param(0, users.passwordAttempts)}`
@@ -319,7 +319,7 @@ export class UsersQueries {
           ${sql.identifier(users.currentAccess.name)} = ${sql.param(new Date(), users.currentAccess)},
           ${sql.identifier(users.lastIp.name)}        = ${users.currentIp},
           ${sql.identifier(users.currentIp.name)}     = ${sql.param(ip, users.currentIp)} ${passwordAttemptsUpdate}
-      WHERE ${users.id} = ${userId}
+      WHERE ${users.id} = ${BigInt(userId)}
     `
     try {
       // Drizzle orders UPDATE assignments by schema order.
@@ -356,7 +356,7 @@ export class UsersQueries {
     }
   }
 
-  async resetExpiredPasswordAttempts(userId: number, expiredBefore: Date): Promise<boolean> {
+  async resetExpiredPasswordAttempts(userId: string, expiredBefore: Date): Promise<boolean> {
     try {
       // The conditional update lets concurrent requests release an expired lock without resetting newer failures.
       const result = await this.db
@@ -384,11 +384,11 @@ export class UsersQueries {
     }
   }
 
-  async deleteGuestLink(userId: number): Promise<void> {
+  async deleteGuestLink(userId: string): Promise<void> {
     dbCheckAffectedRows(await this.db.delete(users).where(and(eq(users.id, userId), eq(users.role, USER_ROLE.LINK))), 1)
   }
 
-  async searchUsersOrGroups(searchMembersDto: ValidatedSearchMembersDto, userId?: number): Promise<Member[]> {
+  async searchUsersOrGroups(searchMembersDto: ValidatedSearchMembersDto, userId?: string): Promise<Member[]> {
     // `userId` is required for user routes to avoid searching across all users and groups
     const limit = searchMembersDto.onlyUsers || searchMembersDto.onlyGroups ? 6 : 3
     const members: Member[] = []
@@ -418,7 +418,7 @@ export class UsersQueries {
     return members
   }
 
-  async groupFromName(userId: number, name: string): Promise<(Pick<Group, 'id' | 'name' | 'type'> & { role: UserGroup['role'] }) | undefined> {
+  async groupFromName(userId: string, name: string): Promise<(Pick<Group, 'id' | 'name' | 'type'> & { role: UserGroup['role'] }) | undefined> {
     const [group] = await this.db
       .select({
         id: groups.id,
@@ -433,7 +433,7 @@ export class UsersQueries {
     return group
   }
 
-  async browseRootGroups(userId: number): Promise<Member[]> {
+  async browseRootGroups(userId: string): Promise<Member[]> {
     const members = alias(usersGroups, 'members')
     return this.db
       .select({
@@ -452,7 +452,7 @@ export class UsersQueries {
       .groupBy(groups.id)
   }
 
-  browseGroupMembers(groupId: number): Promise<Member[]> {
+  browseGroupMembers(groupId: string): Promise<Member[]> {
     return this.db
       .select({
         id: users.id,
@@ -469,7 +469,7 @@ export class UsersQueries {
       .groupBy(users.id) as Promise<Member[]>
   }
 
-  async canDeletePersonalGroup(userId: number, groupId: number): Promise<boolean> {
+  async canDeletePersonalGroup(userId: string, groupId: string): Promise<boolean> {
     const [group] = await this.db
       .select({ id: usersGroups.groupId })
       .from(usersGroups)
@@ -486,7 +486,7 @@ export class UsersQueries {
     return !!group?.id
   }
 
-  async getGroup(userId: number, groupId: number, asAdmin = false): Promise<GroupMember | undefined> {
+  async getGroup(userId: string, groupId: string, asAdmin = false): Promise<GroupMember | undefined> {
     const [group] = await this.db
       .select({
         id: groups.id,
@@ -501,14 +501,14 @@ export class UsersQueries {
       .where(
         and(
           eq(usersGroups.groupId, groupId),
-          sql`IF(${+asAdmin} = 0, ${usersGroups.userId} = ${userId} AND ${usersGroups.role} = ${USER_GROUP_ROLE.MANAGER}, 1)`
+          sql`IF(${+asAdmin} = 0, ${usersGroups.userId} = ${BigInt(userId)} AND ${usersGroups.role} = ${USER_GROUP_ROLE.MANAGER}, 1)`
         )
       )
       .limit(1)
     return group
   }
 
-  async getGroupWithMembers(userId: number, groupId: number, asAdmin = false): Promise<GroupWithMembers | undefined> {
+  async getGroupWithMembers(userId: string, groupId: string, asAdmin = false): Promise<GroupWithMembers | undefined> {
     const usersGroupsAlias: any = alias(usersGroups, 'usersFromGroups')
     const [group] = await this.db
       .select({
@@ -519,7 +519,7 @@ export class UsersQueries {
         modifiedAt: groups.modifiedAt,
         type: sql<MEMBER_TYPE>`IF(${groups.type} = ${GROUP_TYPE.USER}, ${MEMBER_TYPE.GROUP}, ${MEMBER_TYPE.PGROUP})`,
         members: concatDistinctObjectsInArray(users.id, {
-          id: users.id,
+          id: sql`CAST(${users.id} AS CHAR)`,
           login: users.login,
           name: userFullNameSQL(users),
           description: users.email,
@@ -535,7 +535,7 @@ export class UsersQueries {
       .where(
         and(
           eq(usersGroups.groupId, groupId),
-          sql`IF(${+asAdmin} = 0, ${usersGroups.userId} = ${userId} AND ${usersGroups.role} = ${USER_GROUP_ROLE.MANAGER}, 1)`
+          sql`IF(${+asAdmin} = 0, ${usersGroups.userId} = ${BigInt(userId)} AND ${usersGroups.role} = ${USER_GROUP_ROLE.MANAGER}, 1)`
         )
       )
       .groupBy(groups.id)
@@ -543,7 +543,7 @@ export class UsersQueries {
     return group
   }
 
-  async deletePersonalGroup(groupId: number): Promise<boolean> {
+  async deletePersonalGroup(groupId: string): Promise<boolean> {
     const userIds = await this.allUserIdsFromGroupsAndSubGroups([groupId])
     const deleted = dbCheckAffectedRows(
       await this.db
@@ -557,8 +557,8 @@ export class UsersQueries {
     return deleted
   }
 
-  async createPersonalGroup(managerId: number, userCreateOrUpdateGroupDto: UserCreateOrUpdateGroupDto): Promise<Group['id']> {
-    const groupId: number = dbGetInsertedId(
+  async createPersonalGroup(managerId: string, userCreateOrUpdateGroupDto: UserCreateOrUpdateGroupDto): Promise<Group['id']> {
+    const groupId = dbGetInsertedUnsignedId(
       await this.db.insert(groups).values({
         ...userCreateOrUpdateGroupDto,
         type: GROUP_TYPE.PERSONAL,
@@ -569,7 +569,7 @@ export class UsersQueries {
     return groupId
   }
 
-  async updateGroup(groupId: number, set: Partial<Record<keyof Group, any>>) {
+  async updateGroup(groupId: string, set: Partial<Record<keyof Group, any>>) {
     if (Object.keys(set).length) {
       try {
         await this.db.update(groups).set(set).where(eq(groups.id, groupId))
@@ -582,7 +582,7 @@ export class UsersQueries {
   }
 
   async updateGroupMembers(
-    groupId: number,
+    groupId: string,
     members: {
       add?: Pick<Member, 'id' | 'groupRole'>[]
       remove?: UserGroup['userId'][]
@@ -627,10 +627,10 @@ export class UsersQueries {
     }
   }
 
-  async listGuests(guestId: null, managerId?: number | null, asAdmin?: boolean): Promise<GuestUser[]>
-  async listGuests(guestId: number, managerId?: number | null, asAdmin?: boolean): Promise<GuestUser | undefined>
-  async listGuests(guestId: number | null, managerId?: number | null, asAdmin = false): Promise<GuestUser | GuestUser[] | undefined> {
-    const where: SQL[] = [...(guestId ? [eq(usersGuests.guestId, guestId)] : []), ...(asAdmin ? [] : [eq(usersGuests.userId, managerId as number)])]
+  async listGuests(guestId: null, managerId?: string | null, asAdmin?: boolean): Promise<GuestUser[]>
+  async listGuests(guestId: string, managerId?: string | null, asAdmin?: boolean): Promise<GuestUser | undefined>
+  async listGuests(guestId: string | null, managerId?: string | null, asAdmin = false): Promise<GuestUser | GuestUser[] | undefined> {
+    const where: SQL[] = [...(guestId ? [eq(usersGuests.guestId, guestId)] : []), ...(asAdmin ? [] : [eq(usersGuests.userId, managerId as string)])]
     const managersGuestAlias: any = alias(usersGuests, 'managersGuestAlias')
     const managersAlias: any = alias(users, 'managersAlias')
     const q = this.db
@@ -652,7 +652,7 @@ export class UsersQueries {
         lastIp: users.lastIp,
         createdAt: users.createdAt,
         managers: concatDistinctObjectsInArray(managersAlias.id, {
-          id: managersAlias.id,
+          id: sql`CAST(${managersAlias.id} AS CHAR)`,
           login: managersAlias.login,
           name: userFullNameSQL(managersAlias),
           type: sql`${MEMBER_TYPE.USER}`,
@@ -661,7 +661,7 @@ export class UsersQueries {
         } satisfies { [K in keyof Member]: any }),
         ...(guestId && {
           groups: concatDistinctObjectsInArray(groups.id, {
-            id: groups.id,
+            id: sql`CAST(${groups.id} AS CHAR)`,
             name: groups.name,
             description: groups.description,
             type: sql`${MEMBER_TYPE.PGROUP}`,
@@ -686,7 +686,7 @@ export class UsersQueries {
     return guests[0]
   }
 
-  async isGuestManager(managerId: number, guestId: number): Promise<{ id: number; login: string } | undefined> {
+  async isGuestManager(managerId: string, guestId: string): Promise<{ id: string; login: string } | undefined> {
     const [guest] = await this.db
       .select({ id: usersGuests.guestId, login: users.login })
       .from(usersGuests)
@@ -697,7 +697,7 @@ export class UsersQueries {
   }
 
   @CacheDecorator(1800)
-  async usersWhitelist(userId: number, lowerOrEqualUserRole: USER_ROLE = USER_ROLE.GUEST): Promise<number[]> {
+  async usersWhitelist(userId: string, lowerOrEqualUserRole: USER_ROLE = USER_ROLE.GUEST): Promise<string[]> {
     /* Get the list of user ids allowed to the current user
        - the current user, when their role is lower than or equal to lowerOrEqualUserRole
        - users with no groups only when applications.users.showUngroupedUsers = true
@@ -719,7 +719,7 @@ export class UsersQueries {
       FROM ${groups}
       LEFT JOIN ${usersGroups}
         ON ${usersGroups.groupId} = ${groups.id}
-       AND ${usersGroups.userId} = ${userId}
+       AND ${usersGroups.userId} = ${BigInt(userId)}
       WHERE
         ${groups.visibility} != ${GROUP_VISIBILITY.ISOLATED}
         AND (
@@ -730,12 +730,12 @@ export class UsersQueries {
           )
         )
     )
-    SELECT JSON_ARRAYAGG(id) AS ids
+    SELECT JSON_ARRAYAGG(CAST(id AS CHAR)) AS ids
     FROM (
       -- 0) Current user
       SELECT ${users.id} AS id
       FROM ${users}
-      WHERE ${users.id} = ${userId}
+      WHERE ${users.id} = ${BigInt(userId)}
         AND ${users.role} <= ${lowerOrEqualUserRole}
 
       UNION
@@ -766,7 +766,7 @@ export class UsersQueries {
         AND EXISTS (
           SELECT 1
           FROM ${users}
-          WHERE ${users.id} = ${userId}
+          WHERE ${users.id} = ${BigInt(userId)}
             AND ${users.role} != ${USER_ROLE.GUEST}
         )
         AND NOT EXISTS (
@@ -779,12 +779,12 @@ export class UsersQueries {
 
       -- 3) Guests managed by the user and managers of the current guest
       SELECT CASE
-               WHEN ${usersGuests.userId} = ${userId} THEN ${usersGuests.guestId}
-               WHEN ${usersGuests.guestId} = ${userId} THEN ${usersGuests.userId}
+               WHEN ${usersGuests.userId} = ${BigInt(userId)} THEN ${usersGuests.guestId}
+               WHEN ${usersGuests.guestId} = ${BigInt(userId)} THEN ${usersGuests.userId}
              END AS id
       FROM ${usersGuests}
-      WHERE ${usersGuests.userId} = ${userId}
-         OR ${usersGuests.guestId} = ${userId}
+      WHERE ${usersGuests.userId} = ${BigInt(userId)}
+         OR ${usersGuests.guestId} = ${BigInt(userId)}
     ) AS usersUnion
   `
     const [r] = (await this.db.execute(userIds)) as unknown as [{ ids: unknown }[], unknown]
@@ -792,7 +792,7 @@ export class UsersQueries {
   }
 
   @CacheDecorator(1800)
-  async groupsWhitelist(userId: number, groupType?: GROUP_TYPE, userGroupRole?: USER_GROUP_ROLE): Promise<number[]> {
+  async groupsWhitelist(userId: string, groupType?: GROUP_TYPE, userGroupRole?: USER_GROUP_ROLE): Promise<string[]> {
     /* Get the list of group IDs the current user is allowed to see.
        - A group marked VISIBLE is always included.
        - A group marked ISOLATED is always excluded.
@@ -808,7 +808,7 @@ export class UsersQueries {
       ...(userGroupRole != null ? [eq(usersGroups.role, userGroupRole)] : [])
     ]
     const q = this.db
-      .select({ id: sql`JSON_ARRAYAGG(${groups.id}) as ids` })
+      .select({ id: sql`JSON_ARRAYAGG(CAST(${groups.id} AS CHAR)) as ids` })
       .from(groups)
       .leftJoin(usersGroups, and(eq(usersGroups.groupId, groups.id), eq(usersGroups.userId, userId)))
       .where(
@@ -822,7 +822,7 @@ export class UsersQueries {
     return dbParseJson(r[0]!.ids) || []
   }
 
-  async clearWhiteListCaches(userIds: number[] | '*'): Promise<void> {
+  async clearWhiteListCaches(userIds: string[] | '*'): Promise<void> {
     try {
       // '*' -> Means all entries
       const whitelists = [this.usersWhitelist.name, this.groupsWhitelist.name]
@@ -848,11 +848,11 @@ export class UsersQueries {
     }
   }
 
-  async clearSpaceAndSharePermissions(userIds: readonly number[]): Promise<void> {
-    const affectedUsers = new Set(userIds.map(String))
+  async clearSpaceAndSharePermissions(userIds: readonly string[]): Promise<void> {
+    const affectedUsers = new Set(userIds)
     if (!affectedUsers.size) return
 
-    // Permission keys start with the service name, method name and numeric user id.
+    // Permission keys start with the service name, method name and user id.
     const multipleUsers = affectedUsers.size > 1
     const batchSize = 1000
     const logError = (e: unknown) => this.logger.error({ tag: this.clearSpaceAndSharePermissions.name, msg: toErrorMessage(e) })
@@ -872,7 +872,7 @@ export class UsersQueries {
     )
   }
 
-  async clearWebDAVAuthCache(userIds: number | number[]): Promise<void> {
+  async clearWebDAVAuthCache(userIds: string | string[]): Promise<void> {
     try {
       const targetUserIds = new Set(Array.isArray(userIds) ? userIds : [userIds])
       if (!targetUserIds.size) return
@@ -894,7 +894,7 @@ export class UsersQueries {
     }
   }
 
-  async allUserIdsFromGroupsAndSubGroups(groupIds: number[]): Promise<number[]> {
+  async allUserIdsFromGroupsAndSubGroups(groupIds: string[]): Promise<string[]> {
     if (!groupIds.length) return []
     const subGroup: any = alias(groups, 'subGroup')
     const withChildren: any = sql`
@@ -907,22 +907,22 @@ export class UsersQueries {
                                ${subGroup.parentId}
                         FROM ${groups} AS subGroup
                                INNER JOIN child AS cs ON ${subGroup.parentId} = cs.id)
-      SELECT DISTINCT ${usersGroups.userId} as userId
+      SELECT DISTINCT CAST(${usersGroups.userId} AS CHAR) AS userId
       FROM child
              INNER JOIN ${usersGroups} ON child.id = ${usersGroups.groupId}
     `
-    const [r]: { userId: number }[][] = (await this.db.execute(withChildren)) as MySqlQueryResult
+    const [r]: { userId: string }[][] = (await this.db.execute(withChildren)) as MySqlQueryResult
     return r.map(({ userId }) => userId)
   }
 
-  private async isGuestLink(userId: number): Promise<boolean> {
+  private async isGuestLink(userId: string): Promise<boolean> {
     const [user] = await this.db.select({ role: users.role }).from(users).where(eq(users.id, userId)).limit(1)
     return !user || user.role === USER_ROLE.LINK
   }
 
   private async searchGroups(
     searchMembersDto: ValidatedSearchMembersDto,
-    userId?: number,
+    userId?: string,
     limit = 3
   ): Promise<Pick<Group, 'id' | 'name' | 'description' | 'type' | 'permissions'>[]> {
     /* Search for groups */
@@ -934,7 +934,7 @@ export class UsersQueries {
     ]
     if (userId) {
       const userRole = searchMembersDto.isGroupManager ? USER_GROUP_ROLE.MANAGER : undefined
-      let idsWhitelist: number[] = await this.groupsWhitelist(userId, undefined, userRole)
+      let idsWhitelist: string[] = await this.groupsWhitelist(userId, undefined, userRole)
       if (searchMembersDto.ignoreGroupIds?.length) {
         idsWhitelist = idsWhitelist.filter((id) => searchMembersDto.ignoreGroupIds!.indexOf(id) === -1)
       }
@@ -958,7 +958,7 @@ export class UsersQueries {
 
   private async searchUsers(
     searchMembersDto: ValidatedSearchMembersDto,
-    userId?: number,
+    userId?: string,
     limit = 3
   ): Promise<Pick<UserModel, 'id' | 'login' | 'email' | 'fullName' | 'role' | 'permissions'>[]> {
     /* Search for users */
@@ -972,7 +972,7 @@ export class UsersQueries {
       )!
     ]
     if (userId) {
-      let idsWhitelist: number[] = await this.usersWhitelist(userId)
+      let idsWhitelist: string[] = await this.usersWhitelist(userId)
       if (searchMembersDto.ignoreUserIds?.length) {
         idsWhitelist = idsWhitelist.filter((id) => searchMembersDto.ignoreUserIds!.indexOf(id) === -1)
       }

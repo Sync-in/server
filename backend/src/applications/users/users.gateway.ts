@@ -78,7 +78,7 @@ export class WebSocketUsers implements BeforeApplicationShutdown, OnGatewayInit,
     this.sendOnlineStatus(user.id, body.status).catch((e: Error) => this.logger.error({ tag: this.setOnlineStatus.name, msg: toErrorMessage(e) }))
   }
 
-  private sendMessageToUsers(userIds: number[], eventName: string, body: any) {
+  private sendMessageToUsers(userIds: string[], eventName: string, body: any) {
     if (userIds.length) {
       this.server.to(userIds.map((uid) => `${USER_ROOM_PREFIX}${uid}`)).emit(eventName, body)
     }
@@ -93,7 +93,7 @@ export class WebSocketUsers implements BeforeApplicationShutdown, OnGatewayInit,
       // user's online status is offline, do not send update to others
       return
     }
-    const userIdsToNotify: number[] = await this.getOnlineUserIdsWhitelist(user.id)
+    const userIdsToNotify: string[] = await this.getOnlineUserIdsWhitelist(user.id)
     if (userIdsToNotify.length) {
       const onlineUser: UserOnline = {
         id: user.id,
@@ -106,23 +106,23 @@ export class WebSocketUsers implements BeforeApplicationShutdown, OnGatewayInit,
     }
   }
 
-  private async sendOfflineUser(userId: number): Promise<void> {
+  private async sendOfflineUser(userId: string): Promise<void> {
     // avoid sending offline event on quick reconnects
     await sleep(this.waitTime)
     // check if user room is empty before send event
-    if ((await this.getOnlineUserIds()).indexOf(userId) === -1) {
+    if (!(await this.getOnlineUserIds()).has(userId)) {
       this.sendOnlineStatus(userId, USER_ONLINE_STATUS.OFFLINE).catch((e: Error) =>
         this.logger.error({ tag: this.sendOfflineUser.name, msg: toErrorMessage(e) })
       )
     }
   }
 
-  private async sendAllOnlineUsers(toUserId: number) {
+  private async sendAllOnlineUsers(toUserId: string) {
     if (!this.initialized) {
       // wait for all reconnections before propagating all online users
       await sleep(this.waitTime)
     }
-    const onlineUserIds: number[] = await this.getOnlineUserIdsWhitelist(toUserId)
+    const onlineUserIds: string[] = await this.getOnlineUserIdsWhitelist(toUserId)
     if (onlineUserIds.length) {
       const onlineUsers: UserOnline[] = await this.usersManager.getOnlineUsers(onlineUserIds)
       if (onlineUsers.length) {
@@ -131,37 +131,30 @@ export class WebSocketUsers implements BeforeApplicationShutdown, OnGatewayInit,
     }
   }
 
-  private async sendOnlineStatus(userId: number, status: USER_ONLINE_STATUS) {
-    const userIdsToNotify: number[] = await this.getOnlineUserIdsWhitelist(userId, false)
+  private async sendOnlineStatus(userId: string, status: USER_ONLINE_STATUS) {
+    const userIdsToNotify: string[] = await this.getOnlineUserIdsWhitelist(userId, false)
     if (userIdsToNotify.length) {
       const onlineStatus: EventUpdateOnlineStatus = { userId: userId, status: status }
       this.sendMessageToUsers(userIdsToNotify, USERS_WS.EVENTS.ONLINE_STATUS, onlineStatus)
     }
   }
 
-  private async getOnlineUserIdsWhitelist(userId: number, excludeUser = true): Promise<number[]> {
+  private async getOnlineUserIdsWhitelist(userId: string, excludeUser = true): Promise<string[]> {
     /* get online users visible for the user */
-    const currentOnlineUserIds: number[] = await this.getOnlineUserIds()
-    if (currentOnlineUserIds.length) {
-      let usersWhitelist: number[] = await this.usersManager.usersWhitelist(userId)
-      if (usersWhitelist) {
-        if (excludeUser) {
-          usersWhitelist = usersWhitelist.filter((uid) => uid !== userId)
-        }
-        return usersWhitelist.filter((uid) => currentOnlineUserIds.indexOf(uid) > -1)
-      }
-    }
-    return []
+    const currentOnlineUserIds = await this.getOnlineUserIds()
+    if (!currentOnlineUserIds.size) return []
+    const usersWhitelist = await this.usersManager.usersWhitelist(userId)
+    return usersWhitelist.filter((uid) => (!excludeUser || uid !== userId) && currentOnlineUserIds.has(uid))
   }
 
-  private async getOnlineUserIds(): Promise<number[]> {
+  private async getOnlineUserIds(): Promise<Set<string>> {
     /* get all online users from all workers */
-    const localUserIds: number[] = this.filterUserRooms(this.server.sockets.adapter.rooms.keys())
-    const remoteUserIds: number[][] = await this.server.serverSideEmitWithAck(this.internalEventOnlineUsers)
-    return [...new Set([...localUserIds, ...remoteUserIds].flat())]
+    const localUserIds: string[] = this.filterUserRooms(this.server.sockets.adapter.rooms.keys())
+    const remoteUserIds: string[][] = await this.server.serverSideEmitWithAck(this.internalEventOnlineUsers)
+    return new Set([...localUserIds, ...remoteUserIds.flat()])
   }
 
-  private filterUserRooms(rooms: Iterable<string>): number[] {
-    return [...rooms].filter((r) => r.startsWith(USER_ROOM_PREFIX)).map((ur) => parseInt(ur.split(USER_ROOM_PREFIX).pop()!))
+  private filterUserRooms(rooms: Iterable<string>): string[] {
+    return [...rooms].filter((room) => room.startsWith(USER_ROOM_PREFIX)).map((room) => room.slice(USER_ROOM_PREFIX.length))
   }
 }

@@ -13,7 +13,7 @@ export interface FileLockProps {
 }
 
 export interface FileProps extends Omit<File, 'id' | 'ownerId' | 'spaceId' | 'spaceExternalRootId' | 'shareExternalId' | 'inTrash'> {
-  id?: number
+  id?: File['id'] | null
   name: string
   path: string
   isDir: boolean
@@ -24,13 +24,13 @@ export interface FileProps extends Omit<File, 'id' | 'ownerId' | 'spaceId' | 'sp
   inTrash?: boolean
   // used with shares
   origin?: {
-    ownerId: number
+    ownerId: string
     ownerLogin: string
-    spaceId: number
+    spaceId: File['spaceId']
     spaceAlias: string
-    spaceExternalRootId: number
+    spaceExternalRootId: File['spaceExternalRootId']
     spaceRootExternalPath: string
-    shareExternalId: number
+    shareExternalId: File['shareExternalId']
   }
   // root can be a share or a space root
   // enabled, and description are only used for shares

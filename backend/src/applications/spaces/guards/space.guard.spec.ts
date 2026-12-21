@@ -86,7 +86,7 @@ describe(SpaceGuard.name, () => {
     })
     expect(await spacesGuard.canActivate(context)).toBe(true)
     const req: any = context.switchToHttp().getRequest()
-    expect(req.space.id).toBe(0)
+    expect(req.space.id).toBe('')
     expect(req.space.repository).toBe(SPACE_REPOSITORY.FILES)
     expect(req.space.alias).toBe(SPACE_ALIAS.PERSONAL)
     expect(req.space.name).toBe(SPACE_ALIAS.PERSONAL)
@@ -105,7 +105,7 @@ describe(SpaceGuard.name, () => {
 
   it('should pass for a common space', async () => {
     const fakeSpace = {
-      id: -1,
+      id: '9007199254740993',
       alias: 'test',
       name: 'Test',
       enabled: true,
@@ -124,7 +124,7 @@ describe(SpaceGuard.name, () => {
     expect(req.space.alias).toBe(fakeSpace.alias)
     expect(req.space.name).toBe(fakeSpace.name)
     expect(req.space.enabled).toBe(true)
-    expect(req.space.root).toMatchObject({ id: 0, alias: '', name: '', permissions: 'a:d:m:so' })
+    expect(req.space.root).toMatchObject({ id: '', alias: '', name: '', permissions: 'a:d:m:so' })
     expect(req.space.dbFile).toMatchObject({ inTrash: false, spaceId: fakeSpace.id, spaceExternalRootId: null, path: '.' })
     expect(req.space.permissions).toBe(SHARE_ALL_OPERATIONS)
     expect(req.space.envPermissions).not.toContain('d')
@@ -138,19 +138,19 @@ describe(SpaceGuard.name, () => {
 
   it('should pass for a common space root', async () => {
     const fakeSpace = {
-      id: -1,
+      id: '9007199254740993',
       alias: 'test',
       name: 'Test',
       enabled: true,
       permissions: 'a:d:m:so',
       role: 1,
       root: {
-        id: -2,
+        id: '9007199254740995',
         alias: 'root',
         name: 'Root',
         permissions: 'a:d:so',
-        owner: { id: -3, login: 'johaven' },
-        file: { id: -4, path: 'code', inTrash: false },
+        owner: { id: '-3', login: 'johaven' },
+        file: { id: '4', path: 'code', inTrash: false },
         externalPath: null
       }
     }
@@ -185,19 +185,19 @@ describe(SpaceGuard.name, () => {
 
   it('should pass for a common space root with a path', async () => {
     const fakeSpace = {
-      id: -1,
+      id: '9007199254740993',
       alias: 'test',
       name: 'Test',
       enabled: true,
       permissions: 'a:d:m:so',
       role: 1,
       root: {
-        id: -2,
+        id: '9007199254740995',
         alias: 'root',
         name: 'Root',
         permissions: 'a:d:so',
-        owner: { id: -3, login: 'johaven' },
-        file: { id: -4, path: 'code', inTrash: false },
+        owner: { id: '-3', login: 'johaven' },
+        file: { id: '4', path: 'code', inTrash: false },
         externalPath: null
       }
     }
@@ -236,7 +236,7 @@ describe(SpaceGuard.name, () => {
     })
     expect(await spacesGuard.canActivate(context)).toBe(true)
     const req: any = context.switchToHttp().getRequest()
-    expect(req.space.id).toBe(0)
+    expect(req.space.id).toBe('')
     expect(req.space.repository).toBe(SPACE_REPOSITORY.SHARES)
     expect(req.space.alias).toBe(SPACE_REPOSITORY.SHARES)
     expect(req.space.name).toBe(SPACE_REPOSITORY.SHARES)
@@ -536,7 +536,7 @@ describe(SpaceGuard.name, () => {
       enabled: true,
       inPersonalSpace: true,
       envPermissions: `${SPACE_OPERATION.MODIFY}`,
-      id: 0,
+      id: '',
       inTrashRepository: false,
       quotaIsExceeded: false,
       realPath: '/data/users/john/files/existing.txt',
@@ -564,7 +564,7 @@ describe(SpaceGuard.name, () => {
       space: {
         alias: 'personal',
         envPermissions: `${SPACE_OPERATION.ADD}`,
-        id: 0,
+        id: '',
         inTrashRepository: false,
         quotaIsExceeded: false,
         realPath: '/data/users/john/files/new.txt',
@@ -585,7 +585,7 @@ describe(SpaceGuard.name, () => {
       space: {
         alias: 'personal',
         envPermissions: `${SPACE_OPERATION.ADD}`,
-        id: 0,
+        id: '',
         inTrashRepository: false,
         quotaIsExceeded: false,
         realPath: '/data/users/john/files/existing.txt',

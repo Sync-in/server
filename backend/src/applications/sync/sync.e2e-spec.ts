@@ -17,17 +17,17 @@ import { SpaceGuard } from '../spaces/guards/space.guard.js'
 import type { SpaceEnv } from '../spaces/models/space-env.model.js'
 import { UserPermissionsGuard } from '../users/guards/permissions.guard.js'
 import { SYNC_ROUTE } from './constants/routes.js'
-import { CHECK_SERVER_RESP, SYNC_IN_SERVER_AGENT } from './constants/sync.js'
+import { SYNC_IN_SERVER_AGENT } from './constants/sync.js'
 import { SyncDiffGzipBodyInterceptor } from './interceptors/sync-diff-gzip-body.interceptor.js'
 import { SyncClientsManager } from './services/sync-clients-manager.service.js'
 import { SyncManager } from './services/sync-manager.service.js'
 import { SyncPathsManager } from './services/sync-paths-manager.service.js'
 import { SyncController } from './sync.controller.js'
 
-const DIFF_PATH_ID = 42
+const DIFF_PATH_ID = '9007199254740993'
 const DIFF_URL = `${SYNC_ROUTE.BASE}/${SYNC_ROUTE.OPERATION}/${SYNC_ROUTE.DIFF}/${DIFF_PATH_ID}`
 const UPLOAD_DESTINATION = 'files/personal/upload-session-e2e.bin'
-const SYNC_USER = { id: 1, login: 'sync-e2e' }
+const SYNC_USER = { id: '1', login: 'sync-e2e' }
 const VALID_DIFF_BODY = {
   secureDiff: true,
   firstSync: false,
@@ -101,7 +101,7 @@ describe('Sync (e2e)', () => {
     syncManager.diff.mockReset().mockResolvedValue(undefined)
   })
 
-  it('GET handshake should identify the Sync server', async () => {
+  it('GET handshake should identify the Sync server and protocol', async () => {
     const response = await app.inject({
       method: 'GET',
       url: `${SYNC_ROUTE.BASE}/${SYNC_ROUTE.HANDSHAKE}`,
@@ -109,7 +109,7 @@ describe('Sync (e2e)', () => {
     })
 
     expect(response.statusCode).toBe(HttpStatus.OK)
-    expect(response.json()).toEqual(CHECK_SERVER_RESP)
+    expect(response.json()).toEqual({ server: 'sync-in', syncProtocol: 3 })
   })
 
   it('GET handshake should reject an unknown client', async () => {
@@ -126,7 +126,7 @@ describe('Sync (e2e)', () => {
     })
   })
 
-  it('POST diff should pass a regular JSON body through the interceptor', async () => {
+  it('POST diff should pass a regular JSON body and the exact 64-bit path ID', async () => {
     const response = await app.inject({
       method: 'POST',
       url: DIFF_URL,
@@ -270,8 +270,8 @@ describe('Sync (e2e)', () => {
     expect(lastChunk.headers['upload-validated-offset']).toBe('6')
     expect(lastChunk.headers['upload-state']).toBe('complete')
 
-    const published = await fs.stat(space.realPath)
-    expect(lastChunk.headers['upload-ino']).toBe(String(published.ino))
+    const published = await fs.stat(space.realPath, { bigint: true })
+    expect(lastChunk.headers['upload-ino']).toBe(BigInt.asUintN(64, published.ino).toString())
     await expect(fs.readFile(space.realPath)).resolves.toEqual(content)
 
     const completed = await app.inject({ method: 'HEAD', url: sessionUrl })
@@ -288,7 +288,7 @@ describe('Sync (e2e)', () => {
     return {
       dbFile: { path: 'upload-session-e2e.bin' },
       envPermissions: 'a:m',
-      id: 1,
+      id: '1',
       alias: 'external',
       inFilesRepository: true,
       inPersonalSpace: false,
@@ -297,7 +297,7 @@ describe('Sync (e2e)', () => {
       inTrashRepository: false,
       realBasePath: root,
       realPath: path.join(root, 'upload-session-e2e.bin'),
-      root: { externalPath: root },
+      root: { id: '2', externalPath: root },
       url: UPLOAD_DESTINATION,
       willExceedQuota: vi.fn().mockReturnValue(false)
     } as unknown as SpaceEnv

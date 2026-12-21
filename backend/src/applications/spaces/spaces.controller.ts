@@ -1,6 +1,6 @@
 import { Body, Controller, Delete, Get, HttpException, HttpStatus, Param, Post, Put, Query, Search, UseGuards } from '@nestjs/common'
 import { toErrorMessage } from '../../common/errors.js'
-import { integerFromStringSchema } from '../../configuration/config.schema.js'
+import { unsignedBigIntIdSchema } from '../../infrastructure/database/identifiers.js'
 import { FileTree } from '../files/core/interfaces/file-tree.interface.js'
 import { FileError } from '../files/core/models/file-error.js'
 import { checkExternalPath } from '../files/core/utils/files.js'
@@ -23,7 +23,7 @@ import type { DeleteSpaceDto } from './dto/delete-space.dto.js'
 import { searchSpaceSchema, type ValidatedSearchSpaceDto } from './dto/search-space.dto.js'
 import { type CheckRootExternalPathDto, checkRootExternalPathSchema, type SpaceRootDto, spaceRootsSchema } from './dto/space-roots.dto.js'
 import { SpaceGuard } from './guards/space.guard.js'
-import { SpaceFiles } from './interfaces/space-files.interface.js'
+import type { SpaceFiles } from './interfaces/space-files.interface.js'
 import { SpaceTrash } from './interfaces/space-trash.interface.js'
 import { SpaceEnv } from './models/space-env.model.js'
 import { SpaceProps } from './models/space-props.model.js'
@@ -99,7 +99,7 @@ export class SpacesController {
   }
 
   @Get(':id')
-  getSpace(@GetUser() user: UserModel, @Param('id', { schema: integerFromStringSchema }) spaceId: number): Promise<SpaceProps> {
+  getSpace(@GetUser() user: UserModel, @Param('id', { schema: unsignedBigIntIdSchema }) spaceId: string): Promise<SpaceProps> {
     return this.spacesManager.getSpace(user, spaceId)
   }
 
@@ -116,7 +116,7 @@ export class SpacesController {
   // can be used by space managers
   updateSpace(
     @GetUser() user: UserModel,
-    @Param('id', { schema: integerFromStringSchema }) spaceId: number,
+    @Param('id', { schema: unsignedBigIntIdSchema }) spaceId: string,
     @Body({ schema: createOrUpdateSpaceSchema }) createOrUpdateSpaceDto: ValidatedCreateOrUpdateSpaceDto
   ): Promise<SpaceProps | null> {
     return this.spacesManager.updateSpace(user, spaceId, createOrUpdateSpaceDto)
@@ -126,7 +126,7 @@ export class SpacesController {
   // can be used by space managers
   deleteSpace(
     @GetUser() user: UserModel,
-    @Param('id', { schema: integerFromStringSchema }) spaceId: number,
+    @Param('id', { schema: unsignedBigIntIdSchema }) spaceId: string,
     @Body({ schema: optionalDeleteSpaceBodySchema }) deleteSpaceDto?: DeleteSpaceDto
   ) {
     return this.spacesManager.deleteSpace(user, spaceId, deleteSpaceDto)
@@ -135,14 +135,14 @@ export class SpacesController {
   /* MANAGE SPACE ROOTS */
 
   @Get(`:id/${SPACES_ROUTE.ROOTS}`)
-  getUserRoots(@GetUser() user: UserModel, @Param('id', { schema: integerFromStringSchema }) spaceId: number): Promise<SpaceRootDto[]> {
+  getUserRoots(@GetUser() user: UserModel, @Param('id', { schema: unsignedBigIntIdSchema }) spaceId: string): Promise<SpaceRootDto[]> {
     return this.spacesManager.getUserRoots(user, spaceId)
   }
 
   @Post(`:id/${SPACES_ROUTE.ROOTS}`)
   createUserRoots(
     @GetUser() user: UserModel,
-    @Param('id', { schema: integerFromStringSchema }) spaceId: number,
+    @Param('id', { schema: unsignedBigIntIdSchema }) spaceId: string,
     @Body({ schema: spaceRootsSchema }) roots: SpaceRootDto[]
   ): Promise<SpaceRootDto[]> {
     return this.spacesManager.updateUserRoots(user, spaceId, roots, true)
@@ -151,7 +151,7 @@ export class SpacesController {
   @Put(`:id/${SPACES_ROUTE.ROOTS}`)
   updateUserRoots(
     @GetUser() user: UserModel,
-    @Param('id', { schema: integerFromStringSchema }) spaceId: number,
+    @Param('id', { schema: unsignedBigIntIdSchema }) spaceId: string,
     @Body({ schema: spaceRootsSchema }) roots: SpaceRootDto[]
   ): Promise<SpaceRootDto[]> {
     return this.spacesManager.updateUserRoots(user, spaceId, roots)
@@ -173,15 +173,15 @@ export class SpacesController {
   /* MANAGE SPACE SHARES */
 
   @Get(`:id/${SPACES_ROUTE.SHARES}`)
-  listSpaceShares(@GetUser() user: UserModel, @Param('id', { schema: integerFromStringSchema }) spaceId: number): Promise<ShareChild[]> {
+  listSpaceShares(@GetUser() user: UserModel, @Param('id', { schema: unsignedBigIntIdSchema }) spaceId: string): Promise<ShareChild[]> {
     return this.spacesManager.listSpaceShares(user, spaceId)
   }
 
   @Get(`:id/${SPACES_ROUTE.SHARES}/:sid`)
   getSpaceShare(
     @GetUser() user: UserModel,
-    @Param('id', { schema: integerFromStringSchema }) spaceId: number,
-    @Param('sid', { schema: integerFromStringSchema }) shareId: number
+    @Param('id', { schema: unsignedBigIntIdSchema }) spaceId: string,
+    @Param('sid', { schema: unsignedBigIntIdSchema }) shareId: string
   ): Promise<ShareProps> {
     return this.spacesManager.getSpaceShare(user, spaceId, shareId)
   }
@@ -189,8 +189,8 @@ export class SpacesController {
   @Put(`:id/${SPACES_ROUTE.SHARES}/:sid`)
   updateSpaceShare(
     @GetUser() user: UserModel,
-    @Param('id', { schema: integerFromStringSchema }) spaceId: number,
-    @Param('sid', { schema: integerFromStringSchema }) shareId: number,
+    @Param('id', { schema: unsignedBigIntIdSchema }) spaceId: string,
+    @Param('sid', { schema: unsignedBigIntIdSchema }) shareId: string,
     @Body({ schema: createOrUpdateShareSchema }) createOrUpdateShareDto: ValidatedCreateOrUpdateShareDto
   ): Promise<ShareProps> {
     return this.spacesManager.updateSpaceShare(user, spaceId, shareId, createOrUpdateShareDto)
@@ -199,8 +199,8 @@ export class SpacesController {
   @Delete(`:id/${SPACES_ROUTE.SHARES}/:sid`)
   deleteSpaceShare(
     @GetUser() user: UserModel,
-    @Param('id', { schema: integerFromStringSchema }) spaceId: number,
-    @Param('sid', { schema: integerFromStringSchema }) shareId: number
+    @Param('id', { schema: unsignedBigIntIdSchema }) spaceId: string,
+    @Param('sid', { schema: unsignedBigIntIdSchema }) shareId: string
   ): Promise<void> {
     return this.spacesManager.deleteSpaceShare(user, spaceId, shareId)
   }
@@ -208,8 +208,8 @@ export class SpacesController {
   @Get(`:id/${SPACES_ROUTE.LINKS}/:sid`)
   getSpaceShareLink(
     @GetUser() user: UserModel,
-    @Param('id', { schema: integerFromStringSchema }) spaceId: number,
-    @Param('sid', { schema: integerFromStringSchema }) shareId: number
+    @Param('id', { schema: unsignedBigIntIdSchema }) spaceId: string,
+    @Param('sid', { schema: unsignedBigIntIdSchema }) shareId: string
   ): Promise<ShareLink> {
     return this.spacesManager.getSpaceShareLink(user, spaceId, shareId)
   }

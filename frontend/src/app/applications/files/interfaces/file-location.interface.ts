@@ -29,7 +29,6 @@ export interface FileLocationOptions {
 }
 
 export interface FileLocationProps {
-  id: number
   path: string
   name: string
   mime: string

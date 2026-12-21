@@ -38,14 +38,12 @@ import { TAR_EXTENSION } from '@sync-in-server/backend/src/applications/files/co
 import { FILE_OPERATION } from '@sync-in-server/backend/src/applications/files/core/constants/operations'
 import type { CompressFileDto } from '@sync-in-server/backend/src/applications/files/operations/dto/file-operations.dto'
 import type { CopyMoveFileResponse } from '@sync-in-server/backend/src/applications/files/core/interfaces/copy-move-file.interface'
-import type { FileProps } from '@sync-in-server/backend/src/applications/files/core/interfaces/file-props.interface'
 import type { FileSpace } from '@sync-in-server/backend/src/applications/files/core/interfaces/file-space.interface'
 import { FileTaskStatus } from '@sync-in-server/backend/src/applications/files/tasks/models/file-task'
 import { SHARE_TYPE } from '@sync-in-server/backend/src/applications/shares/constants/shares'
 import { SPACE_OPERATION, SPACE_REPOSITORY } from '@sync-in-server/backend/src/applications/spaces/constants/spaces'
-import type { SpaceFiles } from '@sync-in-server/backend/src/applications/spaces/interfaces/space-files.interface'
 import { USER_PERMISSION } from '@sync-in-server/backend/src/applications/users/constants/user'
-import { intersectPermissions } from '@sync-in-server/backend/src/common/shared'
+import { intersectPermissions, isProvisionalId } from '@sync-in-server/backend/src/common/shared'
 import { L10N_LOCALE, L10nLocale, L10nTranslateDirective, L10nTranslatePipe } from 'angular-l10n'
 import { BsDropdownModule } from 'ngx-bootstrap/dropdown'
 import { BsModalRef } from 'ngx-bootstrap/modal'
@@ -277,7 +275,7 @@ export class SpacesBrowserComponent implements OnInit, AfterViewInit, OnDestroy 
     name: [{ prop: 'name', type: 'string' }],
     isDir: [{ prop: 'isDir', type: 'number' }],
     anchored: [
-      { prop: 'root.id', type: 'number' },
+      { prop: 'root.id', type: 'decimalId' },
       { prop: 'root.owner.fullName', type: 'string' }
     ],
     size: [{ prop: 'size', type: 'number' }],
@@ -343,7 +341,7 @@ export class SpacesBrowserComponent implements OnInit, AfterViewInit, OnDestroy 
     this.navbarSearch.clearViewFilter()
     this.resetFilesSelection()
     this.spacesBrowser.loadFiles().subscribe({
-      next: (spacesFiles: SpaceFiles) => {
+      next: (spacesFiles) => {
         this.spacePermissions.set(spacesFiles.permissions)
         this.canManageFavorite.set(!this.store.user()?.isLink && !this.isTrashRepo())
         this.canShare.set({
@@ -359,7 +357,7 @@ export class SpacesBrowserComponent implements OnInit, AfterViewInit, OnDestroy 
         this.sortBy(
           this.sortTable.sortParam.column,
           false,
-          spacesFiles.files.map((f: FileProps) => new FileModel(f, this.baseRepoUrl, this.isSharesRepo(), this.store.server().files.editors))
+          spacesFiles.files.map((f) => new FileModel(f, this.baseRepoUrl, this.isSharesRepo(), this.store.server().files.editors))
         )
         this.updateFilesStats(this.files())
         this.loading.set(false)
@@ -602,7 +600,7 @@ export class SpacesBrowserComponent implements OnInit, AfterViewInit, OnDestroy 
     })
     modalRef.content.shareChange.pipe(take(1)).subscribe((r: ['add' | string, ShareModel]) => {
       const s = r[1]
-      if (this.selection()[0].id < 0) this.selection()[0].id = s.file.id
+      if (s.file?.id && isProvisionalId(this.selection()[0].id)) this.selection()[0].id = s.file.id
       this.selection()[0].shares.push({ id: s.id, alias: s.alias, name: s.name, type: SHARE_TYPE.COMMON })
       this.selection()[0].updateNbBadges()
       this.notifyFilesChanged()
@@ -622,7 +620,7 @@ export class SpacesBrowserComponent implements OnInit, AfterViewInit, OnDestroy 
     modalRef.content.shareChange.pipe(take(1)).subscribe((r: ['update' | 'delete', ShareLinkModel] | ['add', ShareModel]) => {
       const [action, s] = r
       if (action === 'add') {
-        if (this.selection()[0].id < 0) this.selection()[0].id = s.file.id
+        if (s.file?.id && isProvisionalId(this.selection()[0].id)) this.selection()[0].id = s.file.id
         this.selection()[0].links.push({ id: s.id, alias: s.alias, name: s.name, type: SHARE_TYPE.LINK })
         this.selection()[0].updateNbBadges()
       }
@@ -634,11 +632,11 @@ export class SpacesBrowserComponent implements OnInit, AfterViewInit, OnDestroy 
     const modalRef: BsModalRef<SpaceAnchorFileDialogComponent> = this.layout.openDialog(SpaceAnchorFileDialogComponent, 'md', {
       initialState: { files: this.selection() } as SpaceAnchorFileDialogComponent
     })
-    modalRef.content.addAnchoredFiles.pipe(take(1)).subscribe((up: { space: SpaceModel; rootFiles: { id: number; name: string }[] }) => {
+    modalRef.content.addAnchoredFiles.pipe(take(1)).subscribe((up) => {
       for (const f of this.selection()) {
-        const rootFile = up.rootFiles.find((rf: { id: number; name: string }) => rf.name === f.name)
+        const rootFile = up.rootFiles.find((rf) => rf.name === f.name)
         if (rootFile && f.spaces.map((s: Partial<SpaceModel>) => s.id).indexOf(up.space.id) === -1) {
-          if (f.id < 0) f.id = rootFile.id
+          if (isProvisionalId(f.id)) f.id = rootFile.id
           f.spaces.push(up.space)
           f.updateNbBadges()
         }

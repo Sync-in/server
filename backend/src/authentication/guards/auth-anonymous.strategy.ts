@@ -11,6 +11,6 @@ export class AuthAnonymousStrategy extends PassportStrategy(Strategy, 'anonymous
   }
 
   authenticate() {
-    return this.success({ id: 0, login: 'anonymous' })
+    return this.success({ id: '', login: 'anonymous' })
   }
 }

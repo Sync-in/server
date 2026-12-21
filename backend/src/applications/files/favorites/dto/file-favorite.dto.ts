@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { integerNumberSchema } from '../../../../configuration/config.schema.js'
+import { unsignedBigIntIdSchema } from '../../../../infrastructure/database/identifiers.js'
 import { fileReferenceIdSchema } from '../../core/schemas/files-validation.schema.js'
 
 export const fileFavoriteSchema = z.object({
@@ -9,7 +9,7 @@ export const fileFavoriteSchema = z.object({
 export type FileFavoriteDto = z.infer<typeof fileFavoriteSchema>
 
 export const deleteFileFavoriteSchema = z.object({
-  fileId: integerNumberSchema.min(1)
+  fileId: unsignedBigIntIdSchema
 })
 
 export type DeleteFileFavoriteDto = z.infer<typeof deleteFileFavoriteSchema>

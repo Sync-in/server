@@ -5,7 +5,7 @@ import type { UserModel } from '../models/user.model.js'
 
 export function generateUserTest(withId: boolean = true): Partial<UserModel> {
   return {
-    ...(withId && { id: -faker.number.int() }),
+    ...(withId && { id: String(faker.number.int({ min: 1 })) }),
     login: faker.internet.username(),
     email: faker.internet.email(),
     firstName: SERVER_NAME,

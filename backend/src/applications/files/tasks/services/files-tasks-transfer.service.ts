@@ -77,7 +77,7 @@ export class FilesTasksTransfer {
   }
 
   async delete(
-    userId: number,
+    userId: string,
     space: SpaceEnv,
     trashFile: string,
     stagingDir: string,

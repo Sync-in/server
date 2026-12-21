@@ -43,7 +43,7 @@ describe(WebDAVSpaces.name, () => {
   let spacesManager: Mocked<SpacesManager>
   let spacesBrowser: Mocked<SpacesBrowser>
 
-  const user = { id: 1, login: 'john', isAdmin: false } as any
+  const user = { id: '1', login: 'john', isAdmin: false } as any
 
   beforeAll(async () => {
     const spacesManagerMock: Partial<Mocked<SpacesManager>> = {
@@ -75,7 +75,7 @@ describe(WebDAVSpaces.name, () => {
 
   describe('spaceEnv', () => {
     it('returns space when manager resolves', async () => {
-      const fakeSpace = { alias: 'personal', id: 0 } as any
+      const fakeSpace = { alias: 'personal', id: '' } as any
       spacesManager.resolveAccessibleSpace.mockResolvedValue(fakeSpace)
 
       const res = await service.spaceEnv(user as any, '/webdav/personal')
@@ -142,8 +142,8 @@ describe(WebDAVSpaces.name, () => {
     it('yields spaces root then user spaces when depth=1', async () => {
       const now = new Date()
       vi.mocked(spacesManager.listSpaces).mockResolvedValue([
-        { id: 10, name: 'Team A', alias: 'team-a', createdAt: now.toISOString(), modifiedAt: now.toISOString() },
-        { id: 11, name: 'Team B', alias: 'team-b', createdAt: now.toISOString(), modifiedAt: now.toISOString() }
+        { id: '10', name: 'Team A', alias: 'team-a', createdAt: now.toISOString(), modifiedAt: now.toISOString() },
+        { id: '11', name: 'Team B', alias: 'team-b', createdAt: now.toISOString(), modifiedAt: now.toISOString() }
       ] as never)
 
       const req = { user, dav: { url: '/webdav/spaces', depth: DEPTH.MEMBERS } } as unknown as FastifyDAVRequest
@@ -162,8 +162,8 @@ describe(WebDAVSpaces.name, () => {
   describe('propfind - trashes listing', () => {
     it('yields trash root then each trash bucket when depth=1', async () => {
       vi.mocked(spacesManager.listTrashes).mockResolvedValue([
-        { id: 1, alias: 'personal', nb: 2, mtime: 3, ctime: 4, name: 'Personal files' },
-        { id: 2, alias: 'team-a', nb: 5, mtime: 6, ctime: 7, name: 'Team A' }
+        { id: '', alias: 'personal', nb: 2, mtime: 3, ctime: 4, name: 'Personal files' },
+        { id: '2', alias: 'team-a', nb: 5, mtime: 6, ctime: 7, name: 'Team A' }
       ] as never)
       const req = { user, dav: { url: '/webdav/trash', depth: DEPTH.MEMBERS } } as unknown as FastifyDAVRequest
       const items = await collectGenerator(service.propfind(req, WEBDAV_NS.TRASH as any))
@@ -181,7 +181,7 @@ describe(WebDAVSpaces.name, () => {
   describe('propfind - files listing (shares list)', () => {
     it('yields shares root and children when inSharesList=true and depth=1', async () => {
       vi.mocked(spacesBrowser.browse).mockResolvedValue({
-        files: [{ id: 1, name: 'doc.txt', isDir: false, size: 12, ctime: 1, mtime: 2, mime: 'text/plain' }]
+        files: [{ id: '1', name: 'doc.txt', isDir: false, size: 12, ctime: 1, mtime: 2, mime: 'text/plain' }]
       } as never)
 
       const req = {
@@ -212,7 +212,7 @@ describe(WebDAVSpaces.name, () => {
     it('yields current directory and children when path exists and is dir', async () => {
       vi.mocked(isPathExists).mockResolvedValue(true)
       vi.mocked(getProps).mockResolvedValue({
-        id: 100,
+        id: '-100',
         name: 'current',
         isDir: true,
         size: 0,
@@ -222,7 +222,7 @@ describe(WebDAVSpaces.name, () => {
       } as never)
       vi.mocked(isPathIsDir).mockResolvedValue(true)
       vi.mocked(spacesBrowser.browse).mockResolvedValue({
-        files: [{ id: 2, name: 'child.txt', isDir: false, size: 1, ctime: 1, mtime: 2, mime: 'text/plain' }]
+        files: [{ id: '2', name: 'child.txt', isDir: false, size: 1, ctime: 1, mtime: 2, mime: 'text/plain' }]
       } as never)
 
       const req = {
@@ -238,7 +238,7 @@ describe(WebDAVSpaces.name, () => {
     it('does not list children when path exists but is not a directory', async () => {
       vi.mocked(isPathExists).mockResolvedValue(true)
       vi.mocked(getProps).mockResolvedValue({
-        id: 101,
+        id: '-101',
         name: 'current',
         isDir: false,
         size: 123,

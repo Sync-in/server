@@ -36,12 +36,13 @@ export function dbCheckAffectedRows(queryResult: MySqlQueryResult, expected: num
   return true
 }
 
-export function dbGetInsertedId(queryResult: MySqlQueryResult): number {
-  const insertedId = queryResult.at(0).insertId
-  if (!insertedId) {
+export function dbGetInsertedUnsignedId(queryResult: MySqlQueryResult): string {
+  // mysql2 decodes the insert ID as a signed 64-bit integer.
+  const insertedId = BigInt.asUintN(64, BigInt(queryResult.at(0)?.insertId ?? 0))
+  if (insertedId === 0n) {
     throw new Error(`Record was not inserted : ${insertedId}`)
   }
-  return insertedId
+  return insertedId.toString()
 }
 
 export function convertToSelect<T, K extends keyof T>(table: T, fields: readonly K[]): Pick<T, K> {

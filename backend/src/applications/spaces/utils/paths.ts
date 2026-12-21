@@ -94,13 +94,13 @@ export function trashTargetFromSpace(user: UserModel, space: SpaceEnv): TrashTar
     shareExternalId: null,
     inTrash: true
   }
-  const userTarget = (ownerId: number, login: string, temporaryRoot = UserModel.getTmpPath(login)): TrashTarget => ({
+  const userTarget = (ownerId: string, login: string, temporaryRoot = UserModel.getTmpPath(login)): TrashTarget => ({
     dbScope: { ...baseDbScope, ownerId },
     mode: 'trash',
     path: UserModel.getTrashPath(login),
     temporaryRoot
   })
-  const spaceTarget = (spaceId: number, alias: string): TrashTarget => ({
+  const spaceTarget = (spaceId: string, alias: string): TrashTarget => ({
     dbScope: { ...baseDbScope, spaceId },
     mode: 'trash',
     path: SpaceModel.getTrashPath(alias),
@@ -245,7 +245,7 @@ export function realPathFromRootFile(f: FileProps): string | undefined {
   return undefined
 }
 
-export function dbFileFromSpace(userId: number, space: SpaceEnv): FileDBProps {
+export function dbFileFromSpace(userId: string, space: SpaceEnv): FileDBProps {
   const dbFile = { inTrash: space.inTrashRepository } as FileDBProps
   if (space.inPersonalSpace) {
     // personal user space (ignore root alias)
@@ -254,7 +254,7 @@ export function dbFileFromSpace(userId: number, space: SpaceEnv): FileDBProps {
   } else if (space.root?.externalPath) {
     // external path from space or share
     dbFile.spaceId = space.inSharesRepository ? null : space.id
-    dbFile.spaceExternalRootId = space.inSharesRepository ? null : space.root.id
+    dbFile.spaceExternalRootId = space.getSpaceRootId()
     if (space.inSharesRepository) {
       // in this case space.id is the share.id
       // if the `externalParentShareId` property is defined, the external child share must use its highest parent share id

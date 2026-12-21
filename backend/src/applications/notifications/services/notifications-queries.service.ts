@@ -14,7 +14,7 @@ import { notifications } from '../schemas/notifications.schema.js'
 export class NotificationsQueries {
   constructor(@Inject(DB_TOKEN_PROVIDER) private readonly db: DBSchema) {}
 
-  list(userId: number, onlyUnread: boolean = false): Promise<NotificationFromUser[]> {
+  list(userId: string, onlyUnread: boolean = false): Promise<NotificationFromUser[]> {
     const where: SQL[] = [eq(notifications.toUserId, userId), ...(onlyUnread ? [eq(notifications.wasRead, false)] : [])]
     return this.db
       .select({
@@ -30,10 +30,10 @@ export class NotificationsQueries {
       .orderBy(desc(notifications.id))
   }
 
-  async create(fromUserId: number | null, toUserIds: number[], content: NotificationContent): Promise<void> {
+  async create(fromUserId: string | null, toUserIds: string[], content: NotificationContent): Promise<void> {
     dbCheckAffectedRows(
       await this.db.insert(notifications).values(
-        toUserIds.map((toUserId: number) => ({
+        toUserIds.map((toUserId: string) => ({
           fromUserId: fromUserId,
           toUserId: toUserId,
           content: content
@@ -43,16 +43,17 @@ export class NotificationsQueries {
     )
   }
 
-  async wasRead(userId: number, notificationId: number): Promise<void> {
+  async wasRead(userId: string, notificationId: Notification['id']): Promise<void> {
     await this.db
       .update(notifications)
       .set({ wasRead: true } as Notification)
       .where(and(eq(notifications.toUserId, userId), eq(notifications.id, notificationId), eq(notifications.wasRead, false)))
   }
 
-  async delete(userId: number, notificationId?: number): Promise<void> {
-    const where: SQL[] = [eq(notifications.toUserId, userId), ...(notificationId ? [eq(notifications.id, notificationId)] : [])]
-    await this.db.delete(notifications).where(and(...where))
+  async delete(userId: string, notificationId?: Notification['id']): Promise<void> {
+    await this.db
+      .delete(notifications)
+      .where(and(eq(notifications.toUserId, userId), notificationId === undefined ? undefined : eq(notifications.id, notificationId)))
   }
 
   async deleteExpired(): Promise<number> {
@@ -62,7 +63,7 @@ export class NotificationsQueries {
     return result.affectedRows
   }
 
-  usersNotifiedByEmail(userIds: number[]): Promise<UserMailNotification[]> {
+  usersNotifiedByEmail(userIds: string[]): Promise<UserMailNotification[]> {
     return this.db
       .select({
         id: users.id,

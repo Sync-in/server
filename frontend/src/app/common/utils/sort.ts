@@ -1,13 +1,16 @@
 import { objectPropertyFromString } from '@sync-in-server/backend/src/common/shared'
 import { ifStringContains } from './functions'
 
-export type sortType = 'number' | 'string' | 'length' | 'date'
+export type sortType = 'number' | 'decimalId' | 'string' | 'length' | 'date'
 
 export function sortCollectionByType(type: sortType, objs: any[], property: string, asc: boolean) {
   const nestedProperty = ifStringContains(property, '.')
   switch (type) {
     case 'number':
       sortCollectionByNumber(objs, property, asc, nestedProperty)
+      break
+    case 'decimalId':
+      sortCollectionByDecimalId(objs, property, asc, nestedProperty)
       break
     case 'string':
       sortCollectionByString(objs, property, asc, nestedProperty)
@@ -75,5 +78,14 @@ export function sortCollectionByNumber(objs: any[], property: string, asc: boole
     } else {
       return bNb - aNb
     }
+  })
+}
+
+function sortCollectionByDecimalId(objs: any[], property: string, asc: boolean, nestedProperty = false) {
+  objs.sort((a, b) => {
+    const aId: string = (nestedProperty ? objectPropertyFromString(a, property) : a[property]) || '0'
+    const bId: string = (nestedProperty ? objectPropertyFromString(b, property) : b[property]) || '0'
+    const order = aId.length - bId.length || (aId < bId ? -1 : aId > bId ? 1 : 0)
+    return asc ? order : -order
   })
 }

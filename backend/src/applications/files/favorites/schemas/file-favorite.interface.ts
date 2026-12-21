@@ -1,11 +1,11 @@
 import { SPACE_ALIAS } from '../../../spaces/constants/spaces.js'
 import { FILE_REPOSITORY } from '../../core/constants/operations.js'
 import type { FileProps } from '../../core/interfaces/file-props.interface.js'
+import type { filesFavorites } from './files-favorites.schema.js'
 
 export type FileFavoriteRepository = SPACE_ALIAS.PERSONAL | FILE_REPOSITORY.SPACE | FILE_REPOSITORY.SHARE
 
-export interface FileFavorite extends FileProps {
-  fileId: number
+export interface FileFavorite extends FileProps, Pick<typeof filesFavorites.$inferSelect, 'fileId'> {
   createdAt: Date
   isDisabled: boolean
   // `path` contains the logical parent location when the file remains accessible.
@@ -15,15 +15,14 @@ export interface FileFavorite extends FileProps {
   targetPath: string | null
 }
 
-export interface FileFavoriteLocation {
-  fileId: number
+export type FileFavoriteIdentity = Pick<FileFavorite, 'fileId'>
+
+export interface FileFavoriteLocation extends FileFavoriteIdentity {
   repository: FileFavoriteRepository
   path: string
   name: string
   displayRootName?: string
   targetPath: string
-  contextId: number
-  rootId: number
+  contextId: string
+  rootId: string
 }
-
-export type FileFavoriteIdentity = Pick<FileFavorite, 'fileId'>

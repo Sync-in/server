@@ -1,5 +1,5 @@
 import { bigint, index, mysqlTable, varchar } from 'drizzle-orm/mysql-core'
-import { collatedVarchar } from '../../../../infrastructure/database/columns.js'
+import { bigIntColumn, collatedVarchar } from '../../../../infrastructure/database/columns.js'
 import { DB_PATH_COLLATION } from '../../../../infrastructure/database/constants.js'
 import { shares } from '../../../shares/schemas/shares.schema.js'
 import { spaces } from '../../../spaces/schemas/spaces.schema.js'
@@ -8,10 +8,10 @@ import { users } from '../../../users/schemas/users.schema.js'
 export const filesRecents = mysqlTable(
   'files_recents',
   {
-    id: bigint('id', { mode: 'number', unsigned: false }),
-    ownerId: bigint('ownerId', { mode: 'number', unsigned: true }).references(() => users.id, { onDelete: 'cascade' }),
-    spaceId: bigint('spaceId', { mode: 'number', unsigned: true }).references(() => spaces.id, { onDelete: 'cascade' }),
-    shareId: bigint('shareId', { mode: 'number', unsigned: true }).references(() => shares.id, { onDelete: 'cascade' }),
+    id: bigIntColumn('id', { unsigned: false }).notNull(),
+    ownerId: bigIntColumn('ownerId', { unsigned: true }).references(() => users.id, { onDelete: 'cascade' }),
+    spaceId: bigIntColumn('spaceId', { unsigned: true }).references(() => spaces.id, { onDelete: 'cascade' }),
+    shareId: bigIntColumn('shareId', { unsigned: true }).references(() => shares.id, { onDelete: 'cascade' }),
     path: collatedVarchar('path', { length: 4096, collation: DB_PATH_COLLATION }).notNull(),
     name: collatedVarchar('name', { length: 255, collation: DB_PATH_COLLATION }).notNull(),
     mime: varchar('mime', { length: 255 }),

@@ -152,9 +152,9 @@
              role="treeitem">
           <span [class.active]="activeNode() === node"
                 [class.toggle-children-shared]="node.data.inShare"
-                [class.tree-root-personal]="node.data.id === 0"
-                [class.tree-root-shares]="node.data.id === -2"
-                [class.tree-root-spaces]="node.data.id === -1"
+                [class.tree-root-personal]="node.data.id === 'personal'"
+                [class.tree-root-shares]="node.data.id === 'shares'"
+                [class.tree-root-spaces]="node.data.id === 'spaces'"
                 class="tree-node-expander">
             <span [class.toggle-children-wrapper-expanded]="node.isExpanded"
                   [class.toggle-children-wrapper-collapsed]="!node.isExpanded"

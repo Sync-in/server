@@ -3,7 +3,7 @@ import { USER_PERMISSION, USER_PERMS_SEP } from '@sync-in-server/backend/src/app
 import type { AdminGroup } from '@sync-in-server/backend/src/applications/users/interfaces/admin-group.interface'
 
 export class AdminGroupModel implements AdminGroup {
-  id: number
+  id: AdminGroup['id']
   name: string
   type: GROUP_TYPE
   description: string

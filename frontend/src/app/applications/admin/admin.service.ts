@@ -62,9 +62,9 @@ export class AdminService {
       .pipe(map((users) => users.map((u: AdminUser | GuestUser) => new AdminUserModel(u))))
   }
 
-  getUser(userId: number, isGuest?: false): Observable<AdminUserModel>
-  getUser(userId: number, isGuest: true): Observable<GuestUserModel>
-  getUser(userId: number, isGuest = false): Observable<AdminUserModel | GuestUserModel> {
+  getUser(userId: string, isGuest?: false): Observable<AdminUserModel>
+  getUser(userId: string, isGuest: true): Observable<GuestUserModel>
+  getUser(userId: string, isGuest = false): Observable<AdminUserModel | GuestUserModel> {
     return this.http
       .get<AdminUser | GuestUser>(`${isGuest ? API_ADMIN_GUESTS : API_ADMIN_USERS}/${userId}`)
       .pipe(map((u) => (isGuest ? new GuestUserModel(u) : new AdminUserModel(u))))
@@ -78,10 +78,10 @@ export class AdminService {
       .pipe(map((u) => (isGuest ? new GuestUserModel(u) : new AdminUserModel(u))))
   }
 
-  updateUser(userId: number, updateUserDto: UpdateUserDto, twoFaHeaders: OptionalTwoFaHeaders, isGuest?: false): Observable<AdminUserModel>
-  updateUser(userId: number, updateUserDto: UpdateUserDto, twoFaHeaders: OptionalTwoFaHeaders, isGuest: true): Observable<GuestUserModel>
+  updateUser(userId: string, updateUserDto: UpdateUserDto, twoFaHeaders: OptionalTwoFaHeaders, isGuest?: false): Observable<AdminUserModel>
+  updateUser(userId: string, updateUserDto: UpdateUserDto, twoFaHeaders: OptionalTwoFaHeaders, isGuest: true): Observable<GuestUserModel>
   updateUser(
-    userId: number,
+    userId: string,
     updateUserDto: UpdateUserDto,
     twoFaHeaders: OptionalTwoFaHeaders,
     isGuest = false
@@ -95,14 +95,14 @@ export class AdminService {
       .pipe(map((u) => (isGuest ? new GuestUserModel(u) : new AdminUserModel(u))))
   }
 
-  deleteUser(userId: number, deleteUserDto: DeleteUserDto, twoFaHeaders: HttpHeaders): Observable<void> {
+  deleteUser(userId: string, deleteUserDto: DeleteUserDto, twoFaHeaders: HttpHeaders): Observable<void> {
     return this.http.request<void>('delete', `${API_ADMIN_USERS}/${userId}`, {
       headers: twoFaHeaders,
       body: deleteUserDto
     })
   }
 
-  deleteGuest(guestId: number, twoFaHeaders: HttpHeaders): Observable<void> {
+  deleteGuest(guestId: string, twoFaHeaders: HttpHeaders): Observable<void> {
     return this.http.delete<void>(`${API_ADMIN_GUESTS}/${guestId}`, { headers: twoFaHeaders })
   }
 
@@ -112,7 +112,7 @@ export class AdminService {
       .pipe(map((browse) => new GroupBrowseModel(browse)))
   }
 
-  getGroup(groupId: number): Observable<AdminGroupModel> {
+  getGroup(groupId: string): Observable<AdminGroupModel> {
     return this.http.get<AdminGroup>(`${API_ADMIN_GROUPS}/${groupId}`).pipe(map((g) => new AdminGroupModel(g)))
   }
 
@@ -120,23 +120,23 @@ export class AdminService {
     return this.http.post<AdminGroup>(API_ADMIN_GROUPS, createGroupDto).pipe(map((g) => new AdminGroupModel(g)))
   }
 
-  updateGroup(groupId: number, updateGroupDto: CreateOrUpdateGroupDto): Observable<AdminGroupModel> {
+  updateGroup(groupId: string, updateGroupDto: CreateOrUpdateGroupDto): Observable<AdminGroupModel> {
     return this.http.put<AdminGroup>(`${API_ADMIN_GROUPS}/${groupId}`, updateGroupDto).pipe(map((g) => new AdminGroupModel(g)))
   }
 
-  deleteGroup(groupId: number): Observable<void> {
+  deleteGroup(groupId: string): Observable<void> {
     return this.http.delete<void>(`${API_ADMIN_GROUPS}/${groupId}`)
   }
 
-  addUsersToGroup(groupId: number, userIds: number[]): Observable<void> {
+  addUsersToGroup(groupId: string, userIds: string[]): Observable<void> {
     return this.http.patch<void>(`${API_ADMIN_GROUPS}/${groupId}/${ADMIN_USERS_ROUTE.USERS}`, userIds)
   }
 
-  updateUserFromGroup(groupId: number, userId: number, updateUserFromGroupDto: UpdateUserFromGroupDto): Observable<void> {
+  updateUserFromGroup(groupId: string, userId: string, updateUserFromGroupDto: UpdateUserFromGroupDto): Observable<void> {
     return this.http.patch<void>(`${API_ADMIN_GROUPS}/${groupId}/${ADMIN_USERS_ROUTE.USERS}/${userId}`, updateUserFromGroupDto)
   }
 
-  removeUserFromGroup(groupId: number, userId: number): Observable<void> {
+  removeUserFromGroup(groupId: string, userId: string): Observable<void> {
     return this.http.delete<void>(`${API_ADMIN_GROUPS}/${groupId}/${ADMIN_USERS_ROUTE.USERS}/${userId}`)
   }
 
@@ -147,7 +147,7 @@ export class AdminService {
     )
   }
 
-  impersonateUser(userId: number, twoFaHeaders: HttpHeaders): Observable<LoginResponseDto> {
+  impersonateUser(userId: string, twoFaHeaders: HttpHeaders): Observable<LoginResponseDto> {
     return this.http.post<LoginResponseDto>(`${API_ADMIN_IMPERSONATE}/${userId}`, null, { headers: twoFaHeaders })
   }
 

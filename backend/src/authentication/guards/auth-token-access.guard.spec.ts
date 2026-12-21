@@ -26,7 +26,7 @@ import { AuthTokenAccessStrategy } from './auth-token-access.strategy.js'
 describe(AuthTokenAccessGuard.name, () => {
   const csrfToken: string = crypto.randomUUID()
   const accessTokenIdentity: JwtIdentityPayload = {
-    id: 1,
+    id: '18446744073709551615',
     login: 'foo',
     email: 'foo@sync-in.test',
     fullName: 'Foo Bar',
@@ -83,7 +83,7 @@ describe(AuthTokenAccessGuard.name, () => {
       expiresIn: 30
     })
     temporaryTwoFaToken = await jwtService.signAsync(
-      { tokenType: TOKEN_TYPE.ACCESS_2FA, identity: { id: 1, login: 'foo', twoFaEnabled: true }, csrf: csrfToken } as JwtPayload,
+      { tokenType: TOKEN_TYPE.ACCESS_2FA, identity: { id: '1', login: 'foo', twoFaEnabled: true }, csrf: csrfToken } as JwtPayload,
       {
         secret: authConfig.token.access.secret,
         expiresIn: 30

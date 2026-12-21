@@ -3,4 +3,4 @@ export interface TemporaryDirectorySnapshot {
   path: string
 }
 
-export type TemporaryDirectoriesByUser = Map<number, Map<string, TemporaryDirectorySnapshot>>
+export type TemporaryDirectoriesByUser = Map<string, Map<string, TemporaryDirectorySnapshot>>

@@ -33,7 +33,7 @@ vi.mock('ldapts', async (importOriginal) => {
 
 const buildUser = (overrides: Partial<UserModel> = {}) =>
   ({
-    id: 0,
+    id: '',
     login: 'john',
     email: 'old@example.org',
     password: 'hashed',
@@ -163,7 +163,7 @@ describe(AuthProviderLDAP.name, () => {
   })
 
   it('should authenticate a guest user via database and bypass LDAP', async () => {
-    const guestUser: any = { id: 1, login: 'guest1', isGuest: true, isActive: true }
+    const guestUser: any = { id: '1', login: 'guest1', isGuest: true, isActive: true }
     usersManager.findUser.mockResolvedValue(guestUser)
     const dbAuthResult: any = { ...guestUser, token: 'jwt' }
     usersManager.validateLocalPasswordForUser.mockResolvedValue(dbAuthResult)
@@ -176,7 +176,7 @@ describe(AuthProviderLDAP.name, () => {
   })
 
   it('should bypass LDAP when scope is provided', async () => {
-    const user = buildUser({ id: 12 })
+    const user = buildUser({ id: '12' })
     usersManager.findUser.mockResolvedValue(user)
     usersManager.validateLocalPasswordForUser.mockResolvedValue(user)
 
@@ -235,7 +235,7 @@ describe(AuthProviderLDAP.name, () => {
   })
 
   it('should return null on invalid LDAP credentials without fallback', async () => {
-    const existingUser: any = buildUser({ id: 1 })
+    const existingUser: any = buildUser({ id: '1' })
     usersManager.findUser.mockResolvedValue(existingUser)
     mockBindRejectInvalid('invalid credentials')
 
@@ -248,7 +248,7 @@ describe(AuthProviderLDAP.name, () => {
 
   it('should fallback to local auth when LDAP is unavailable and fallback is enabled', async () => {
     setLdapConfig({ options: { enablePasswordAuthFallback: true } })
-    const existingUser: any = buildUser({ id: 2 })
+    const existingUser: any = buildUser({ id: '2' })
     usersManager.findUser.mockResolvedValue(existingUser)
     usersManager.validateLocalPasswordForUser.mockResolvedValue(existingUser)
     const err = Object.assign(new Error('connect ECONNREFUSED'), { code: Array.from(CONNECT_ERROR_CODE)[0] })
@@ -276,7 +276,7 @@ describe(AuthProviderLDAP.name, () => {
 
   it('should throw SERVICE_UNAVAILABLE when LDAP is unavailable and fallback is disabled', async () => {
     setLdapConfig({ options: { enablePasswordAuthFallback: false } })
-    const existingUser: any = buildUser({ id: 3 })
+    const existingUser: any = buildUser({ id: '3' })
     usersManager.findUser.mockResolvedValue(existingUser)
     const err = Object.assign(new Error('connect ECONNREFUSED'), { code: Array.from(CONNECT_ERROR_CODE)[0] })
     ldapClient.bind.mockRejectedValue({ errors: [err] })
@@ -287,7 +287,7 @@ describe(AuthProviderLDAP.name, () => {
 
   it('should allow admin local fallback when LDAP is unavailable even if fallback is disabled', async () => {
     setLdapConfig({ options: { enablePasswordAuthFallback: false } })
-    const existingUser: any = buildUser({ id: 4, isAdmin: true })
+    const existingUser: any = buildUser({ id: '4', isAdmin: true })
     usersManager.findUser.mockResolvedValue(existingUser)
     usersManager.validateLocalPasswordForUser.mockResolvedValue(existingUser)
     const err = Object.assign(new Error('connect ECONNREFUSED'), { code: Array.from(CONNECT_ERROR_CODE)[0] })
@@ -359,7 +359,7 @@ describe(AuthProviderLDAP.name, () => {
         memberOf: ['CN=Admins,OU=Groups,DC=example,DC=org']
       }
     ])
-    const createdUser: any = { id: 2, login: 'john', isGuest: false, isActive: true, makePaths: vi.fn() }
+    const createdUser: any = { id: '2', login: 'john', isGuest: false, isActive: true, makePaths: vi.fn() }
     adminUsersManager.createUserOrGuest.mockResolvedValue(createdUser)
     usersManager.fromUserId.mockResolvedValue(createdUser)
 
@@ -425,7 +425,7 @@ describe(AuthProviderLDAP.name, () => {
       mockSearchEntries([scenario.entry])
 
       if (scenario.mode === 'create') {
-        const createdUser: any = { id: 22 + index, login: 'john', isGuest: false, isActive: true, makePaths: vi.fn() }
+        const createdUser: any = { id: String(22 + index), login: 'john', isGuest: false, isActive: true, makePaths: vi.fn() }
         usersManager.findUser.mockResolvedValue(null)
         adminUsersManager.createUserOrGuest.mockResolvedValue(createdUser)
         usersManager.fromUserId.mockResolvedValue(createdUser)
@@ -439,7 +439,7 @@ describe(AuthProviderLDAP.name, () => {
         continue
       }
 
-      const existingUser: any = buildUser({ id: 60 + index, email: 'john@example.org', firstName: '', lastName: '', storageQuota: 4096 })
+      const existingUser: any = buildUser({ id: String(60 + index), email: 'john@example.org', firstName: '', lastName: '', storageQuota: 4096 })
       usersManager.findUser.mockResolvedValue(existingUser)
 
       await authProviderLDAP.validateUser('john', 'pwd')
@@ -472,7 +472,7 @@ describe(AuthProviderLDAP.name, () => {
         memberOf: ['CN=Admins,OU=Groups,DC=example,DC=org']
       }
     ])
-    const createdUser: any = { id: 9, login: 'john', isGuest: false, isActive: true, makePaths: vi.fn() }
+    const createdUser: any = { id: '9', login: 'john', isGuest: false, isActive: true, makePaths: vi.fn() }
     adminUsersManager.createUserOrGuest.mockResolvedValue(createdUser)
     usersManager.fromUserId.mockResolvedValue(createdUser)
 
@@ -501,7 +501,7 @@ describe(AuthProviderLDAP.name, () => {
         ]
       })
       .mockResolvedValueOnce({ searchEntries: [{ cn: 'Admins' }] })
-    const createdUser: any = { id: 3, login: 'john', isGuest: false, isActive: true, makePaths: vi.fn() }
+    const createdUser: any = { id: '3', login: 'john', isGuest: false, isActive: true, makePaths: vi.fn() }
     adminUsersManager.createUserOrGuest.mockResolvedValue(createdUser)
     usersManager.fromUserId.mockResolvedValue(createdUser)
 
@@ -521,7 +521,7 @@ describe(AuthProviderLDAP.name, () => {
     ldapClient.search.mockResolvedValueOnce({
       searchEntries: [{ uid: 'john', cn: 'John Doe', mail: 'john@example.org', dn: 'uid=john,ou=people,dc=example,dc=org' }]
     })
-    const createdUser: any = { id: 4, login: 'john', isGuest: false, isActive: true, makePaths: vi.fn() }
+    const createdUser: any = { id: '4', login: 'john', isGuest: false, isActive: true, makePaths: vi.fn() }
     adminUsersManager.createUserOrGuest.mockResolvedValue(createdUser)
     usersManager.fromUserId.mockResolvedValue(createdUser)
 
@@ -545,7 +545,7 @@ describe(AuthProviderLDAP.name, () => {
     ldapClient.search.mockRejectedValueOnce(new InsufficientAccessError('base read denied')).mockResolvedValueOnce({
       searchEntries: [{ uid: 'john', cn: 'John Doe', mail: 'john@example.org', dn: fallbackUserDN }]
     })
-    const createdUser: any = { id: 4, login: 'john', isGuest: false, isActive: true, makePaths: vi.fn() }
+    const createdUser: any = { id: '4', login: 'john', isGuest: false, isActive: true, makePaths: vi.fn() }
     adminUsersManager.createUserOrGuest.mockResolvedValue(createdUser)
     usersManager.fromUserId.mockResolvedValue(createdUser)
 
@@ -630,7 +630,7 @@ describe(AuthProviderLDAP.name, () => {
     ldapClient.search.mockResolvedValueOnce({
       searchEntries: [{ uid: 'john', cn: 'John Doe', mail: 'john@example.org', dn: 'uid=john,ou=people,dc=example,dc=org' }]
     })
-    const createdUser: any = { id: 8, login: 'john', isGuest: false, isActive: true, makePaths: vi.fn() }
+    const createdUser: any = { id: '8', login: 'john', isGuest: false, isActive: true, makePaths: vi.fn() }
     adminUsersManager.createUserOrGuest.mockResolvedValue(createdUser)
     usersManager.fromUserId.mockResolvedValue(createdUser)
 
@@ -681,7 +681,7 @@ describe(AuthProviderLDAP.name, () => {
 
   it('should keep admin role when adminGroup is not configured', async () => {
     setLdapConfig({ options: { adminGroup: undefined } })
-    const existingUser: any = buildUser({ id: 5, role: USER_ROLE.ADMINISTRATOR })
+    const existingUser: any = buildUser({ id: '5', role: USER_ROLE.ADMINISTRATOR })
     usersManager.findUser.mockResolvedValue(existingUser)
     mockBindResolve()
     mockSearchEntries([{ uid: 'john', cn: 'John Doe', mail: 'john@example.org' }])
@@ -696,7 +696,7 @@ describe(AuthProviderLDAP.name, () => {
   })
 
   it('should update existing user and avoid reassigning password locally', async () => {
-    const existingUser: any = buildUser({ id: 6 })
+    const existingUser: any = buildUser({ id: '6' })
     usersManager.findUser.mockResolvedValue(existingUser)
     mockBindResolve()
     mockSearchEntries([{ uid: 'john', displayName: 'Jane Doe', mail: 'john@example.org' }])
@@ -706,7 +706,7 @@ describe(AuthProviderLDAP.name, () => {
     const res = await authProviderLDAP.validateUser('john', 'new-plain-password', '127.0.0.2')
 
     expect(adminUsersManager.updateUserOrGuest).toHaveBeenCalledWith(
-      6,
+      '6',
       expect.objectContaining({
         email: 'john@example.org',
         firstName: 'Jane',
@@ -724,7 +724,7 @@ describe(AuthProviderLDAP.name, () => {
   })
 
   it('should throw FORBIDDEN when LDAP login does not match user login', async () => {
-    const existingUser: any = buildUser({ id: 7, login: 'john' })
+    const existingUser: any = buildUser({ id: '7', login: 'john' })
     usersManager.findUser.mockResolvedValue(existingUser)
     mockBindResolve()
     mockSearchEntries([{ uid: 'jane', cn: 'Jane Doe', mail: 'jane@example.org' }])
@@ -733,7 +733,7 @@ describe(AuthProviderLDAP.name, () => {
   })
 
   it('should reject a Unicode look-alike LDAP login selected through a legacy database collation', async () => {
-    const existingUser: any = buildUser({ id: 8, login: 'john' })
+    const existingUser: any = buildUser({ id: '8', login: 'john' })
     usersManager.findUser.mockResolvedValue(existingUser)
     mockBindResolve()
     mockSearchEntries([{ uid: 'j\u00f6hn', cn: 'Look-alike User', mail: 'john@example.org' }])

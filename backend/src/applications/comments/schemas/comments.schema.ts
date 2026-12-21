@@ -1,5 +1,6 @@
 import { Column, SQL, sql } from 'drizzle-orm'
-import { bigint, datetime, index, mysqlTable, text } from 'drizzle-orm/mysql-core'
+import { datetime, index, mysqlTable, text } from 'drizzle-orm/mysql-core'
+import { bigIntColumn } from '../../../infrastructure/database/columns.js'
 import { files } from '../../files/core/schemas/files.schema.js'
 import { users } from '../../users/schemas/users.schema.js'
 
@@ -14,11 +15,11 @@ It is however possible to comment on files included in these roots.
 export const comments = mysqlTable(
   'comments',
   {
-    id: bigint('id', { mode: 'number', unsigned: true }).autoincrement().primaryKey(),
-    userId: bigint('userId', { mode: 'number', unsigned: true })
+    id: bigIntColumn('id', { unsigned: true }).autoincrement().primaryKey(),
+    userId: bigIntColumn('userId', { unsigned: true })
       .references(() => users.id, { onDelete: 'cascade' })
       .notNull(),
-    fileId: bigint('fileId', { mode: 'number', unsigned: true })
+    fileId: bigIntColumn('fileId', { unsigned: true })
       .references(() => files.id, { onDelete: 'cascade' })
       .notNull(),
     content: text().notNull(),

@@ -6,7 +6,7 @@ import type { Cache } from '../../infrastructure/cache/cache.service.js'
 import { DB_TOKEN_PROVIDER } from '../../infrastructure/database/constants.js'
 import { DatabaseModule } from '../../infrastructure/database/database.module.js'
 import type { DBSchema } from '../../infrastructure/database/interfaces/database.interface.js'
-import { dbGetInsertedId } from '../../infrastructure/database/utils.js'
+import { dbGetInsertedUnsignedId } from '../../infrastructure/database/utils.js'
 import { comments } from '../comments/schemas/comments.schema.js'
 import { CommentsQueries } from '../comments/services/comments-queries.service.js'
 import { filesFavorites } from '../files/favorites/schemas/files-favorites.schema.js'
@@ -23,12 +23,12 @@ describe('Shares (e2e)', () => {
   let module: TestingModule
   let db: DBSchema
   let sharesQueries: SharesQueries
-  let childActorId: number
-  let ownerId: number
-  let externalRootId: number
-  let childId: number
-  let grandchildId: number
-  let externalFileId: number
+  let childActorId: string
+  let ownerId: string
+  let externalRootId: string
+  let childId: string
+  let grandchildId: string
+  let externalFileId: string
 
   const suffix = randomUUID().replaceAll('-', '').slice(0, 12)
   const aliases = {
@@ -49,14 +49,14 @@ describe('Shares (e2e)', () => {
     db = await module.resolve<DBSchema>(DB_TOKEN_PROVIDER)
     sharesQueries = new SharesQueries(db, noCache)
 
-    childActorId = dbGetInsertedId(
+    childActorId = dbGetInsertedUnsignedId(
       await db.insert(users).values({
         login: `e2e-share-child-actor-${suffix}`,
         email: `e2e-share-child-actor-${suffix}@example.test`,
         password: 'password'
       })
     )
-    ownerId = dbGetInsertedId(
+    ownerId = dbGetInsertedUnsignedId(
       await db.insert(users).values({
         login: `e2e-share-owner-${suffix}`,
         email: `e2e-share-owner-${suffix}@example.test`,
@@ -64,8 +64,10 @@ describe('Shares (e2e)', () => {
       })
     )
 
-    externalRootId = dbGetInsertedId(await db.insert(shares).values({ alias: aliases.root, name: 'External root', ownerId: null, externalPath }))
-    childId = dbGetInsertedId(
+    externalRootId = dbGetInsertedUnsignedId(
+      await db.insert(shares).values({ alias: aliases.root, name: 'External root', ownerId: null, externalPath })
+    )
+    childId = dbGetInsertedUnsignedId(
       await db.insert(shares).values({
         alias: aliases.child,
         name: 'External child',
@@ -74,7 +76,7 @@ describe('Shares (e2e)', () => {
         externalPath
       })
     )
-    grandchildId = dbGetInsertedId(
+    grandchildId = dbGetInsertedUnsignedId(
       await db.insert(shares).values({
         alias: aliases.grandchild,
         name: 'External grandchild',
@@ -88,7 +90,7 @@ describe('Shares (e2e)', () => {
       { shareId: grandchildId, userId: childActorId, permissions: 'm' }
     ])
 
-    externalFileId = dbGetInsertedId(
+    externalFileId = dbGetInsertedUnsignedId(
       await db.insert(files).values({ shareExternalId: externalRootId, path: '.', name: 'external-file.txt', isDir: false })
     )
     await db.insert(filesFavorites).values({ userId: childActorId, fileId: externalFileId })
@@ -98,7 +100,7 @@ describe('Shares (e2e)', () => {
   afterAll(async () => {
     try {
       if (externalRootId) await db.delete(shares).where(eq(shares.id, externalRootId))
-      const userIds = [childActorId, ownerId].filter((id): id is number => Number.isInteger(id))
+      const userIds = [childActorId, ownerId].filter(Boolean)
       if (userIds.length) await db.delete(users).where(inArray(users.id, userIds))
     } finally {
       await module?.close()

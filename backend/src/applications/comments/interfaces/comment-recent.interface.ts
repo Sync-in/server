@@ -1,7 +1,7 @@
 import type { Owner } from '../../users/interfaces/owner.interface.js'
 
 export interface CommentRecent {
-  id: number
+  id: string
   content: string
   modifiedAt: Date
   author: Owner

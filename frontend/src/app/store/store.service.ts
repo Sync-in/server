@@ -75,7 +75,7 @@ export class StoreService {
   public readonly clientSyncs: WritableSignal<SyncStatus[]> = signal<SyncStatus[]>([])
   public readonly clientSyncsWithErrors: WritableSignal<SyncStatus[]> = signal<SyncStatus[]>([], { equal: () => false })
   public readonly clientSyncIsReporting: WritableSignal<boolean> = signal<boolean>(false, { equal: () => false })
-  public readonly clientSyncTask: WritableSignal<SyncTask> = signal<SyncTask>({ syncPathId: 0, nbTasks: 0 }, { equal: () => false })
+  public readonly clientSyncTask: WritableSignal<SyncTask | null> = signal<SyncTask | null>(null, { equal: () => false })
   public readonly clientSyncTasksCount: WritableSignal<number> = signal<number>(0, { equal: () => false })
   // App store
   public readonly appStoreManifest: WritableSignal<AppStoreManifest> = signal(null)
@@ -110,7 +110,7 @@ export class StoreService {
     this.clientSyncs.set([])
     this.clientSyncsWithErrors.set([])
     this.clientSyncIsReporting.set(false)
-    this.clientSyncTask.set({ syncPathId: 0, nbTasks: 0 })
+    this.clientSyncTask.set(null)
     this.clientSyncTasksCount.set(0)
   }
 }

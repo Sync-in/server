@@ -10,7 +10,7 @@ import { SourceCleanupError } from '../../core/models/file-error.js'
 describe(FilesTasksTransfer.name, () => {
   const cacheKey = 'ftask-7-task-id'
   const taskId = 'task-id'
-  const userId = 7
+  const userId = '7'
   let service: FilesTasksTransfer
   let tmpDir: string
   let srcPath: string
@@ -37,8 +37,8 @@ describe(FilesTasksTransfer.name, () => {
     (service as any).moveAbortable(srcPath, dstPath, { executionId: taskId, operation: FILE_OPERATION.MOVE, userId, ...options })
 
   const mockCrossDevice = () => {
-    vi.spyOn(fs, 'lstat').mockResolvedValueOnce({ dev: 1 } as any)
-    vi.spyOn(fs, 'stat').mockResolvedValueOnce({ dev: 2 } as any)
+    vi.spyOn(fs, 'lstat').mockResolvedValueOnce({ dev: 1n } as any)
+    vi.spyOn(fs, 'stat').mockResolvedValueOnce({ dev: 2n } as any)
   }
 
   it('updates task size and progress through its public copy operation', async () => {
@@ -50,7 +50,7 @@ describe(FilesTasksTransfer.name, () => {
     const dstSpace = { realPath: dstPath } as any
     await writeFile(srcPath, content)
 
-    await service.copy({ id: 7 } as any, srcSpace, dstSpace, {
+    await service.copy({ id: '7' } as any, srcSpace, dstSpace, {
       deleteDestination: vi.fn(),
       destinationMode: 'add',
       isDirectory: false,
@@ -268,10 +268,10 @@ describe(FilesTasksTransfer.name, () => {
     const transferError = Object.assign(new Error('transfer failed'), { code: 'EIO' })
     await fs.mkdir(stagingDir)
     vi.spyOn(fs, 'lstat').mockImplementation(async (rPath) => {
-      if (rPath === stagingDir) return { dev: 1 } as any
+      if (rPath === stagingDir) return { dev: 1n } as any
       throw transferError
     })
-    vi.spyOn(fs, 'stat').mockResolvedValueOnce({ dev: 2 } as any)
+    vi.spyOn(fs, 'stat').mockResolvedValueOnce({ dev: 2n } as any)
     vi.spyOn(filesUtils, 'removeFiles').mockRejectedValueOnce(new Error('cleanup failed'))
 
     await expect(copyAbortable({ signal, stagingDir })).rejects.toBe(transferError)

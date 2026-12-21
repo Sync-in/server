@@ -28,7 +28,7 @@ import type { FileModel } from '../../models/file.model'
 export class FilesViewerImageComponent {
   readonly file = model.required<FileModel>()
   readonly directoryImages = input.required<FileModel[]>()
-  protected readonly galleryFailedThumbnailIds = signal<ReadonlySet<number>>(new Set())
+  protected readonly galleryFailedThumbnailIds = signal<ReadonlySet<string>>(new Set())
   protected readonly isInfoboxOpen = signal(false)
   protected readonly isGalleryOpen = signal(false)
   protected readonly isSlideshowActive = signal(false)
@@ -201,7 +201,7 @@ export class FilesViewerImageComponent {
     this.openGallery()
   }
 
-  protected onGalleryThumbnailError(fileId: number) {
+  protected onGalleryThumbnailError(fileId: string) {
     this.galleryFailedThumbnailIds.update((failedThumbnailIds) => {
       const nextFailedThumbnailIds = new Set(failedThumbnailIds)
       nextFailedThumbnailIds.add(fileId)
