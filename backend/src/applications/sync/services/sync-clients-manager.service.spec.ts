@@ -318,14 +318,13 @@ describe(SyncClientsManager.name, () => {
     it('should perform TOKEN authentication and not renew when not needed', async () => {
       syncQueries.getClient.mockResolvedValue(makeClient({ ownerId: '8' }))
       usersManager.fromUserId.mockResolvedValue(makeUser({ id: '8', login: 'alice', email: 'alice@doe', firstName: 'Alice' }))
-      authManager.getTokens.mockResolvedValue({ access_token: 'x', refresh_token: 'y' })
+      const tokens = { access: 'x', refresh: 'y', access_expiration: 1000, refresh_expiration: 2000 }
+      authManager.getTokens.mockResolvedValue(tokens)
       vi.spyOn(service, 'renewTokenAndExpiration').mockResolvedValue(undefined)
 
-      const r: any = await service.authenticate(CLIENT_AUTH_TYPE.TOKEN, dto as any, ip, {} as FastifyReply)
+      const r = await service.authenticate(CLIENT_AUTH_TYPE.TOKEN, dto as any, ip, {} as FastifyReply)
       expect(authManager.getTokens).toHaveBeenCalledTimes(1)
-      expect(r.capabilities).toEqual({ transfers: serverConfig.files.transfers })
-      expect(r.server).toBe(serverConfig)
-      expect(r.client_token_update).toBeUndefined()
+      expect(r).toStrictEqual({ ...tokens, server: serverConfig, client_token_update: undefined })
     })
 
     it('should throw when auth type is unknown (else branch)', async () => {

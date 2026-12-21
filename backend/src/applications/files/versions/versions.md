@@ -288,9 +288,9 @@ On external volumes, Sync-in reserves `.sync-in-versions` at every depth, includ
 
 ### Covered writes
 
-Capture covers multipart uploads, web and Sync upload sessions, complete WebDAV PUT requests and direct Sync PUT requests without
-`Content-Range`, OnlyOffice, EuroOffice and Collabora saves, copies that overwrite an existing file, and forced file creation over an
-existing file through Sync. PUT requests with `Content-Range` and timestamp-only changes are outside capture.
+Capture covers multipart uploads, web and Sync upload sessions, complete WebDAV PUT requests, OnlyOffice, EuroOffice and Collabora saves,
+copies that overwrite an existing file, and forced file creation over an existing file through Sync. WebDAV PUT requests with `Content-Range`
+and timestamp-only changes are outside capture.
 
 ### Staging and publication
 

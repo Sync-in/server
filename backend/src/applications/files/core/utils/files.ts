@@ -532,38 +532,12 @@ export function writeFromStream(rPath: string, stream: Readable, options: WriteF
   return pipeline(stream, accounting, dst, { signal })
 }
 
-export async function writeFromStreamAndChecksum(
+export function writeUploadFromStream(
   rPath: string,
   stream: Readable,
-  alg: string,
-  options: WriteFromStreamOptions = {}
-): Promise<string> {
-  const { exclusive = false, start = 0, signal, accountBytes } = options
-  const hash = crypto.createHash(alg)
-  if (start) {
-    // Seed the hash with the existing prefix so the result covers the complete resumed file.
-    const src = createReadStream(rPath, { highWaterMark: DEFAULT_HIGH_WATER_MARK })
-    await pipeline(src, hash, { end: false, signal })
-  }
-  const dst = createWriteStream(rPath, { flags: start ? 'a' : exclusive ? 'wx' : 'w', highWaterMark: DEFAULT_HIGH_WATER_MARK })
-  await pipeline(
-    stream,
-    async function* (source) {
-      for await (const chunk of source) {
-        accountBytes?.(chunk.length)
-        hash.update(chunk)
-        yield chunk
-      }
-    },
-    dst,
-    { signal }
-  )
-  hash.end()
-  return hash.digest('hex')
-}
-
-function uploadWriteOptions({ exclusive, limiter, signal, onProgress }: WriteUploadStreamOptions): WriteFromStreamOptions {
-  return {
+  { exclusive, limiter, signal, onProgress }: WriteUploadStreamOptions
+): Promise<void> {
+  return writeFromStream(rPath, stream, {
     exclusive,
     start: limiter.initialFileSize,
     signal,
@@ -572,15 +546,7 @@ function uploadWriteOptions({ exclusive, limiter, signal, onProgress }: WriteUpl
       limiter.consume(bytes)
       onProgress?.(bytes)
     }
-  }
-}
-
-export function writeUploadFromStream(rPath: string, stream: Readable, options: WriteUploadStreamOptions): Promise<void> {
-  return writeFromStream(rPath, stream, uploadWriteOptions(options))
-}
-
-export function writeUploadFromStreamAndChecksum(rPath: string, stream: Readable, alg: string, options: WriteUploadStreamOptions): Promise<string> {
-  return writeFromStreamAndChecksum(rPath, stream, alg, uploadWriteOptions(options))
+  })
 }
 
 export function copyFileContent(srcPath: string, dstPath: string): Promise<void> {

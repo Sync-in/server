@@ -138,9 +138,6 @@ export class SyncClientsManager {
       // used by the cli app and the sync core
       r = {
         ...(await this.authManager.getTokens(user)),
-        capabilities: {
-          transfers: serverConfig.files.transfers
-        },
         server: serverConfig
       }
     }

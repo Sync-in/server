@@ -15,7 +15,6 @@ import {
   Post,
   Proppatch,
   Put,
-  Query,
   Req,
   Res,
   StreamableFile,
@@ -62,7 +61,6 @@ import {
   syncPropsSchema
 } from './dtos/sync-operations.dto.js'
 import { type SyncPathDto, syncPathSchema, syncPathsSchema, type SyncPathUpdateDto, syncPathUpdateSchema } from './dtos/sync-path.dto.js'
-import { type SyncUploadDto, syncUploadSchema } from './dtos/sync-upload.dto.js'
 import { SyncDiffGzipBodyInterceptor } from './interceptors/sync-diff-gzip-body.interceptor.js'
 import { AppStoreManifest } from './interfaces/store-manifest.interface.js'
 import { SyncClientAuthCookie, SyncClientAuthRegistration, SyncClientAuthToken } from './interfaces/sync-client-auth.interface.js'
@@ -227,18 +225,6 @@ export class SyncController {
   @SyncEnvironment()
   download(@Req() req: FastifySpaceRequest, @Res({ passthrough: true }) res: FastifyReply): Promise<StreamableFile> {
     return this.syncManager.download(req, res)
-  }
-
-  @Post(`${SYNC_ROUTE.OPERATION}/*`)
-  @SyncEnvironment()
-  uploadCreate(@Req() req: FastifySpaceRequest, @Query({ schema: syncUploadSchema }) syncUploadDto: SyncUploadDto): Promise<{ ino: string }> {
-    return this.syncManager.upload(req, syncUploadDto)
-  }
-
-  @Put(`${SYNC_ROUTE.OPERATION}/*`)
-  @SyncEnvironment()
-  uploadOverwrite(@Req() req: FastifySpaceRequest, @Query({ schema: syncUploadSchema }) syncUploadDto: SyncUploadDto): Promise<{ ino: string }> {
-    return this.syncManager.upload(req, syncUploadDto)
   }
 
   @Post(`${SYNC_ROUTE.OPERATION}/${SYNC_ROUTE.MAKE}/*`)

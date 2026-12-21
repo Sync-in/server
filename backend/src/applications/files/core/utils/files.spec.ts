@@ -32,9 +32,7 @@ import {
   uniqueDatedFilePath,
   uniqueFilePathFromDir,
   writeFromStream,
-  writeFromStreamAndChecksum,
-  writeUploadFromStream,
-  writeUploadFromStreamAndChecksum
+  writeUploadFromStream
 } from './files.js'
 import { FILE_ERROR } from '../constants/errors.js'
 import { UploadStreamLimiter } from './upload-file.js'
@@ -476,35 +474,7 @@ describe(writeFromStream.name, () => {
   })
 })
 
-describe(writeFromStreamAndChecksum.name, () => {
-  let tmpDir: string
-
-  beforeEach(async () => {
-    tmpDir = await mkdtemp(path.join(os.tmpdir(), 'write-from-stream-checksum-'))
-  })
-
-  afterEach(async () => {
-    await rm(tmpDir, { recursive: true, force: true })
-  })
-
-  it('propagates a byte accounting error in checksum mode', async () => {
-    const filePath = path.join(tmpDir, 'file.txt')
-
-    await expect(
-      writeFromStreamAndChecksum(filePath, Readable.from([Buffer.from('abcd')]), 'sha256', {
-        accountBytes: () => {
-          throw storageQuotaExceededError()
-        }
-      })
-    ).rejects.toMatchObject({
-      httpCode: HttpStatus.INSUFFICIENT_STORAGE,
-      message: FILE_ERROR.STORAGE_QUOTA_EXCEEDED,
-      name: FileError.name
-    })
-  })
-})
-
-describe('upload stream writers', () => {
+describe(writeUploadFromStream.name, () => {
   let tmpDir: string
 
   beforeEach(async () => {
@@ -550,17 +520,6 @@ describe('upload stream writers', () => {
       code: 'EEXIST'
     })
     await expect(readFile(filePath, 'utf8')).resolves.toBe('existing')
-  })
-
-  it('enforces the limiter in checksum mode', async () => {
-    const filePath = path.join(tmpDir, 'file.txt')
-    const limiter = new UploadStreamLimiter(3).createFileLimiter()
-
-    await expect(writeUploadFromStreamAndChecksum(filePath, Readable.from([Buffer.from('abcd')]), 'sha256', { limiter })).rejects.toMatchObject({
-      httpCode: HttpStatus.PAYLOAD_TOO_LARGE,
-      message: FILE_ERROR.MAX_FILE_SIZE_EXCEEDED,
-      name: FileError.name
-    })
   })
 })
 
