@@ -517,6 +517,8 @@
   "suspended": "sustabdytas",
   "locked": "užrakintas",
   "Temporarily locked": "Laikinai užrakintas",
+  "account_unlock_after": "Paskyra bus automatiškai atrakinta po {{ minutes }} min.",
+  "To unlock now, switch to Suspended and back to Active before saving.": "Norėdami atrakinti paskyrą dabar, prieš išsaugodami nustatykite būseną „Sustabdytas“, tada vėl „Aktyvus“.",
   "Waiting for the file lock to be released…": "Laukiama, kol failas bus atrakintas…",
   "Unable to rename user space": "Nepavyko pervadinti naudotojo erdvės",
   "Unable to delete user space": "Nepavyko ištrinti naudotojo erdvės",

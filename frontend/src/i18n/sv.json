@@ -517,6 +517,8 @@
   "suspended": "avstängd",
   "locked": "låst",
   "Temporarily locked": "Tillfälligt låst",
+  "account_unlock_after": "Kontot låses upp automatiskt efter {{ minutes }} minuter.",
+  "To unlock now, switch to Suspended and back to Active before saving.": "Om du vill låsa upp kontot direkt, ändra statusen till ”Avstängd” och sedan tillbaka till ”Aktiv” innan du sparar.",
   "Waiting for the file lock to be released…": "Väntar på att fillåset ska släppas…",
   "Unable to rename user space": "Det går inte att byta namn på användarutrymmet",
   "Unable to delete user space": "Det går inte att ta bort användarutrymmet",

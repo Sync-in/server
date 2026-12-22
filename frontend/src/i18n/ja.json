@@ -517,6 +517,8 @@
   "suspended": "一時停止",
   "locked": "ロック中",
   "Temporarily locked": "一時的にロック",
+  "account_unlock_after": "アカウントのロックは{{ minutes }}分後に自動で解除されます。",
+  "To unlock now, switch to Suspended and back to Active before saving.": "今すぐロックを解除するには、ステータスを「一時停止」に切り替えてから「有効」に戻し、その後で保存してください。",
   "Waiting for the file lock to be released…": "ファイルのロックが解除されるのを待っています…",
   "Unable to rename user space": "ユーザースペースの名前を変更できません",
   "Unable to delete user space": "ユーザースペースを削除できません",

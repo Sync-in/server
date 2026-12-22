@@ -517,6 +517,8 @@
   "suspended": "jäädytetty",
   "locked": "lukittu",
   "Temporarily locked": "Tilapäisesti lukittu",
+  "account_unlock_after": "Tilin lukitus poistuu automaattisesti {{ minutes }} minuutin kuluttua.",
+  "To unlock now, switch to Suspended and back to Active before saving.": "Jos haluat poistaa lukituksen heti, vaihda tilaksi ”Jäädytetty” ja sitten takaisin tilaan ”Aktiivinen” ennen tallentamista.",
   "Waiting for the file lock to be released…": "Odotetaan tiedoston lukituksen vapautumista…",
   "Unable to rename user space": "Käyttäjätilan nimeä ei voi muuttaa",
   "Unable to delete user space": "Käyttäjätilaa ei voi poistaa",

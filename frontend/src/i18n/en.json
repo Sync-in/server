@@ -18,6 +18,7 @@
   "nb_notifications": "{{ nb }} unread notifications",
   "available_space_is_low": "Available space is low ( {{ nb }}% )",
   "auth_retry_after": "Try again {{ delay }}",
+  "account_unlock_after": "Automatically unlocks after {{ minutes }} minutes.",
   "trash_one_file": "Would you like to move <b>{{arg}}</b> to trash ?",
   "delete_one_file": "Do you want to permanently delete <b>{{arg}}</b> ?",
   "trash_multiple_files": "Would you like to move <b>{{arg}} files</b> to trash ?",

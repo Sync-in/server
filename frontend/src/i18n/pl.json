@@ -517,6 +517,8 @@
   "suspended": "zawieszone",
   "locked": "zablokowane",
   "Temporarily locked": "Tymczasowo zablokowane",
+  "account_unlock_after": "Konto zostanie automatycznie odblokowane po {{ minutes }} min.",
+  "To unlock now, switch to Suspended and back to Active before saving.": "Aby odblokować konto od razu, ustaw status na „Zawieszone”, a następnie ponownie na „Aktywne” przed zapisaniem.",
   "Waiting for the file lock to be released…": "Oczekiwanie na zwolnienie blokady pliku…",
   "Unable to rename user space": "Nie można zmienić nazwy przestrzeni użytkownika",
   "Unable to delete user space": "Nie można usunąć przestrzeni użytkownika",

@@ -517,6 +517,8 @@
   "suspended": "已暂停",
   "locked": "已锁定",
   "Temporarily locked": "暂时锁定",
+  "account_unlock_after": "账户将在 {{ minutes }} 分钟后自动解锁。",
+  "To unlock now, switch to Suspended and back to Active before saving.": "要立即解锁，请将状态改为“已暂停”，再改回“活跃”，然后保存。",
   "Waiting for the file lock to be released…": "正在等待文件解除锁定…",
   "Unable to rename user space": "无法重命名用户空间",
   "Unable to delete user space": "无法删除用户空间",

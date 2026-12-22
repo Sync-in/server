@@ -517,6 +517,8 @@
   "suspended": "ditangguhkan",
   "locked": "terkunci",
   "Temporarily locked": "Terkunci sementara",
+  "account_unlock_after": "Akun akan otomatis dibuka kuncinya setelah {{ minutes }} menit.",
+  "To unlock now, switch to Suspended and back to Active before saving.": "Untuk membuka kunci akun sekarang, ubah status ke “Ditangguhkan”, lalu kembalikan ke “Aktif” sebelum menyimpan.",
   "Waiting for the file lock to be released…": "Menunggu kunci berkas dilepas…",
   "Unable to rename user space": "Tidak dapat mengganti nama ruang pengguna",
   "Unable to delete user space": "Tidak dapat menghapus ruang pengguna",

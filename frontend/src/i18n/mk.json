@@ -517,6 +517,8 @@
   "suspended": "суспендиран",
   "locked": "заклучен",
   "Temporarily locked": "Привремено заклучен",
+  "account_unlock_after": "Сметката автоматски ќе се отклучи по {{ minutes }} минути.",
+  "To unlock now, switch to Suspended and back to Active before saving.": "За да ја отклучите сметката веднаш, пред да зачувате поставете го статусот на „Суспендиран“, па вратете го на „Активен“.",
   "Waiting for the file lock to be released…": "Се чека да се отклучи датотеката…",
   "Unable to rename user space": "Не може да се преименува корисничкиот простор",
   "Unable to delete user space": "Не може да се избрише корисничкиот простор",

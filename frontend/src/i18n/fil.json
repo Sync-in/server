@@ -517,6 +517,8 @@
   "suspended": "nasuspinde",
   "locked": "naka-lock",
   "Temporarily locked": "Pansamantalang naka-lock",
+  "account_unlock_after": "Awtomatikong maa-unlock ang account pagkalipas ng {{ minutes }} minuto.",
+  "To unlock now, switch to Suspended and back to Active before saving.": "Para ma-unlock agad ang account, itakda ang status sa “Nasuspinde” at ibalik ito sa “Aktibo” bago i-save.",
   "Waiting for the file lock to be released…": "Hinihintay na ma-unlock ang file…",
   "Unable to rename user space": "Hindi mapalitan ang pangalan ng espasyo ng user",
   "Unable to delete user space": "Hindi ma-delete ang espasyo ng user",

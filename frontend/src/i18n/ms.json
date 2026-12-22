@@ -517,6 +517,8 @@
   "suspended": "digantung",
   "locked": "terkunci",
   "Temporarily locked": "Terkunci sementara",
+  "account_unlock_after": "Akaun dibuka kunci secara automatik selepas {{ minutes }} minit.",
+  "To unlock now, switch to Suspended and back to Active before saving.": "Untuk membuka kunci akaun sekarang, tukar status kepada “Digantung”, kemudian kembali kepada “Aktif” sebelum menyimpan.",
   "Waiting for the file lock to be released…": "Menunggu fail dinyahkunci…",
   "Unable to rename user space": "Tidak dapat menamakan semula ruang pengguna",
   "Unable to delete user space": "Tidak dapat memadam ruang pengguna",

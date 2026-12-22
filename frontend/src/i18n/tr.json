@@ -517,6 +517,8 @@
   "suspended": "askıda",
   "locked": "kilitli",
   "Temporarily locked": "Geçici olarak kilitlendi",
+  "account_unlock_after": "Hesabın kilidi {{ minutes }} dakika sonra otomatik olarak açılır.",
+  "To unlock now, switch to Suspended and back to Active before saving.": "Hesabın kilidini hemen açmak için kaydetmeden önce durumu “Askıda” olarak değiştirip tekrar “Aktif” yapın.",
   "Waiting for the file lock to be released…": "Dosya kilidinin kaldırılması bekleniyor…",
   "Unable to rename user space": "Kullanıcı alanı yeniden adlandırılamıyor",
   "Unable to delete user space": "Kullanıcı alanı silinemiyor",

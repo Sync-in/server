@@ -517,6 +517,8 @@
   "suspended": "приостановлен",
   "locked": "заблокирован",
   "Temporarily locked": "Временно заблокирован",
+  "account_unlock_after": "Аккаунт автоматически разблокируется через {{ minutes }} мин.",
+  "To unlock now, switch to Suspended and back to Active before saving.": "Чтобы разблокировать аккаунт сейчас, перед сохранением установите статус «Приостановлен», а затем верните статус «Активен».",
   "Waiting for the file lock to be released…": "Ожидание снятия блокировки файла…",
   "Unable to rename user space": "Не удалось переименовать пользовательское пространство",
   "Unable to delete user space": "Не удалось удалить пользовательское пространство",

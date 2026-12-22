@@ -517,6 +517,8 @@
   "suspended": "suspendita",
   "locked": "ŝlosita",
   "Temporarily locked": "Provizore ŝlosita",
+  "account_unlock_after": "La konto aŭtomate malŝlosiĝas post {{ minutes }} minutoj.",
+  "To unlock now, switch to Suspended and back to Active before saving.": "Por malŝlosi la konton tuj, ŝanĝu la staton al «Suspendita» kaj poste reen al «Aktiva» antaŭ ol konservi.",
   "Waiting for the file lock to be released…": "Atendante malŝloson de la dosiero…",
   "Unable to rename user space": "Ne eblas renomi uzantspacon",
   "Unable to delete user space": "Ne eblas forigi uzantspacon",

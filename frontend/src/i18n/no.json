@@ -517,6 +517,8 @@
   "suspended": "suspendert",
   "locked": "låst",
   "Temporarily locked": "Midlertidig låst",
+  "account_unlock_after": "Kontoen låses opp automatisk etter {{ minutes }} minutter.",
+  "To unlock now, switch to Suspended and back to Active before saving.": "For å låse opp kontoen nå, sett statusen til «Suspendert» og deretter tilbake til «Aktiv» før du lagrer.",
   "Waiting for the file lock to be released…": "Venter på at fillåsen oppheves…",
   "Unable to rename user space": "Kan ikke gi brukerområdet nytt navn",
   "Unable to delete user space": "Kan ikke slette brukerområdet",

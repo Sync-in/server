@@ -517,6 +517,8 @@
   "suspended": "toʻxtatilgan",
   "locked": "qulflangan",
   "Temporarily locked": "Vaqtincha qulflangan",
+  "account_unlock_after": "Hisob {{ minutes }} daqiqadan soʻng avtomatik ravishda qulfdan chiqariladi.",
+  "To unlock now, switch to Suspended and back to Active before saving.": "Hisobni hozir qulfdan chiqarish uchun saqlashdan oldin holatni «Toʻxtatilgan»ga oʻzgartiring, keyin yana «Faol»ga qaytaring.",
   "Waiting for the file lock to be released…": "Fayl blokirovkasi olib tashlanishi kutilmoqda…",
   "Unable to rename user space": "Foydalanuvchi makoni nomini oʻzgartirib boʻlmadi",
   "Unable to delete user space": "Foydalanuvchi makonini oʻchirib boʻlmadi",

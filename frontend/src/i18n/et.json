@@ -517,6 +517,8 @@
   "suspended": "peatatud",
   "locked": "lukustatud",
   "Temporarily locked": "Ajutiselt lukustatud",
+  "account_unlock_after": "Konto lukustus kaob automaatselt {{ minutes }} minuti möödudes.",
+  "To unlock now, switch to Suspended and back to Active before saving.": "Konto kohe avamiseks määra olekuks „Peatatud” ja sea see enne salvestamist tagasi olekusse „Aktiivne”.",
   "Waiting for the file lock to be released…": "Oodatakse faili lukustuse vabastamist…",
   "Unable to rename user space": "Kasutaja ruumi ei saa ümber nimetada",
   "Unable to delete user space": "Kasutaja ruumi ei saa kustutada",

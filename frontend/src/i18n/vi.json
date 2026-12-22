@@ -517,6 +517,8 @@
   "suspended": "bị tạm ngưng",
   "locked": "bị khóa",
   "Temporarily locked": "Bị khóa tạm thời",
+  "account_unlock_after": "Tài khoản sẽ tự động mở khóa sau {{ minutes }} phút.",
+  "To unlock now, switch to Suspended and back to Active before saving.": "Để mở khóa ngay, hãy chuyển trạng thái sang “Bị tạm ngưng”, rồi chuyển lại sang “Đang hoạt động” trước khi lưu.",
   "Waiting for the file lock to be released…": "Đang chờ mở khóa tệp…",
   "Unable to rename user space": "Không thể đổi tên không gian người dùng",
   "Unable to delete user space": "Không thể xóa không gian người dùng",

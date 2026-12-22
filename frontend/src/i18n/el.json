@@ -517,6 +517,8 @@
   "suspended": "σε αναστολή",
   "locked": "κλειδωμένος",
   "Temporarily locked": "Προσωρινά κλειδωμένος",
+  "account_unlock_after": "Ο λογαριασμός ξεκλειδώνεται αυτόματα μετά από {{ minutes }} λεπτά.",
+  "To unlock now, switch to Suspended and back to Active before saving.": "Για να ξεκλειδώσετε τον λογαριασμό τώρα, αλλάξτε την κατάστασή του σε «Σε αναστολή» και έπειτα ξανά σε «Ενεργός» πριν από την αποθήκευση.",
   "Waiting for the file lock to be released…": "Αναμονή για το ξεκλείδωμα του αρχείου…",
   "Unable to rename user space": "Δεν είναι δυνατή η μετονομασία του χώρου χρήστη",
   "Unable to delete user space": "Δεν είναι δυνατή η διαγραφή του χώρου χρήστη",
