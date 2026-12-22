@@ -1,4 +1,6 @@
-import { XMLBuilder, XMLParser, XMLValidator } from 'fast-xml-parser'
+import XMLBuilder from 'fast-xml-builder'
+import { XMLParser } from 'fast-xml-parser'
+import { SyntaxValidator } from 'fast-xml-validator'
 
 export const XML_NS_PREFIX = '@_'
 
@@ -28,8 +30,8 @@ const xmlBuilder = new XMLBuilder({
   suppressEmptyNode: true
 })
 
-export function xmlIsValid(content: string) {
-  return XMLValidator.validate(content)
+export function xmlValidate(content: string): void {
+  SyntaxValidator.validate(content, { multipleRoots: false })
 }
 
 export function xmlBuild(content: any): string {
