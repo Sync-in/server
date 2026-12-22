@@ -79,23 +79,29 @@ describe('WebDAV (e2e)', () => {
     expect(res.statusCode).toEqual(207)
   })
 
-  it('PROPFIND without a body => 207', async () => {
+  it.each([
+    { description: 'without a body', headers: {} },
+    { description: 'with a zero-length XML body', headers: { 'content-type': XML_CONTENT_TYPE, 'content-length': '0' } }
+  ])('PROPFIND $description returns the default properties', async ({ headers }) => {
     const res = await app.inject({
       method: 'PROPFIND',
       url: '/webdav',
-      headers: { authorization: auth, depth: '1' }
+      headers: { authorization: auth, depth: '1', ...headers }
     } as any)
     expect(res.statusCode).toBe(207)
+    expect(res.body).toContain('<D:displayname>')
   })
 
   it.each([
-    ['unclosed root element', '<propfind xmlns="DAV:"><allprop/>'],
-    ['multiple root elements', '<propfind xmlns="DAV:"><allprop/></propfind><propfind/>']
-  ])('PROPFIND with %s => 400', async (_description, body) => {
+    ['whitespace-only body', ' ', XML_CONTENT_TYPE],
+    ['unclosed root element', '<propfind xmlns="DAV:"><allprop/>', XML_CONTENT_TYPE],
+    ['multiple root elements', '<propfind xmlns="DAV:"><allprop/></propfind><propfind/>', XML_CONTENT_TYPE],
+    ['an empty JSON string', '""', 'application/json']
+  ])('PROPFIND with %s => 400', async (_description, body, contentType) => {
     const res = await app.inject({
       method: 'PROPFIND',
       url: '/webdav',
-      headers: { authorization: auth, 'content-type': XML_CONTENT_TYPE, depth: '1' },
+      headers: { authorization: auth, 'content-type': contentType, depth: '1' },
       body
     } as any)
     expect(res.statusCode).toBe(400)
@@ -137,6 +143,19 @@ describe('WebDAV (e2e)', () => {
       const token = Array.isArray(returnedLockToken) ? returnedLockToken[0] : returnedLockToken
       if (typeof token !== 'string' || !token) throw new Error('LOCK response did not provide a lock token')
       lockToken = token
+
+      const lockRefreshRes = await app.inject({
+        method: 'LOCK',
+        url: collectionPath,
+        headers: {
+          authorization: auth,
+          'content-type': XML_CONTENT_TYPE,
+          'content-length': '0',
+          if: `(${lockToken})`,
+          timeout: 'Second-120'
+        }
+      } as any)
+      expect(lockRefreshRes.statusCode, 'LOCK refresh with a zero-length XML body').toBe(200)
 
       const lockDiscoveryRes = await app.inject({
         method: 'PROPFIND',

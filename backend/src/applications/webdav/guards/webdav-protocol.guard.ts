@@ -74,7 +74,7 @@ export class WebDAVProtocolGuard implements CanActivate {
   }
 
   private parseBody(req: FastifyDAVRequest) {
-    if (req.body == null) {
+    if (req.body == null || (req.body.length === 0 && Buffer.isBuffer(req.body))) {
       if (!ALLOW_EMPTY_BODY_METHODS.includes(req.method)) {
         throw new HttpException('Missing XML body', HttpStatus.BAD_REQUEST)
       }
