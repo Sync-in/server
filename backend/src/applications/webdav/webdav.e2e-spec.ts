@@ -79,6 +79,28 @@ describe('WebDAV (e2e)', () => {
     expect(res.statusCode).toEqual(207)
   })
 
+  it('PROPFIND without a body => 207', async () => {
+    const res = await app.inject({
+      method: 'PROPFIND',
+      url: '/webdav',
+      headers: { authorization: auth, depth: '1' }
+    } as any)
+    expect(res.statusCode).toBe(207)
+  })
+
+  it.each([
+    ['unclosed root element', '<propfind xmlns="DAV:"><allprop/>'],
+    ['multiple root elements', '<propfind xmlns="DAV:"><allprop/></propfind><propfind/>']
+  ])('PROPFIND with %s => 400', async (_description, body) => {
+    const res = await app.inject({
+      method: 'PROPFIND',
+      url: '/webdav',
+      headers: { authorization: auth, 'content-type': XML_CONTENT_TYPE, depth: '1' },
+      body
+    } as any)
+    expect(res.statusCode).toBe(400)
+  })
+
   describe('collection locks without inheritance', () => {
     const collectionPath = `/webdav/personal/test-collection-lock-${randomUUID()}`
     let lockToken: string | undefined

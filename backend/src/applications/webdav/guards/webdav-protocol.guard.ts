@@ -20,7 +20,7 @@ import { IfHeader } from '../interfaces/if-header.interface.js'
 import { FastifyDAVPendingRequest, FastifyDAVRequest } from '../interfaces/webdav.interface.js'
 import { parseIfHeader } from '../utils/if-header.js'
 import { PROPFIND_ALL_PROP } from '../utils/webdav.js'
-import { xmlIsValid, xmlParse } from '../utils/xml.js'
+import { xmlParse, xmlValidate } from '../utils/xml.js'
 
 @Injectable()
 export class WebDAVProtocolGuard implements CanActivate {
@@ -74,27 +74,21 @@ export class WebDAVProtocolGuard implements CanActivate {
   }
 
   private parseBody(req: FastifyDAVRequest) {
-    let valid: true | { err: { code?: string; msg: string; line: number; col: number } }
+    if (req.body == null) {
+      if (!ALLOW_EMPTY_BODY_METHODS.includes(req.method)) {
+        throw new HttpException('Missing XML body', HttpStatus.BAD_REQUEST)
+      }
+      req.dav.body = null
+      return true
+    }
     try {
-      valid = xmlIsValid(req.body.toString())
+      xmlValidate(req.body.toString())
     } catch (e) {
       const code = e !== null && typeof e === 'object' && 'code' in e && typeof e.code === 'string' ? e.code : undefined
-      valid = {
-        err: {
-          code,
-          msg: `Invalid body content: ${toErrorMessage(e)}`,
-          line: 0,
-          col: 0
-        }
-      }
+      const message = toErrorMessage(e)
+      throw new HttpException(code ? `${code} : ${message}` : `Invalid body content: ${message}`, HttpStatus.BAD_REQUEST)
     }
-    if (valid === true) {
-      req.dav.body = xmlParse(req.body)
-    } else if (valid.err.code === undefined && ALLOW_EMPTY_BODY_METHODS.indexOf(req.method) > -1) {
-      req.dav.body = null
-    } else {
-      throw new HttpException(`${valid.err.code} : ${valid.err.msg}`, HttpStatus.BAD_REQUEST)
-    }
+    req.dav.body = xmlParse(req.body)
     return true
   }
 
