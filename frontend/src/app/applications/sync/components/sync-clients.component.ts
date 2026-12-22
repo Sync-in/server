@@ -13,7 +13,6 @@ import {
   LucideMapPin,
   LucidePencil,
   LucideRefreshCw,
-  LucideRotateCw,
   LucideTrash
 } from '@lucide/angular'
 import { L10N_LOCALE, L10nLocale, L10nTranslateDirective, L10nTranslatePipe } from 'angular-l10n'
@@ -62,7 +61,6 @@ export class SyncClientsComponent {
     LucideGitBranch,
     LucideAtSign,
     LucideClock,
-    LucideRotateCw,
     LucideCirclePlus,
     LucideMapPin,
     LucidePencil,
