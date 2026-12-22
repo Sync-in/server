@@ -44,8 +44,6 @@ export const shareParentSchema = z.object({
   alias: z.string().trim().min(1)
 })
 
-export type ShareParentDto = z.infer<typeof shareParentSchema>
-
 export const shareFileSchema = z.object({
   id: fileReferenceIdSchema.nullish(),
   ownerId: unsignedBigIntIdSchema.nullish(),
