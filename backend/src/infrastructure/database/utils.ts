@@ -6,22 +6,8 @@ import { MySqlQueryResult } from 'drizzle-orm/mysql2'
 import { DB_TOKEN_PROVIDER } from './constants.js'
 import * as schema from './schema.js'
 
-async function dbGetConnection(app: NestFastifyApplication | TestingModule, mode: 'pool' | 'client' = 'pool') {
+export async function dbCheckConnection(app: NestFastifyApplication | TestingModule) {
   const db: MySqlDatabase<any, any> = await app.resolve(DB_TOKEN_PROVIDER)
-  let connection: any = (db as any)['session'].client
-  if (mode === 'pool') {
-    connection = connection.pool
-  }
-  return { db, connection }
-}
-
-export async function dbCloseConnection(app: NestFastifyApplication | TestingModule, mode: 'pool' | 'client' = 'pool') {
-  const connection = (await dbGetConnection(app, mode)).connection
-  await connection.end()
-}
-
-export async function dbCheckConnection(app: NestFastifyApplication | TestingModule, mode: 'pool' | 'client' = 'pool') {
-  const db = (await dbGetConnection(app, mode)).db
   return Array.isArray(await db.execute(sql`select 1`))
 }
 

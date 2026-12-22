@@ -163,10 +163,15 @@ describe(FilesLockManager.name, () => {
     const firstFile = { ...dbFile, path: 'Docs/Caf\u00e9.txt' }
     const equivalentFile = { ...dbFile, path: 'docs/cafe\u0301.txt' }
     const canonicalStateKey = `${CACHE_LOCK_PREFIX}|ownerId:10|${CACHE_LOCK_NATIVE_SCOPE_SEGMENT}|path:docs/caf\u00e9.txt`
-    const [, lock] = await filesLockManager.create(user, firstFile, WEBDAV_APP_LOCK, DEPTH.RESOURCE)
+    await filesLockManager.create(user, firstFile, WEBDAV_APP_LOCK, DEPTH.RESOURCE, {
+      lockRoot: '/webdav/Docs/Caf%C3%A9.txt',
+      lockToken: 'token-1',
+      lockScope: LOCK_SCOPE.EXCLUSIVE
+    })
 
-    await expect(filesLockManager.refreshLockTimeout(equivalentFile, lock, 120)).resolves.toBe(true)
-    await expect(filesLockManager.removeLock(equivalentFile, lock)).resolves.toBe(true)
+    const [refreshed, lock] = await filesLockManager.refreshLockByToken(equivalentFile, 'token-1', 120, user.id)
+    expect(refreshed).toBe(true)
+    await expect(filesLockManager.removeLock(equivalentFile, lock!)).resolves.toBe(true)
     expect(cacheStore.has(canonicalStateKey)).toBe(false)
   })
 
@@ -296,19 +301,16 @@ describe(FilesLockManager.name, () => {
   })
 
   it('should fence refresh and deletion with lockId', async () => {
-    const currentLock = makeLock({ lockId: 'current-id' })
-    const staleLock = { ...currentLock, lockId: 'stale-id' }
+    const currentLock = makeLock({
+      options: { lockRoot: '/webdav/docs/file.txt', lockToken: 'token-1', lockScope: LOCK_SCOPE.EXCLUSIVE }
+    })
     setState(stateKey, [currentLock])
 
-    await expect(filesLockManager.refreshLockTimeout(dbFile, staleLock, 120)).resolves.toBe(false)
-    await expect(filesLockManager.removeLock(dbFile, staleLock)).resolves.toBe(false)
-    expect(cacheStore.get(stateKey)?.locks).toEqual([currentLock])
-
-    const handleBeforeRefresh = { ...currentLock }
-    await expect(filesLockManager.refreshLockTimeout(dbFile, currentLock, 120)).resolves.toBe(true)
-    expect(currentLock.lockId).not.toBe(handleBeforeRefresh.lockId)
-    await expect(filesLockManager.removeLock(dbFile, handleBeforeRefresh)).resolves.toBe(false)
-    await expect(filesLockManager.removeLock(dbFile, currentLock)).resolves.toBe(true)
+    const [refreshed, refreshedLock] = await filesLockManager.refreshLockByToken(dbFile, 'token-1', 120, user.id)
+    expect(refreshed).toBe(true)
+    await expect(filesLockManager.removeLock(dbFile, currentLock)).resolves.toBe(false)
+    expect(cacheStore.get(stateKey)?.locks).toEqual([refreshedLock])
+    await expect(filesLockManager.removeLock(dbFile, refreshedLock!)).resolves.toBe(true)
     expect(cacheStore.has(stateKey)).toBe(false)
   })
 
@@ -509,7 +511,6 @@ describe(FilesLockManager.name, () => {
     const child = makeLock({ key: `${stateKey}/a.txt|depth:0`, dbFilePath: 'docs/a.txt' })
 
     await expect(filesLockManager.removeLock({ ...dbFile, path: 'docs' }, child)).resolves.toBe(false)
-    await expect(filesLockManager.refreshLockTimeout(dbFile, child, 120)).resolves.toBe(false)
     expect(cache.compareAndSwap).not.toHaveBeenCalled()
   })
 
@@ -558,7 +559,7 @@ describe(FilesLockManager.name, () => {
     expect(cacheStore.get(childStateKey)?.locks).toEqual([child])
   })
 
-  it('should resolve tokens only on the exact requested path', async () => {
+  it('should resolve and refresh tokens only on the exact requested path', async () => {
     const parentStateKey = `${CACHE_LOCK_PREFIX}|ownerId:10|${CACHE_LOCK_NATIVE_SCOPE_SEGMENT}|path:docs`
     const lock = makeLock({
       dbFilePath: 'docs',
@@ -570,6 +571,8 @@ describe(FilesLockManager.name, () => {
 
     await expect(filesLockManager.getLockByToken('opaquelocktoken:t1', dbFile)).resolves.toBeNull()
     await expect(filesLockManager.getLockByToken('opaquelocktoken:t1', { ...dbFile, path: 'docs' })).resolves.toBe(lock)
+    await expect(filesLockManager.refreshLockByToken(dbFile, 'opaquelocktoken:t1', 120, user.id)).resolves.toEqual([false, null])
+    expect(cache.compareAndSwap).not.toHaveBeenCalled()
   })
 
   it('should ignore parent locks and enforce conflicts on the exact path', async () => {

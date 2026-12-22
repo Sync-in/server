@@ -10,7 +10,6 @@ import { PhotopeaConfigSchema } from './editors/photopea/photopea.config.js'
 
 export type FilesContentIndexingOCRConfig = z.output<typeof FilesContentIndexingOCRConfigSchema>
 export type FilesTrashRetentionConfig = z.output<typeof FilesTrashRetentionConfigSchema>
-export type FilesConfig = z.output<typeof FilesConfigSchema>
 
 const textByteSizeSchema = z.string().refine((value) => parseTextToBytes(value) !== undefined, { message: 'Invalid byte size' })
 const byteSizeSchema = z.union([integerNumberSchema, textByteSizeSchema]).transform(byteSizeToNumber)

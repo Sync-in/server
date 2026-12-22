@@ -149,10 +149,6 @@ export class FilesLockManager {
     return { remove: () => this.removeCapturedLocks(dbFile, exactLocks, descendantLocks) }
   }
 
-  async isLockedWithToken(token: string, dbFile: FileDBProps): Promise<FileLock | null> {
-    return this.getLockByToken(token, dbFile)
-  }
-
   async browseParentChildLocks(dbFile: FileDBProps): Promise<FileLockDiscovery> {
     const locks = await this.readLocks(this.getScopeStatePattern(dbFile))
     const lengthFilter = dbFile.path === '.' ? 1 : dbFile.path.split('/').length + 1
@@ -166,20 +162,6 @@ export class FilesLockManager {
 
   async browseLocks(dbFile: FileDBProps): Promise<FileLock[]> {
     return this.getLocksByPath(dbFile)
-  }
-
-  async refreshLockTimeout(dbFile: FileDBProps, lock: FileLock, ttl?: number): Promise<boolean> {
-    if (!this.isSamePath(lock.dbFilePath, dbFile.path)) return false
-    ttl = this.normalizeTTL(ttl)
-    const refreshedLock = await this.withState<FileLock | null>(dbFile, (locks) => {
-      const currentLock = locks.find((candidate) => candidate.key === lock.key && candidate.lockId === lock.lockId)
-      if (!currentLock) return { result: null }
-      const refreshed = this.refreshedLock(currentLock, ttl)
-      return { result: refreshed, nextLocks: this.replaceLock(locks, currentLock, refreshed) }
-    })
-    if (!refreshedLock) return false
-    Object.assign(lock, refreshedLock)
-    return true
   }
 
   async refreshLockByToken(dbFile: FileDBProps, token: string, ttl?: number, ownerId?: string): Promise<[succeeded: boolean, lock: FileLock | null]> {

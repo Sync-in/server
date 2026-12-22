@@ -1,5 +1,4 @@
 import {
-  analyzeTerms,
   genRegexPositiveAndNegativeTerms,
   genTermsPattern,
   likeSearchTermStartPattern,
@@ -39,35 +38,6 @@ describe('files search utilities', () => {
         [3, 'first'],
         [2, 'second']
       ])
-    })
-  })
-
-  describe(analyzeTerms.name, () => {
-    it('should return no terms for an empty or too short search', () => {
-      expect(analyzeTerms('')).toEqual([])
-      expect(analyzeTerms('a')).toEqual([])
-    })
-
-    it('should accept two-character CJK terms', () => {
-      expect(analyzeTerms('中文')).toEqual(['中文'])
-    })
-
-    it('should separate positive and negative terms', () => {
-      expect(analyzeTerms('+report -draft optional')).toEqual(['report', 'optional'])
-      expect(analyzeTerms('+report -draft optional', true)).toEqual(['draft'])
-    })
-
-    it('should remove boolean modifiers and trailing wildcards', () => {
-      expect(analyzeTerms('<report >draft ~lower *prefix file*')).toEqual(['report', 'draft', 'lower', 'prefix', 'file'])
-    })
-
-    it('should optionally escape regular expression characters', () => {
-      expect(analyzeTerms('file.txt')).toEqual(['file\\.txt'])
-      expect(analyzeTerms('file.txt', false, false)).toEqual(['file.txt'])
-    })
-
-    it('should not escape punctuation that is invalid in Unicode regular expressions', () => {
-      expect(analyzeTerms('euro-office')).toEqual(['euro-office'])
     })
   })
 
@@ -162,9 +132,11 @@ describe('files search utilities', () => {
         { rawValue: 'report', regexpValue: 'report', operator: 'required', requiresLike: false, quoted: false, wildcard: false },
         { rawValue: 'file', regexpValue: 'file', operator: 'optional', requiresLike: false, quoted: false, wildcard: true }
       ])
+      expect(parseSearchTerms('<report >draft ~lower *prefix').map(({ rawValue }) => rawValue)).toEqual(['report', 'draft', 'lower', 'prefix'])
     })
 
-    it('should ignore terms below the minimum length', () => {
+    it('should ignore empty searches and terms below the minimum length', () => {
+      expect(parseSearchTerms('')).toEqual([])
       expect(parseSearchTerms('+a valid')).toEqual([
         { rawValue: 'valid', regexpValue: 'valid', operator: 'optional', requiresLike: false, quoted: false, wildcard: false }
       ])

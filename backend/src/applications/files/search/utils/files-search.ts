@@ -48,12 +48,6 @@ export class MaxSortedList<T = string> {
   }
 }
 
-export function analyzeTerms(search: string, onlyAllowNegative = false, escapeForRegexp = true): string[] {
-  return parseSearchTerms(search)
-    .filter(({ operator }) => (onlyAllowNegative ? operator === 'excluded' : operator !== 'excluded'))
-    .map((term) => (escapeForRegexp ? term.regexpValue : term.rawValue))
-}
-
 export function genTermsPattern(terms: string[]): string {
   return terms.map((t) => genAccentInsensitiveRegexpPattern(t)).join('|')
 }
