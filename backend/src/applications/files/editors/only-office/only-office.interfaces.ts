@@ -51,10 +51,6 @@ export interface OnlyOfficeConfig {
       sharingSettings?: any[]
     }
     permissions?: {
-      /**
-       * @deprecated Deprecated since version 5.5, please add the onRequestRestore field instead.
-       */
-      changeHistory?: boolean
       chat?: boolean
       comment?: boolean
       commentGroups?: any

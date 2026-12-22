@@ -268,7 +268,6 @@ export class OnlyOfficeManager {
           permissions: {
             download: true,
             edit: canEdit,
-            changeHistory: false,
             comment: canEdit,
             fillForms: canEdit,
             print: true,
