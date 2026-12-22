@@ -23,23 +23,17 @@
   --circle-icon-fg: #{semantic-dark($tone, fg)};
 }
 
-.circle-icon,
-.circle-icon-sm,
 .circle-gray-icon,
 .circle-gray-icon-sm,
 .circle-primary-icon,
 .circle-primary-icon-sm,
-.circle-enabled-icon,
 .circle-purple-icon,
 .circle-purple-icon-sm,
-.circle-sync-icon,
 .circle-error-icon,
-.circle-error-icon-sm,
-.circle-disabled-icon {
+.circle-error-icon-sm {
   @include circle-icon-utility;
 }
 
-.circle-icon-sm,
 .circle-gray-icon-sm,
 .circle-primary-icon-sm,
 .circle-purple-icon-sm,
@@ -47,11 +41,8 @@
   @include circle-icon-sm-utility;
 }
 
-.circle-icon,
-.circle-icon-sm,
 .circle-gray-icon,
-.circle-gray-icon-sm,
-.circle-disabled-icon {
+.circle-gray-icon-sm {
   @include circle-icon-vars(
     semantic-tone('gray-dark'),
     semantic-ink('gray-dark', 88%),
@@ -61,8 +52,7 @@
 }
 
 .circle-primary-icon,
-.circle-primary-icon-sm,
-.circle-enabled-icon {
+.circle-primary-icon-sm {
   @include circle-icon-vars(
     semantic-tone('primary'),
     semantic-ink('primary', 86%)
@@ -77,40 +67,25 @@
   );
 }
 
-.circle-sync-icon {
-  @include circle-icon-vars(
-    semantic-tone('warning'),
-    #a35400
-  );
-}
-
 .circle-error-icon,
 .circle-error-icon-sm {
   @include circle-icon-vars(semantic-tone('danger'));
 }
 
 body.theme-dark {
-  .circle-icon,
-  .circle-icon-sm,
   .circle-gray-icon,
-  .circle-gray-icon-sm,
-  .circle-disabled-icon {
+  .circle-gray-icon-sm {
     @include circle-icon-dark-vars('gray-dark');
   }
 
   .circle-primary-icon,
-  .circle-primary-icon-sm,
-  .circle-enabled-icon {
+  .circle-primary-icon-sm {
     @include circle-icon-dark-vars('primary');
   }
 
   .circle-purple-icon,
   .circle-purple-icon-sm {
     @include circle-icon-dark-vars('purple');
-  }
-
-  .circle-sync-icon {
-    @include circle-icon-dark-vars('warning');
   }
 
   .circle-error-icon,

@@ -432,26 +432,12 @@
       background-color: darken($light-menu-item-hover-bg, 4%) !important;
     }
   }
-  .app-div-striped {
-    &:nth-of-type(even) {
-      background-color: $light-table-row-hover-bg;
-    }
-
-    &.selected {
-      background-color: $light-row-selected-bg !important;
-    }
-  }
   .list-group-item {
     background-color: lighten($gray-light, 10%);
     color: $custom-color;
   }
   .profile-page {
     background-color: $gray-lightest;
-  }
-  .user-groups-page {
-    .app-table > tbody {
-      background-color: $white;
-    }
   }
   .user-details {
     color: $black;
@@ -570,9 +556,6 @@
     }
   }
 
-  .small-box {
-    border-color: $gray-lighter;
-  }
   .nav-link {
     color: $body-color;
     background-color: $light-nav-bg;
@@ -590,26 +573,8 @@
       color: $muted;
     }
   }
-  .box-transparent {
-    background-color: $gray-lightest;
-    border-color: $gray-lighter;
-    box-shadow: 0 12px 26px $light-box-transparent-shadow-color;
-
-    > .box-header {
-      background: $theme-light-panel-alt-bg;
-      border-bottom-color: $gray-lighter;
-    }
-
-    .box-body {
-      background-color: $white;
-    }
-
-  }
   .bg-theme {
     background-color: darken($gray-lighter, 3%);
-  }
-  .bg-theme-alt {
-    background-color: $gray-lightest !important;
   }
   .text-bg-light {
     background-color: $white !important;

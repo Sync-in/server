@@ -1,7 +1,7 @@
 import { HttpErrorResponse } from '@angular/common/http'
 import { Component, computed, HostListener, inject, Input, OnInit, signal } from '@angular/core'
 import { LucideDynamicIcon, LucideLock, LucideLockOpen } from '@lucide/angular'
-import { L10N_LOCALE, L10nLocale, L10nTranslateDirective } from 'angular-l10n'
+import { L10nTranslateDirective } from 'angular-l10n'
 import { firstValueFrom } from 'rxjs'
 import { LayoutService } from '../../../../layout/layout.service'
 import { StoreService } from '../../../../store/store.service'
@@ -18,7 +18,6 @@ import { FileLockFormatPipe } from '../utils/file-lock.utils'
 })
 export class FilesLockDialogComponent implements OnInit {
   @Input({ required: true }) file: FileModel
-  protected readonly locale = inject<L10nLocale>(L10N_LOCALE)
   protected layout = inject(LayoutService)
   protected readonly icons = { LucideLock, LucideLockOpen }
   protected readonly submitted = signal(false)

@@ -8,7 +8,6 @@
   "license": "AGPL-3.0-or-later",
   "private": true,
   "scripts": {
-    "prewatch": "NODE_ENV=development npm run prebuild",
     "prebuild": "node scripts/prebuild.mjs",
     "prebuild:dev": "NODE_ENV=development npm run prebuild",
     "postbuild": "node scripts/postbuild.mjs",

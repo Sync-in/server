@@ -1,4 +1,3 @@
-export const allSpecialCharacters = new RegExp(/[!@#$%^&*()~`,.?":{}|<>_+-]/g)
 export const quotaRegexp = new RegExp('\\s*(\\d+)\\s*(MB|GB|TB).*', 'i')
 export const validHttpSchemaRegexp = /^https?:\/\//
 

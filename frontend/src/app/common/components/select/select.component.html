@@ -13,20 +13,29 @@
       <span (click)="matchClick($event)" class="ui-select-toggle no-select" style="outline: 0" tabindex="-1">
         @if (activeState(); as selectedOption) {
           <span [class.ui-select-allow-clear]="allowClear()" class="ui-select-match-text w-100">
-            <ng-container *ngTemplateOutlet="customTemplateSelect() || DefaultSelect; context: {active: selectedOption}"></ng-container>
+            <div class="d-flex align-items-center">
+              <span class="ui-icon circle-primary-icon me-2">
+                <svg [lucideIcon]="itemIcon()"></svg>
+              </span>
+              <div class="d-flex flex-column text-truncate">
+                <span class="text-truncate">{{ selectedOption.name }}</span>
+                @if (selectedOption.description) {
+                  <span class="text-truncate fs-xs text-muted">{{ selectedOption.description }}</span>
+                }
+              </div>
+            </div>
           </span>
         } @else {
           <span class="ui-select-placeholder">{{ placeholder() }}</span>
         }
-        @if (allowClear() && activeState(); as selectedOption) {
-          <svg class="ui-select-clear-icon cursor-pointer me-2" (click)="removeClick(selectedOption, $event)" [lucideIcon]="xMarkIcon"></svg>
+        @if (allowClear() && activeState()) {
+          <svg class="ui-select-clear-icon cursor-pointer me-2" (click)="removeClick($event)" [lucideIcon]="xMarkIcon"></svg>
         }
         <i class="dropdown-toggle"></i>
       </span>
     </div>
   }
   @if (optionsOpened() && options().length > 0) {
-    <!-- options template -->
     <ul class="ui-select-choices dropdown-menu" role="menu">
       @for (o of options(); track $index) {
         <li role="menuitem">
@@ -34,41 +43,22 @@
                (mouseenter)="selectActive(o)"
                [class.active]="isActive(o)"
                class="ui-select-choices-row">
-            <ng-container *ngTemplateOutlet="customTemplateOptions() || DefaultOptions; context: {o: o, i: inputValue()}"></ng-container>
+            <button class="dropdown-item cursor-pointer" style="padding: 3px 5px" type="button">
+              <div class="d-flex align-items-center">
+                <span class="ui-icon circle-primary-icon me-2">
+                  <svg [lucideIcon]="itemIcon()"></svg>
+                </span>
+                <div class="d-flex flex-column text-truncate">
+                  <span class="text-truncate" [innerHTML]="o.name | highlight:inputValue()"></span>
+                  @if (o.description) {
+                    <span class="text-truncate fs-xs text-muted" [innerHTML]="o.description | highlight:inputValue()"></span>
+                  }
+                </div>
+              </div>
+            </button>
           </div>
         </li>
       }
     </ul>
   }
 </div>
-
-<!--Templates-->
-<ng-template #DefaultSelect let-active="active">
-  <div class="d-flex align-items-center">
-    <span class="ui-icon circle-primary-icon me-2">
-      <svg [lucideIcon]="itemIcon()"></svg>
-    </span>
-    <div class="d-flex flex-column text-truncate">
-      <span class="text-truncate">{{ active.name }}</span>
-      @if (active.description) {
-        <span class="text-truncate fs-xs text-muted">{{ active.description }}</span>
-      }
-    </div>
-  </div>
-</ng-template>
-<ng-template #DefaultOptions let-i="i" let-o="o">
-  <button class="dropdown-item cursor-pointer" style="padding: 3px 5px" type="button">
-    <div class="d-flex align-items-center">
-      <span class="ui-icon circle-primary-icon me-2">
-        <svg [lucideIcon]="itemIcon()"></svg>
-      </span>
-      <div class="d-flex flex-column text-truncate">
-        <span class="text-truncate" [innerHTML]="o.name | highlight:i"></span>
-        @if (o.description) {
-          <span class="text-truncate fs-xs text-muted" [innerHTML]="o.description | highlight:i"></span>
-        }
-      </div>
-    </div>
-  </button>
-</ng-template>
-<!--End Templates-->

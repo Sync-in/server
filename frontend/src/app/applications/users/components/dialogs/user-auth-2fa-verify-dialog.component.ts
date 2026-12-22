@@ -4,7 +4,7 @@ import { FormGroup, ReactiveFormsModule, UntypedFormBuilder, Validators } from '
 import { LucideDynamicIcon, LucideKeyRound, LucideLock } from '@lucide/angular'
 import { USER_PASSWORD_MIN_LENGTH } from '@sync-in-server/backend/src/applications/users/constants/user'
 import { TWO_FA_CODE_LENGTH, TWO_FA_HEADER_CODE, TWO_FA_HEADER_PASSWORD } from '@sync-in-server/backend/src/authentication/constants/auth'
-import { L10N_LOCALE, L10nLocale, L10nTranslateDirective } from 'angular-l10n'
+import { L10nTranslateDirective } from 'angular-l10n'
 import { InputPasswordComponent } from '../../../../common/components/input-password.component'
 import { AutofocusDirective } from '../../../../common/directives/auto-focus.directive'
 import { LayoutService } from '../../../../layout/layout.service'
@@ -22,7 +22,6 @@ export class UserAuth2FaVerifyDialogComponent implements OnInit {
   protected readonly hasError = signal<any>(null)
   protected readonly icons = { LucideKeyRound, LucideLock }
   protected readonly twoFaCodelength = TWO_FA_CODE_LENGTH
-  protected readonly locale = inject<L10nLocale>(L10N_LOCALE)
   protected twoFaForm: FormGroup
   private readonly fb = inject(UntypedFormBuilder)
   private readonly layout = inject(LayoutService)

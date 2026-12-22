@@ -63,7 +63,7 @@
             <div class="card dialog-tab-card mt-2">
               <div class="card-body p-2 d-flex flex-column gap-2">
                 <div class="d-flex flex-column align-items-start">
-                  <app-storage-quota [(quota)]="currentShare.storageQuota" [fullWidth]="true" class="w-100 mb-3"></app-storage-quota>
+                  <app-storage-quota [(quota)]="currentShare.storageQuota" class="w-100 mb-3"></app-storage-quota>
                 </div>
                 @if (currentShare.storageUsage || currentShare.storageQuota) {
                   <div class="d-flex flex-column mb-3">

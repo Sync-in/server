@@ -37,22 +37,6 @@
 }
 
 
-.avatar-sm {
-  @extend .avatar;
-
-  .avatar-img {
-    width: 28px;
-    height: 28px;
-  }
-
-  .avatar-available {
-    width: 9px;
-    height: 9px;
-  }
-
-}
-
-
 .avatar-lg {
   @extend .avatar;
 

@@ -1,18 +1,4 @@
-import { NgTemplateOutlet } from '@angular/common'
-import {
-  Component,
-  DestroyRef,
-  effect,
-  ElementRef,
-  forwardRef,
-  inject,
-  input,
-  linkedSignal,
-  OnInit,
-  output,
-  signal,
-  TemplateRef
-} from '@angular/core'
+import { Component, DestroyRef, effect, ElementRef, forwardRef, inject, input, linkedSignal, OnInit, output, signal } from '@angular/core'
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop'
 import { ControlValueAccessor, NG_VALUE_ACCESSOR } from '@angular/forms'
 import type { LucideIcon } from '@lucide/angular'
@@ -27,7 +13,7 @@ import { SelectItem } from './select.model'
   selector: 'app-select',
   templateUrl: 'select.component.html',
   styleUrls: ['select.component.scss'],
-  imports: [OffClickDirective, HighlightPipe, LucideDynamicIcon, NgTemplateOutlet],
+  imports: [OffClickDirective, HighlightPipe, LucideDynamicIcon],
   providers: [
     {
       provide: NG_VALUE_ACCESSOR,
@@ -39,8 +25,6 @@ import { SelectItem } from './select.model'
 export class SelectComponent implements OnInit, ControlValueAccessor {
   public element: ElementRef = inject(ElementRef)
   readonly searchFunction = input.required<(search: string) => any>()
-  readonly customTemplateOptions = input<TemplateRef<any> | null>(null)
-  readonly customTemplateSelect = input<TemplateRef<any> | null>(null)
   readonly itemIcon = input<LucideIcon>(LucideCircleQuestionMark)
   readonly allowClear = input(true)
   readonly disabled = input(false)
@@ -50,10 +34,6 @@ export class SelectComponent implements OnInit, ControlValueAccessor {
   readonly nameField = input('name')
   readonly descriptionField = input('description')
   readonly data = output<any>()
-  readonly selected = output<any>()
-  readonly removed = output<any>()
-  readonly typed = output<any>()
-  readonly opened = output<any>()
   protected xMarkIcon = LucideX
   readonly options = signal<SelectItem[]>([])
   public itemObjects: SelectItem[] = []
@@ -134,7 +114,7 @@ export class SelectComponent implements OnInit, ControlValueAccessor {
       const el: any = this.element.nativeElement.querySelector('div.ui-select-container > input')
       if (!el.value || el.value.length <= 0) {
         if (this.activeState()) {
-          this.remove(this.activeState())
+          this.remove()
         }
         e.preventDefault()
       }
@@ -149,7 +129,7 @@ export class SelectComponent implements OnInit, ControlValueAccessor {
     // del
     if (!isUpMode && e.keyCode === 46) {
       if (this.activeState()) {
-        this.remove(this.activeState())
+        this.remove()
       }
       e.preventDefault()
     }
@@ -190,7 +170,7 @@ export class SelectComponent implements OnInit, ControlValueAccessor {
     const target = e.target || e.srcElement
     if (target) {
       this.inputValue.set(target.value)
-      this.doEvent('typed', this.inputValue() || ' ')
+      this.queueSearch(this.inputValue() || ' ')
     } else {
       this.open()
     }
@@ -198,29 +178,19 @@ export class SelectComponent implements OnInit, ControlValueAccessor {
 
   ngOnInit() {
     this.behavior = new GenericBehavior(this)
-    this.doEvent('typed', ' ')
+    this.queueSearch(' ')
   }
 
-  remove(item: SelectItem) {
+  remove() {
     if (this.disabled() === true) {
       return
     }
     this.setActive(null, this.idField(), this.nameField(), this.descriptionField())
     this.data.emit(this.activeState())
-    this.doEvent('removed', item)
-    this.inputValue.set('')
-    this.doEvent('typed', ' ')
-  }
-
-  doEvent(type: 'typed' | 'removed' | 'selected', value: any) {
-    if (this[type] && value) {
-      this[type].emit(value)
-      if (type === 'typed') this.typedSearch.next(value)
-    }
     this.onTouched()
-    if (type === 'selected' || type === 'removed') {
-      this.onChange(this.activeState())
-    }
+    this.onChange(this.activeState())
+    this.inputValue.set('')
+    this.queueSearch(' ')
   }
 
   clickedOutside() {
@@ -287,9 +257,9 @@ export class SelectComponent implements OnInit, ControlValueAccessor {
     return this.activeOption().id === value.id
   }
 
-  removeClick(value: SelectItem, event: any) {
+  removeClick(event: Event) {
     event.stopPropagation()
-    this.remove(value)
+    this.remove()
   }
 
   focusToInput(value = '') {
@@ -312,10 +282,16 @@ export class SelectComponent implements OnInit, ControlValueAccessor {
     }
     this.setActive(value, this.idField(), this.nameField(), this.descriptionField())
     this.data.emit(this.activeState())
-    this.doEvent('selected', value)
+    this.onTouched()
+    this.onChange(this.activeState())
     this.hideOptions()
     this.focusToInput(value.name)
     this.element.nativeElement.querySelector('.ui-select-container').focus()
+  }
+
+  private queueSearch(search: string) {
+    this.typedSearch.next(search)
+    this.onTouched()
   }
 
   private doSearch(search: string) {
@@ -353,7 +329,6 @@ export class SelectComponent implements OnInit, ControlValueAccessor {
   private setOptionsOpened(value: boolean) {
     if (this.destroyRef.destroyed || this.optionsOpened() === value) return
     this.optionsOpened.set(value)
-    this.opened.emit(value)
   }
 }
 
@@ -389,7 +364,7 @@ export class GenericBehavior {
     this.ensureHighlightVisible()
   }
 
-  ensureHighlightVisible(optionsMap: Map<string, number> = void 0) {
+  ensureHighlightVisible() {
     const container = this.actor.element.nativeElement.querySelector('.ui-select-choices-content')
     if (!container) {
       return
@@ -398,7 +373,7 @@ export class GenericBehavior {
     if (choices.length < 1) {
       return
     }
-    const activeIndex = this.getActiveIndex(optionsMap)
+    const activeIndex = this.actor.options().indexOf(this.actor.activeOption())
     if (activeIndex < 0) {
       return
     }
@@ -421,13 +396,5 @@ export class GenericBehavior {
       this.actor.activeOption.set(this.actor.options()[0])
       this.ensureHighlightVisible()
     }
-  }
-
-  private getActiveIndex(optionsMap: Map<string, number> = void 0): number {
-    let ai = this.actor.options().indexOf(this.actor.activeOption())
-    if (ai < 0 && optionsMap !== void 0) {
-      ai = optionsMap.get(this.actor.activeOption().id)
-    }
-    return ai
   }
 }
