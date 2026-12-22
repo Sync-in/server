@@ -517,6 +517,8 @@
   "suspended": "тоқтатылған",
   "locked": "құлыпталған",
   "Temporarily locked": "Уақытша құлыпталған",
+  "account_unlock_after": "Тіркелгінің құлпы {{ minutes }} минуттан кейін автоматты түрде ашылады.",
+  "To unlock now, switch to Suspended and back to Active before saving.": "Тіркелгіні қазір ашу үшін, сақтау алдында күйін «Тоқтатылған» күйіне өзгертіңіз, содан кейін оны қайтадан «Белсенді» күйіне ауыстырыңыз.",
   "Waiting for the file lock to be released…": "Файл құлпының ашылуы күтілуде…",
   "Unable to rename user space": "Пайдаланушы кеңістігінің атын өзгерту мүмкін емес",
   "Unable to delete user space": "Пайдаланушы кеңістігін жою мүмкін емес",

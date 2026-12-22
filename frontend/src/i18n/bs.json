@@ -517,6 +517,8 @@
   "suspended": "obustavljen",
   "locked": "zaključan",
   "Temporarily locked": "Privremeno zaključan",
+  "account_unlock_after": "Nalog se automatski otključava nakon {{ minutes }} min.",
+  "To unlock now, switch to Suspended and back to Active before saving.": "Da odmah otključate nalog, promijenite status u „Obustavljen“, pa ga vratite na „Aktivan“ prije spremanja.",
   "Waiting for the file lock to be released…": "Čeka se otključavanje datoteke…",
   "Unable to rename user space": "Nije moguće preimenovati korisnički prostor",
   "Unable to delete user space": "Nije moguće izbrisati korisnički prostor",

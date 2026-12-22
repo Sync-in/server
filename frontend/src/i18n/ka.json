@@ -517,6 +517,8 @@
   "suspended": "შეჩერებული",
   "locked": "ჩაკეტილი",
   "Temporarily locked": "დროებით ჩაკეტილი",
+  "account_unlock_after": "ანგარიში ავტომატურად განიბლოკება {{ minutes }} წუთის შემდეგ.",
+  "To unlock now, switch to Suspended and back to Active before saving.": "ანგარიშის ახლავე განსაბლოკად შენახვამდე აირჩიეთ სტატუსი „შეჩერებული“, შემდეგ კი ისევ „აქტიური“.",
   "Waiting for the file lock to be released…": "ფაილის განბლოკვის მოლოდინშია…",
   "Unable to rename user space": "მომხმარებლის სივრცისთვის სახელის გადარქმევა ვერ მოხერხდა",
   "Unable to delete user space": "მომხმარებლის სივრცის წაშლა ვერ მოხერხდა",

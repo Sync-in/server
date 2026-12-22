@@ -517,6 +517,8 @@
   "suspended": "suspendat",
   "locked": "blocat",
   "Temporarily locked": "Blocat temporar",
+  "account_unlock_after": "Contul se deblochează automat după {{ minutes }} min.",
+  "To unlock now, switch to Suspended and back to Active before saving.": "Pentru a debloca acum contul, schimbați starea în „Suspendat”, apoi reveniți la „Activ” înainte de a salva.",
   "Waiting for the file lock to be released…": "Se așteaptă deblocarea fișierului…",
   "Unable to rename user space": "Spațiul utilizatorului nu poate fi redenumit",
   "Unable to delete user space": "Spațiul utilizatorului nu poate fi șters",

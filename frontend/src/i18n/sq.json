@@ -517,6 +517,8 @@
   "suspended": "i pezulluar",
   "locked": "i kyçur",
   "Temporarily locked": "I kyçur përkohësisht",
+  "account_unlock_after": "Llogaria zhbllokohet automatikisht pas {{ minutes }} minutash.",
+  "To unlock now, switch to Suspended and back to Active before saving.": "Për ta zhbllokuar llogarinë tani, kalojeni statusin në «I pezulluar» dhe pastaj sërish në «Aktiv» para se ta ruani.",
   "Waiting for the file lock to be released…": "Në pritje të zhbllokimit të skedarit…",
   "Unable to rename user space": "Hapësira e përdoruesit nuk mund të riemërtohet",
   "Unable to delete user space": "Hapësira e përdoruesit nuk mund të fshihet",

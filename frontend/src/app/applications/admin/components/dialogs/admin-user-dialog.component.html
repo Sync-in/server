@@ -214,7 +214,9 @@
                    (click)="toggleAccountSetting('isActive')">
                 <div class="card-body p-2">
                   <div class="d-flex align-items-center form-check form-switch cursor-pointer mb-0">
-                    <input class="form-check-input" formControlName="isActive" id="isActive" type="checkbox" (click)="$event.stopPropagation()">
+                    <input class="form-check-input" formControlName="isActive" id="isActive" type="checkbox"
+                           [attr.aria-describedby]="user?.isTemporarilyLocked ? 'adminUserLockHelp' : null"
+                           (click)="$event.stopPropagation()">
                     <label class="form-label form-check-label mb-0 ms-2" for="isActive" [class.text-danger]="!userForm.value.isActive"
                            (click)="$event.stopPropagation()">
                       {{ (userForm.value.isActive ? 'active' : 'suspended') | translate:locale.language | titlecase }}
@@ -223,7 +225,13 @@
                 </div>
               </div>
               @if (user?.isTemporarilyLocked) {
-                <small class="text-danger" l10nTranslate>Temporarily locked</small>
+                <div id="adminUserLockHelp" class="d-flex flex-column gap-1">
+                  <small class="text-danger" l10nTranslate>Temporarily locked</small>
+                  <small class="text-muted">
+                    {{ 'account_unlock_after' | translate:locale.language:{ minutes: accountLockMinutes } }}
+                  </small>
+                  <small class="text-muted" l10nTranslate>To unlock now, switch to Suspended and back to Active before saving.</small>
+                </div>
               }
 
               <div class="card dialog-check-card dialog-check-card--interactive"

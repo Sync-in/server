@@ -517,6 +517,8 @@
   "suspended": "í bið",
   "locked": "læstur",
   "Temporarily locked": "Læstur tímabundið",
+  "account_unlock_after": "Læsing reikningsins fellur sjálfkrafa úr gildi eftir {{ minutes }} mínútur.",
+  "To unlock now, switch to Suspended and back to Active before saving.": "Til að aflæsa reikningnum strax skaltu breyta stöðunni í „Í bið“ og síðan aftur í „Virkur“ áður en þú vistar.",
   "Waiting for the file lock to be released…": "Bíð eftir að skráin verði aflæst…",
   "Unable to rename user space": "Ekki er hægt að endurnefna notandasvæðið",
   "Unable to delete user space": "Ekki er hægt að eyða notandasvæðinu",

@@ -517,6 +517,8 @@
   "suspended": "suspenso",
   "locked": "bloqueado",
   "Temporarily locked": "Bloqueado temporariamente",
+  "account_unlock_after": "A conta é desbloqueada automaticamente após {{ minutes }} minutos.",
+  "To unlock now, switch to Suspended and back to Active before saving.": "Para desbloquear a conta agora, altere o estado para «Suspenso» e volte a colocá-lo como «Ativo» antes de guardar.",
   "Waiting for the file lock to be released…": "A aguardar que o ficheiro seja desbloqueado…",
   "Unable to rename user space": "Não é possível renomear o espaço do usuário",
   "Unable to delete user space": "Não é possível excluir o espaço do usuário",

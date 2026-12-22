@@ -517,6 +517,8 @@
   "suspended": "opgeskort",
   "locked": "gesluit",
   "Temporarily locked": "Tydelik gesluit",
+  "account_unlock_after": "Die rekening word ná {{ minutes }} minute outomaties ontsluit.",
+  "To unlock now, switch to Suspended and back to Active before saving.": "Om die rekening nou te ontsluit, verander die status na “Opgeskort” en dan terug na “Aktief” voordat jy stoor.",
   "Waiting for the file lock to be released…": "Wag totdat die lêer ontsluit word…",
   "Unable to rename user space": "Kan nie gebruikersruimte hernoem nie",
   "Unable to delete user space": "Kan nie gebruikersruimte uitvee nie",

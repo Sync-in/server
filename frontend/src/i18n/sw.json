@@ -517,6 +517,8 @@
   "suspended": "imesimamishwa",
   "locked": "imefungwa",
   "Temporarily locked": "Imefungwa kwa muda",
+  "account_unlock_after": "Akaunti itafunguliwa kiotomatiki baada ya dakika {{ minutes }}.",
+  "To unlock now, switch to Suspended and back to Active before saving.": "Ili kufungua akaunti sasa, badili hali iwe «Imesimamishwa», kisha irudishe kuwa «Inatumika» kabla ya kuhifadhi.",
   "Waiting for the file lock to be released…": "Inasubiri kufuli ya faili iondolewe…",
   "Unable to rename user space": "Haiwezi kubadili jina la nafasi ya mtumiaji",
   "Unable to delete user space": "Haiwezi kufuta nafasi ya mtumiaji",

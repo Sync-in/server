@@ -517,6 +517,8 @@
   "suspended": "ar fionraí",
   "locked": "faoi ghlas",
   "Temporarily locked": "Faoi ghlas go sealadach",
+  "account_unlock_after": "Bainfear an glas go huathoibríoch tar éis {{ minutes }} nóiméad.",
+  "To unlock now, switch to Suspended and back to Active before saving.": "Chun an cuntas a dhíghlasáil anois, athraigh an stádas go “Ar fionraí” agus ansin ar ais go “Gníomhach” sula sábhálann tú.",
   "Waiting for the file lock to be released…": "Ag fanacht go ndíghlasálfar an comhad…",
   "Unable to rename user space": "Ní féidir spás an úsáideora a athainmniú",
   "Unable to delete user space": "Ní féidir spás an úsáideora a scriosadh",

@@ -517,6 +517,8 @@
   "suspended": "прыпынены",
   "locked": "заблакаваны",
   "Temporarily locked": "Часова заблакаваны",
+  "account_unlock_after": "Уліковы запіс аўтаматычна разблакуецца праз {{ minutes }} хв.",
+  "To unlock now, switch to Suspended and back to Active before saving.": "Каб разблакаваць уліковы запіс зараз, пераключыце стан на «Прыпынены», а потым зноў на «Актыўны» перад захаваннем.",
   "Waiting for the file lock to be released…": "Чакаем, пакуль з файла будзе знята блакіроўка…",
   "Unable to rename user space": "Немагчыма перайменаваць прастору карыстальніка",
   "Unable to delete user space": "Немагчыма выдаліць прастору карыстальніка",

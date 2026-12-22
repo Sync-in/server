@@ -517,6 +517,8 @@
   "suspended": "suspès",
   "locked": "bloquejat",
   "Temporarily locked": "Bloquejat temporalment",
+  "account_unlock_after": "El compte es desbloqueja automàticament al cap de {{ minutes }} minuts.",
+  "To unlock now, switch to Suspended and back to Active before saving.": "Per desbloquejar el compte ara, canvieu l’estat a «Suspès» i torneu-lo a posar a «Actiu» abans de desar els canvis.",
   "Waiting for the file lock to be released…": "S’està esperant que es desbloquegi el fitxer…",
   "Unable to rename user space": "No es pot reanomenar l'espai de l'usuari",
   "Unable to delete user space": "No es pot eliminar l'espai de l'usuari",

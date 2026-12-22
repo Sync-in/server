@@ -517,6 +517,8 @@
   "suspended": "අත්හිටුවා ඇත",
   "locked": "අගුළු දමා ඇත",
   "Temporarily locked": "තාවකාලිකව අගුළු දමා ඇත",
+  "account_unlock_after": "ගිණුම විනාඩි {{ minutes }}කට පසු ස්වයංක්‍රීයව අගුළු හරිනු ලැබේ.",
+  "To unlock now, switch to Suspended and back to Active before saving.": "ගිණුමේ අගුල දැන් හැරීමට, සුරැකීමට පෙර තත්ත්වය «අත්හිටුවා ඇත» වෙත මාරු කර නැවත «සක්‍රිය» වෙත මාරු කරන්න.",
   "Waiting for the file lock to be released…": "ගොනුවේ අගුල මුදා හරින තෙක් රැඳී සිටී…",
   "Unable to rename user space": "පරිශීලක අවකාශයේ නම වෙනස් කළ නොහැක",
   "Unable to delete user space": "පරිශීලක අවකාශය මකා දැමිය නොහැක",

@@ -517,6 +517,8 @@
   "suspended": "ຖືກລະງັບ",
   "locked": "ຖືກລັອກ",
   "Temporarily locked": "ຖືກລັອກຊົ່ວຄາວ",
+  "account_unlock_after": "ບັນຊີຈະຖືກປົດລັອກອັດຕະໂນມັດຫຼັງຈາກ {{ minutes }} ນາທີ.",
+  "To unlock now, switch to Suspended and back to Active before saving.": "ເພື່ອປົດລັອກບັນຊີຕອນນີ້ ໃຫ້ປ່ຽນສະຖານະເປັນ “ຖືກລະງັບ” ແລ້ວປ່ຽນກັບເປັນ “ເປີດໃຊ້ງານ” ກ່ອນບັນທຶກ.",
   "Waiting for the file lock to be released…": "ກຳລັງລໍຖ້າການປົດລັອກໄຟລ໌…",
   "Unable to rename user space": "ບໍ່ສາມາດປ່ຽນຊື່ພື້ນທີ່ຜູ້ໃຊ້ໄດ້",
   "Unable to delete user space": "ບໍ່ສາມາດລຶບພື້ນທີ່ຜູ້ໃຊ້ໄດ້",

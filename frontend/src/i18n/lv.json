@@ -517,6 +517,8 @@
   "suspended": "apturēts",
   "locked": "bloķēts",
   "Temporarily locked": "Īslaicīgi bloķēts",
+  "account_unlock_after": "Konts tiks automātiski atbloķēts pēc {{ minutes }} min.",
+  "To unlock now, switch to Suspended and back to Active before saving.": "Lai atbloķētu kontu tūlīt, pirms saglabāšanas iestatiet statusu uz „Apturēts“ un pēc tam atkal uz „Aktīvs“.",
   "Waiting for the file lock to be released…": "Gaida, līdz fails tiks atbloķēts…",
   "Unable to rename user space": "Nevar pārdēvēt lietotāja telpu",
   "Unable to delete user space": "Nevar dzēst lietotāja telpu",

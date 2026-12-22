@@ -517,6 +517,8 @@
   "suspended": "začasno ustavljen",
   "locked": "zaklenjen",
   "Temporarily locked": "Začasno zaklenjen",
+  "account_unlock_after": "Račun se samodejno odklene po {{ minutes }} minutah.",
+  "To unlock now, switch to Suspended and back to Active before saving.": "Če želite račun odkleniti takoj, pred shranjevanjem preklopite stanje na »Začasno ustavljen« in nato nazaj na »Aktiven«.",
   "Waiting for the file lock to be released…": "Čakanje na odklep datoteke…",
   "Unable to rename user space": "Uporabniškega prostora ni mogoče preimenovati",
   "Unable to delete user space": "Uporabniškega prostora ni mogoče izbrisati",

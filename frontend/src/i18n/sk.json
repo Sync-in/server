@@ -517,6 +517,8 @@
   "suspended": "pozastavený",
   "locked": "uzamknutý",
   "Temporarily locked": "Dočasne uzamknutý",
+  "account_unlock_after": "Účet sa automaticky odomkne po {{ minutes }} minútach.",
+  "To unlock now, switch to Suspended and back to Active before saving.": "Ak chcete účet odomknúť hneď, pred uložením prepnite stav na „Pozastavený“ a potom späť na „Aktívny“.",
   "Waiting for the file lock to be released…": "Čaká sa na odomknutie súboru…",
   "Unable to rename user space": "Používateľský priestor sa nepodarilo premenovať",
   "Unable to delete user space": "Používateľský priestor sa nepodarilo odstrániť",

@@ -517,6 +517,8 @@
   "suspended": "geschorst",
   "locked": "geblokkeerd",
   "Temporarily locked": "Tijdelijk geblokkeerd",
+  "account_unlock_after": "Het account wordt na {{ minutes }} minuten automatisch gedeblokkeerd.",
+  "To unlock now, switch to Suspended and back to Active before saving.": "Om het account direct te deblokkeren, zet u de status op ‘Geschorst’ en daarna weer op ‘Actief’ voordat u opslaat.",
   "Waiting for the file lock to be released…": "Wachten tot het bestand wordt ontgrendeld…",
   "Unable to rename user space": "Kan gebruikersruimte niet hernoemen",
   "Unable to delete user space": "Kan gebruikersruimte niet verwijderen",

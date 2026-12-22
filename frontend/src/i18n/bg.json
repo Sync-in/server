@@ -517,6 +517,8 @@
   "suspended": "спрян",
   "locked": "заключен",
   "Temporarily locked": "Временно заключен",
+  "account_unlock_after": "Профилът се отключва автоматично след {{ minutes }} мин.",
+  "To unlock now, switch to Suspended and back to Active before saving.": "За да отключите профила веднага, сменете състоянието на „Спрян“, след това го върнете на „Активен“, преди да запазите.",
   "Waiting for the file lock to be released…": "Изчаква се отключването на файла…",
   "Unable to rename user space": "Потребителското пространство не може да бъде преименувано",
   "Unable to delete user space": "Потребителското пространство не може да бъде изтрито",

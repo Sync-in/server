@@ -14,7 +14,13 @@ import {
   LucideUserRoundPlus,
   LucideUsersRound
 } from '@lucide/angular'
-import { USER_LOGIN_VALIDATION, USER_PERMISSION, USER_PERMS_SEP, USER_ROLE } from '@sync-in-server/backend/src/applications/users/constants/user'
+import {
+  USER_LOGIN_VALIDATION,
+  USER_PASSWORD_ATTEMPTS_LOCK_DURATION_MS,
+  USER_PERMISSION,
+  USER_PERMS_SEP,
+  USER_ROLE
+} from '@sync-in-server/backend/src/applications/users/constants/user'
 import type { CreateUserDto, UpdateUserDto } from '@sync-in-server/backend/src/applications/users/dto/create-or-update-user.dto'
 import type { SearchMembersDto } from '@sync-in-server/backend/src/applications/users/dto/search-members.dto'
 import type { TwoFaVerifyResult } from '@sync-in-server/backend/src/authentication/providers/two-fa/auth-two-fa.interfaces'
@@ -93,6 +99,7 @@ export class AdminUserDialogComponent implements OnInit {
     LucideLockOpen
   }
   protected readonly allNotifications = Object.values(USER_NOTIFICATION_TEXT)
+  protected readonly accountLockMinutes = USER_PASSWORD_ATTEMPTS_LOCK_DURATION_MS / 60_000
   protected readonly defaultPassword: string = this.layout.translateString(USER_PASSWORD_CHANGE_TEXT)
   protected readonly languages: string[] = this.layout.getLanguages(true)
   protected userForm: FormGroup<{

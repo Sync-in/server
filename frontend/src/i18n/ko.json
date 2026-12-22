@@ -517,6 +517,8 @@
   "suspended": "일시 중지됨",
   "locked": "잠김",
   "Temporarily locked": "일시적으로 잠김",
+  "account_unlock_after": "계정 잠금은 {{ minutes }}분 후 자동으로 해제됩니다.",
+  "To unlock now, switch to Suspended and back to Active before saving.": "지금 잠금을 해제하려면 저장하기 전에 상태를 ‘일시 중지됨’으로 바꿨다가 다시 ‘활성’으로 돌리세요.",
   "Waiting for the file lock to be released…": "파일 잠금이 해제되기를 기다리는 중…",
   "Unable to rename user space": "사용자 스페이스의 이름을 변경할 수 없습니다",
   "Unable to delete user space": "사용자 스페이스를 삭제할 수 없습니다",

@@ -517,6 +517,8 @@
   "suspended": "निलंबित",
   "locked": "लॉक किया गया",
   "Temporarily locked": "अस्थायी रूप से लॉक किया गया",
+  "account_unlock_after": "खाता {{ minutes }} मिनट बाद अपने आप अनलॉक हो जाएगा।",
+  "To unlock now, switch to Suspended and back to Active before saving.": "खाता अभी अनलॉक करने के लिए, स्थिति को पहले “निलंबित” करें, फिर वापस “सक्रिय” करें और उसके बाद सहेजें।",
   "Waiting for the file lock to be released…": "फ़ाइल का लॉक हटने की प्रतीक्षा है…",
   "Unable to rename user space": "उपयोगकर्ता स्पेस का नाम नहीं बदला जा सका",
   "Unable to delete user space": "उपयोगकर्ता स्पेस हटाया नहीं जा सका",

@@ -517,6 +517,8 @@
   "suspended": "ระงับอยู่",
   "locked": "ถูกล็อก",
   "Temporarily locked": "ถูกล็อกชั่วคราว",
+  "account_unlock_after": "บัญชีจะปลดล็อกโดยอัตโนมัติหลังจาก {{ minutes }} นาที",
+  "To unlock now, switch to Suspended and back to Active before saving.": "หากต้องการปลดล็อกบัญชีทันที ให้เปลี่ยนสถานะเป็น “ระงับอยู่” แล้วเปลี่ยนกลับเป็น “ใช้งานอยู่” ก่อนบันทึก",
   "Waiting for the file lock to be released…": "กำลังรอให้ปลดล็อกไฟล์…",
   "Unable to rename user space": "ไม่สามารถเปลี่ยนชื่อพื้นที่ของผู้ใช้ได้",
   "Unable to delete user space": "ไม่สามารถลบพื้นที่ของผู้ใช้ได้",

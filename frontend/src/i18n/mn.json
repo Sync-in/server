@@ -517,6 +517,8 @@
   "suspended": "түдгэлзсэн",
   "locked": "түгжигдсэн",
   "Temporarily locked": "Түр түгжигдсэн",
+  "account_unlock_after": "Бүртгэлийн түгжээ {{ minutes }} минутын дараа автоматаар тайлагдана.",
+  "To unlock now, switch to Suspended and back to Active before saving.": "Бүртгэлийн түгжээг одоо тайлахын тулд хадгалахаасаа өмнө төлөвийг «Түдгэлзсэн» болгож, дараа нь «Идэвхтэй» болгож буцаана уу.",
   "Waiting for the file lock to be released…": "Файлын түгжээ тайлагдахыг хүлээж байна…",
   "Unable to rename user space": "Хэрэглэгчийн орон зайн нэрийг өөрчилж чадсангүй",
   "Unable to delete user space": "Хэрэглэгчийн орон зайг устгаж чадсангүй",

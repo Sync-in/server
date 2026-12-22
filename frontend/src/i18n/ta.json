@@ -517,6 +517,8 @@
   "suspended": "இடைநிறுத்தப்பட்டது",
   "locked": "பூட்டப்பட்டது",
   "Temporarily locked": "தற்காலிகமாக பூட்டப்பட்டுள்ளது",
+  "account_unlock_after": "கணக்கு {{ minutes }} நிமிடங்களுக்குப் பிறகு தானாகவே திறக்கப்படும்.",
+  "To unlock now, switch to Suspended and back to Active before saving.": "கணக்கை இப்போதே திறக்க, சேமிப்பதற்கு முன் நிலையை «இடைநிறுத்தப்பட்டது» என மாற்றி, பின்னர் மீண்டும் «செயலில்» என மாற்றவும்.",
   "Waiting for the file lock to be released…": "கோப்பின் பூட்டு நீக்கப்படும் வரை காத்திருக்கிறது…",
   "Unable to rename user space": "பயனர் இடத்தை மறுபெயரிட முடியவில்லை",
   "Unable to delete user space": "பயனர் இடத்தை நீக்க முடியவில்லை",

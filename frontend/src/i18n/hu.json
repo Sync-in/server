@@ -517,6 +517,8 @@
   "suspended": "felfüggesztve",
   "locked": "zárolva",
   "Temporarily locked": "Ideiglenesen zárolva",
+  "account_unlock_after": "A fiók zárolása {{ minutes }} perc elteltével automatikusan megszűnik.",
+  "To unlock now, switch to Suspended and back to Active before saving.": "Az azonnali feloldáshoz mentés előtt állítsa az állapotot „Felfüggesztve” értékre, majd vissza „Aktív” értékre.",
   "Waiting for the file lock to be released…": "Várakozás a fájl zárolásának feloldására…",
   "Unable to rename user space": "Nem sikerült átnevezni a felhasználói teret",
   "Unable to delete user space": "Nem sikerült törölni a felhasználói teret",

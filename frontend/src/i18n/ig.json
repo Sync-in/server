@@ -517,6 +517,8 @@
   "suspended": "kwụsịtụrụ",
   "locked": "akpọchiri",
   "Temporarily locked": "Akpọchiri nwa oge",
+  "account_unlock_after": "A ga-akpọghe akaụntụ ahụ n'onwe ya ka nkeji {{ minutes }} gachara.",
+  "To unlock now, switch to Suspended and back to Active before saving.": "Iji kpọghee akaụntụ ahụ ugbu a, gbanwee ọnọdụ ya gaa na “Kwụsịtụrụ”, weghachikwa ya na “Arụ ọrụ” tupu ịchekwaa.",
   "Waiting for the file lock to be released…": "Na-eche ka ewepụ mkpọchi faịlụ ahụ…",
   "Unable to rename user space": "Enweghị ike ịnyegharị oghere onye ọrụ",
   "Unable to delete user space": "Enweghị ike ihichapụ oghere onye ọrụ",

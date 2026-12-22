@@ -517,6 +517,8 @@
   "suspended": "ausgesetzt",
   "locked": "gesperrt",
   "Temporarily locked": "Vorübergehend gesperrt",
+  "account_unlock_after": "Das Konto wird nach {{ minutes }} Minuten automatisch entsperrt.",
+  "To unlock now, switch to Suspended and back to Active before saving.": "Um das Konto jetzt zu entsperren, setze den Status auf „Ausgesetzt“ und vor dem Speichern wieder auf „Aktiv“.",
   "Waiting for the file lock to be released…": "Warten auf die Freigabe der Dateisperre…",
   "Unable to rename user space": "Benutzerbereich kann nicht umbenannt werden",
   "Unable to delete user space": "Benutzerbereich kann nicht gelöscht werden",
