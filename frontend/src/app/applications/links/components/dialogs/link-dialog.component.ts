@@ -229,11 +229,9 @@ export class LinkDialogComponent implements OnInit {
             ;(this.share as ShareLinkModel).updateTimes()
             ;(this.share as ShareLinkModel).updatePermission()
             this.shareChange.emit(['update', this.share as ShareLinkModel])
-            this.layout.closeDialog()
           },
           error: (e: HttpErrorResponse) => {
             this.layout.sendNotification('error', 'Link error', this.share.link.name || this.share.name, e)
-            this.layout.closeDialog()
           }
         })
       }
