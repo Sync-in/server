@@ -17,6 +17,7 @@ import { UsersManager } from '../../users/services/users-manager.service.js'
 import { CLIENT_AUTH_TYPE, CLIENT_TOKEN_EXPIRED_ERROR } from '../constants/auth.js'
 import { APP_STORE_DIRNAME, APP_STORE_REPOSITORY } from '../constants/store.js'
 import { SYNC_CLIENT_TYPE } from '../constants/sync.js'
+import type { SyncClientAuthDto } from '../dtos/sync-client-auth.dto.js'
 import { SyncClientAuthRegistration } from '../interfaces/sync-client-auth.interface.js'
 import { SyncClientsManager } from './sync-clients-manager.service.js'
 import { SyncQueries } from './sync-queries.service.js'
@@ -94,11 +95,18 @@ describe(SyncClientsManager.name, () => {
     ;(configuration as any).applications.appStore.repository = repo
   }
   const makeClient = (overrides: any = {}) => ({
-    id: 'cid',
+    id: '00000000-0000-4000-8000-000000000001',
     ownerId: '1',
     tokenExpiration: 2000,
     enabled: true,
-    info: { type: 'desktop' },
+    info: {
+      node: 'registered-host',
+      os: 'linux',
+      osRelease: '6.12',
+      user: 'registered-user',
+      type: SYNC_CLIENT_TYPE.DESKTOP,
+      version: '1.0.0'
+    },
     ...overrides
   })
   const makeUser = (overrides: any = {}) =>
@@ -244,11 +252,22 @@ describe(SyncClientsManager.name, () => {
 
   describe('authenticate', () => {
     const ip = '9.9.9.9'
-    const dto = { clientId: 'cid', token: 'ctok' }
+    const dto = {
+      clientId: '00000000-0000-4000-8000-000000000001',
+      token: '00000000-0000-4000-8000-000000000002',
+      info: {
+        node: 'reported-host',
+        os: 'darwin',
+        osRelease: '25.0',
+        user: 'reported-user',
+        type: SYNC_CLIENT_TYPE.CLI,
+        version: '2.0.0'
+      }
+    } satisfies SyncClientAuthDto
 
     it('should forbid when client is unknown', async () => {
       syncQueries.getClient.mockResolvedValue(undefined)
-      await expect(service.authenticate(CLIENT_AUTH_TYPE.TOKEN, dto as any, ip, {} as FastifyReply)).rejects.toMatchObject({
+      await expect(service.authenticate(CLIENT_AUTH_TYPE.TOKEN, dto, ip, {} as FastifyReply)).rejects.toMatchObject({
         status: HttpStatus.FORBIDDEN,
         response: 'Client is unknown'
       })
@@ -256,7 +275,7 @@ describe(SyncClientsManager.name, () => {
 
     it('should forbid when client is disabled', async () => {
       syncQueries.getClient.mockResolvedValue(makeClient({ enabled: false, tokenExpiration: 5000 }))
-      await expect(service.authenticate(CLIENT_AUTH_TYPE.TOKEN, dto as any, ip, {} as FastifyReply)).rejects.toMatchObject({
+      await expect(service.authenticate(CLIENT_AUTH_TYPE.TOKEN, dto, ip, {} as FastifyReply)).rejects.toMatchObject({
         status: HttpStatus.FORBIDDEN,
         response: 'Client is disabled'
       })
@@ -265,7 +284,7 @@ describe(SyncClientsManager.name, () => {
     it('should forbid when client token is expired', async () => {
       vi.mocked(commonShared.currentTimeStamp).mockReturnValue(1000)
       syncQueries.getClient.mockResolvedValue(makeClient({ tokenExpiration: 1000 }))
-      await expect(service.authenticate(CLIENT_AUTH_TYPE.TOKEN, dto as any, ip, {} as FastifyReply)).rejects.toMatchObject({
+      await expect(service.authenticate(CLIENT_AUTH_TYPE.TOKEN, dto, ip, {} as FastifyReply)).rejects.toMatchObject({
         status: HttpStatus.FORBIDDEN,
         response: CLIENT_TOKEN_EXPIRED_ERROR
       })
@@ -273,18 +292,18 @@ describe(SyncClientsManager.name, () => {
 
     it('should forbid when owner user does not exist', async () => {
       syncQueries.getClient.mockResolvedValue(makeClient())
-      syncQueries.updateClientInfo.mockRejectedValueOnce(new Error('update-fails')) // silence expected
       usersManager.fromUserId.mockResolvedValue(null)
-      await expect(service.authenticate(CLIENT_AUTH_TYPE.TOKEN, dto as any, ip, {} as FastifyReply)).rejects.toMatchObject({
+      await expect(service.authenticate(CLIENT_AUTH_TYPE.TOKEN, dto, ip, {} as FastifyReply)).rejects.toMatchObject({
         status: HttpStatus.FORBIDDEN,
         response: 'User does not exist'
       })
+      expect(syncQueries.updateClientInfo).not.toHaveBeenCalled()
     })
 
     it('should forbid when owner account is inactive', async () => {
       syncQueries.getClient.mockResolvedValue(makeClient())
       usersManager.fromUserId.mockResolvedValue(makeUser({ isActive: false }))
-      await expect(service.authenticate(CLIENT_AUTH_TYPE.TOKEN, dto as any, ip, {} as FastifyReply)).rejects.toMatchObject({
+      await expect(service.authenticate(CLIENT_AUTH_TYPE.TOKEN, dto, ip, {} as FastifyReply)).rejects.toMatchObject({
         status: HttpStatus.FORBIDDEN,
         response: 'Account suspended or not authorized'
       })
@@ -294,46 +313,48 @@ describe(SyncClientsManager.name, () => {
       mockHavePermission = false
       syncQueries.getClient.mockResolvedValue(makeClient())
       usersManager.fromUserId.mockResolvedValue(makeUser({ permissions: '', role: 999 }))
-      await expect(service.authenticate(CLIENT_AUTH_TYPE.TOKEN, dto as any, ip, {} as FastifyReply)).rejects.toMatchObject({
+      await expect(service.authenticate(CLIENT_AUTH_TYPE.TOKEN, dto, ip, {} as FastifyReply)).rejects.toMatchObject({
         status: HttpStatus.FORBIDDEN,
         response: 'Missing permission'
       })
     })
 
     it('should perform COOKIE authentication and renew client token when needed', async () => {
-      syncQueries.getClient.mockResolvedValue(makeClient({ ownerId: '7' }))
+      const client = makeClient({ ownerId: '7' })
+      syncQueries.getClient.mockResolvedValue(client)
       usersManager.fromUserId.mockResolvedValue(makeUser({ id: '7', login: 'john', email: 'john@doe', firstName: 'John', lastName: 'Doe' }))
       usersManager.updateAccesses.mockRejectedValueOnce(new Error('update-access-fail')) // silence expected
       authManager.setCookies.mockResolvedValue({ access_token: 'a', refresh_token: 'b' })
       vi.spyOn(service, 'renewTokenAndExpiration').mockResolvedValue('new-client-token')
 
       const reply = {} as unknown as FastifyReply
-      const r: any = await service.authenticate(CLIENT_AUTH_TYPE.COOKIE, dto as any, ip, reply)
+      const r = await service.authenticate(CLIENT_AUTH_TYPE.COOKIE, dto, ip, reply)
 
       expect(authManager.setCookies).toHaveBeenCalledTimes(1)
       expect(service.renewTokenAndExpiration).toHaveBeenCalledTimes(1)
       expect(r.client_token_update).toBe('new-client-token')
+      expect(syncQueries.updateClientInfo).toHaveBeenCalledWith(client, dto.info, ip)
     })
 
     it('should perform TOKEN authentication and not renew when not needed', async () => {
-      syncQueries.getClient.mockResolvedValue(makeClient({ ownerId: '8' }))
+      const client = makeClient({ ownerId: '8' })
+      syncQueries.getClient.mockResolvedValue(client)
       usersManager.fromUserId.mockResolvedValue(makeUser({ id: '8', login: 'alice', email: 'alice@doe', firstName: 'Alice' }))
       const tokens = { access: 'x', refresh: 'y', access_expiration: 1000, refresh_expiration: 2000 }
       authManager.getTokens.mockResolvedValue(tokens)
       vi.spyOn(service, 'renewTokenAndExpiration').mockResolvedValue(undefined)
 
-      const r = await service.authenticate(CLIENT_AUTH_TYPE.TOKEN, dto as any, ip, {} as FastifyReply)
+      const r = await service.authenticate(CLIENT_AUTH_TYPE.TOKEN, dto, ip, {} as FastifyReply)
       expect(authManager.getTokens).toHaveBeenCalledTimes(1)
       expect(r).toStrictEqual({ ...tokens, server: serverConfig, client_token_update: undefined })
+      expect(syncQueries.updateClientInfo).toHaveBeenCalledWith(client, dto.info, ip)
     })
 
     it('should throw when auth type is unknown (else branch)', async () => {
       syncQueries.getClient.mockResolvedValue(makeClient({ ownerId: '9' }))
       usersManager.fromUserId.mockResolvedValue(makeUser({ id: '9', login: 'bob', email: 'bob@doe', firstName: 'Bob' }))
       vi.spyOn(service, 'renewTokenAndExpiration').mockResolvedValue(undefined)
-      await expect(service.authenticate('unknown' as any, { clientId: 'cid', token: 'ctok' } as any, ip, {} as FastifyReply)).rejects.toBeInstanceOf(
-        TypeError
-      )
+      await expect(service.authenticate('unknown' as CLIENT_AUTH_TYPE, dto, ip, {} as FastifyReply)).rejects.toBeInstanceOf(TypeError)
     })
   })
 
