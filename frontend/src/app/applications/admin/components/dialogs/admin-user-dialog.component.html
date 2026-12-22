@@ -146,7 +146,7 @@
           <div class="card dialog-tab-card w-100 mb-3">
             <div class="card-body d-flex flex-column gap-3">
               <div>
-                <app-storage-quota [quota]="userForm.value.storageQuota" (quotaChange)="updateQuota($event)" [fullWidth]="true"></app-storage-quota>
+                <app-storage-quota [quota]="userForm.value.storageQuota" (quotaChange)="updateQuota($event)"></app-storage-quota>
               </div>
               @if (user && (user.storageUsage || user.storageQuota)) {
                 <div>

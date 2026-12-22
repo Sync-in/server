@@ -404,15 +404,6 @@
       background-color: $sidebar-dark-apps-menu-title-bg !important;
     }
   }
-  .app-div-striped {
-    &.selected {
-      background-color: $sidebar-dark-apps-menu-title-bg !important;
-    }
-
-    &:nth-of-type(even) {
-      background-color: lighten($sidebar-dark-apps-menu-title-bg, 8%);
-    }
-  }
   .app-gallery {
     background-color: inherit !important;
 
@@ -655,26 +646,6 @@
       background-color: lighten($sidebar-dark-apps-menu-title-bg, 8%);
     }
   }
-  .small-box {
-    color: $gray-light;
-    border-color: $dark-field-border;
-    background-color: $sidebar-dark-icons-menu-bg;
-  }
-  .box-transparent {
-    background-color: darken($sidebar-dark-icons-menu-bg, 2%);
-    border-color: $sidebar-dark-icons-menu-border-color;
-    box-shadow: 0 10px 24px $dark-box-transparent-shadow-color;
-
-    > .box-header {
-      background: linear-gradient(
-                      180deg,
-                      darken($sidebar-dark-icons-menu-bg, 2%) 0%,
-                      darken($sidebar-dark-icons-menu-bg, 6%) 100%
-      );
-      border-bottom-color: $sidebar-dark-icons-menu-border-color;
-    }
-
-  }
   .ui-disabled {
     background-color: $sidebar-dark-icons-menu-bg !important;
     color: $body-color;
@@ -692,9 +663,6 @@
   }
   .bg-theme {
     background-color: $dark-bg-theme;
-  }
-  .bg-theme-alt {
-    background-color: $sidebar-dark-apps-menu-title-bg !important;
   }
   .bg-white {
     background-color: lighten($sidebar-dark-apps-menu-bg, 4%) !important;

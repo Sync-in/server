@@ -3,7 +3,7 @@ import { FormGroup, ReactiveFormsModule, UntypedFormBuilder, Validators } from '
 import { LucideCopy, LucideDynamicIcon, LucideKeyRound, LucideLock } from '@lucide/angular'
 import { TWO_FA_CODE_LENGTH } from '@sync-in-server/backend/src/authentication/constants/auth'
 import type { TwoFaEnableResult } from '@sync-in-server/backend/src/authentication/providers/two-fa/auth-two-fa.interfaces'
-import { L10N_LOCALE, L10nLocale, L10nTranslateDirective } from 'angular-l10n'
+import { L10nTranslateDirective } from 'angular-l10n'
 import { ClipboardService } from 'ngx-clipboard'
 import { InputPasswordComponent } from '../../../../common/components/input-password.component'
 import { downloadWithAnchor } from '../../../../common/utils/functions'
@@ -25,7 +25,6 @@ export class UserAuth2faEnableDialogComponent {
   protected readonly recoveryCodes = signal<string[]>([])
   protected readonly icons = { LucideKeyRound, LucideLock, LucideCopy }
   protected readonly twoFaCodelength = TWO_FA_CODE_LENGTH
-  protected readonly locale = inject<L10nLocale>(L10N_LOCALE)
   private readonly layout = inject(LayoutService)
   private readonly userService = inject(UserService)
   private readonly clipBoardService = inject(ClipboardService)

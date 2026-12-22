@@ -163,14 +163,6 @@ export class VirtualScrollComponent<T> implements AfterViewInit, OnChanges, OnDe
       // scroll to top of elements
       this.element.nativeElement.scrollTo({ left: 0, top: 0, behavior: 'auto' })
       return
-    } else if (item === -2) {
-      // scroll to bottom of elements
-      this.element.nativeElement.scrollTo({ left: 0, top: this.element.nativeElement.scrollHeight, behavior: 'smooth' })
-      return
-    } else if (item === 0) {
-      // refresh current view
-      this.refresh()
-      return
     }
     const index: number = this.items().indexOf(item)
     if (index < 0 || index >= this.items().length) {

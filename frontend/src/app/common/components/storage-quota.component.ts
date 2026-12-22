@@ -1,4 +1,4 @@
-import { Component, computed, inject, input, model, OnInit, signal } from '@angular/core'
+import { Component, inject, model, OnInit, signal } from '@angular/core'
 import { FormsModule } from '@angular/forms'
 import { L10N_LOCALE, L10nLocale, L10nTranslateDirective, L10nTranslatePipe } from 'angular-l10n'
 import { TooltipModule } from 'ngx-bootstrap/tooltip'
@@ -18,10 +18,9 @@ import { quotaRegexp } from '../utils/regexp'
         (ngModelChange)="onQuotaInput($event)"
         (blur)="onQuotaBlur()"
         [placeholder]="'Unlimited' | translate: locale.language"
-        class="form-control"
+        class="form-control w-100"
         [class.is-invalid]="invalid()"
-        [class.w-100]="fullWidth()"
-        [style.max-width.%]="displayMaxWidth()"
+        style="max-width: 100%"
         placement="top"
         tooltip='"512 MB" "12 GB" "2 TB" ...'
         triggers="focus"
@@ -32,9 +31,6 @@ import { quotaRegexp } from '../utils/regexp'
 })
 export class StorageQuotaComponent implements OnInit {
   readonly quota = model<number | null>(null)
-  readonly maxWidthPercent = input(75)
-  readonly fullWidth = input(false)
-  protected readonly displayMaxWidth = computed(() => (this.fullWidth() ? 100 : this.maxWidthPercent()))
   protected readonly locale = inject<L10nLocale>(L10N_LOCALE)
   protected readonly quotaText = signal('')
   protected readonly invalid = signal(false)

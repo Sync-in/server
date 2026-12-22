@@ -176,7 +176,6 @@ export class SpacesBrowserComponent implements OnInit, AfterViewInit, OnDestroy 
   protected readonly forbiddenResource = signal(false)
   protected readonly serviceError = signal(false)
   protected readonly serviceErrorMsg = SERVICE_UNAVAILABLE_ERROR
-  protected readonly isFilesRepo = signal(false)
   protected readonly isSharesRepo = signal(false)
   protected readonly isTrashRepo = signal(false)
   protected readonly inSharesList = signal(false)
@@ -698,7 +697,6 @@ export class SpacesBrowserComponent implements OnInit, AfterViewInit, OnDestroy 
     this.currentRoute = this.filesService.currentRoute = `${route.repository}${pathFromRoutes(route.routes)}`
     this.setQueryParams(this.activatedRoute.snapshot.queryParamMap.get('select'), this.activatedRoute.snapshot.queryParamMap.get('open'))
     this.baseRepoUrl = `${route.repository}${route.routes.length ? `/${route.routes[0].path}` : ''}`
-    this.isFilesRepo.set(route.repository === SPACES_PATH.FILES)
     this.isSharesRepo.set(route.repository === SPACES_PATH.SHARES)
     this.isTrashRepo.set(route.repository === SPACES_PATH.TRASH)
     this.inSharesList.set(this.isSharesRepo() && route.routes.length === 0)

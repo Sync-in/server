@@ -17,7 +17,7 @@ import { SpaceProps } from '@sync-in-server/backend/src/applications/spaces/mode
 import type { SpaceRootProps } from '@sync-in-server/backend/src/applications/spaces/models/space-root-props.model'
 import { USER_ROLE } from '@sync-in-server/backend/src/applications/users/constants/user'
 import type { SearchMembersDto } from '@sync-in-server/backend/src/applications/users/dto/search-members.dto'
-import { L10N_LOCALE, L10nLocale, L10nTranslateDirective } from 'angular-l10n'
+import { L10nTranslateDirective } from 'angular-l10n'
 import { BsModalRef } from 'ngx-bootstrap/modal'
 import { TabsModule } from 'ngx-bootstrap/tabs'
 import { Observable, Subject } from 'rxjs'
@@ -75,7 +75,6 @@ export class SpaceDialogComponent implements OnInit {
   } as SpaceProps)
   @Input() fromAdmin = false
   @Output() spaceChange = new EventEmitter<['add' | 'update' | 'delete', SpaceModel]>()
-  protected readonly locale = inject<L10nLocale>(L10N_LOCALE)
   protected readonly layout = inject(LayoutService)
   protected readonly icons = {
     SPACES: SPACES_ICON.SPACES,

@@ -6,7 +6,7 @@ import type { FileSpace } from '@sync-in-server/backend/src/applications/files/c
 import { LINK_TYPE } from '@sync-in-server/backend/src/applications/links/constants/links'
 import { SPACE_ALIAS, SPACE_OPERATION } from '@sync-in-server/backend/src/applications/spaces/constants/spaces'
 import type { SearchMembersDto } from '@sync-in-server/backend/src/applications/users/dto/search-members.dto'
-import { L10N_LOCALE, L10nLocale, L10nTranslateDirective } from 'angular-l10n'
+import { L10nTranslateDirective } from 'angular-l10n'
 import { BsModalRef } from 'ngx-bootstrap/modal'
 import { TabsModule } from 'ngx-bootstrap/tabs'
 import { Observable } from 'rxjs'
@@ -66,7 +66,6 @@ export class ShareDialogComponent implements OnInit {
   @Input() allowFilesOptions = true
   @Input() fromAdmin = false
   @Output() shareChange = new EventEmitter<['add' | 'update' | 'delete', ShareModel]>()
-  protected readonly locale = inject<L10nLocale>(L10N_LOCALE)
   protected readonly layout = inject(LayoutService)
   protected readonly icons = {
     SHARED: SPACES_ICON.SHARED_WITH_OTHERS,

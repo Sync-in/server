@@ -3,7 +3,7 @@ import { Component, EventEmitter, inject, Input, Output, signal } from '@angular
 import { FormsModule, ReactiveFormsModule } from '@angular/forms'
 import { LucideDynamicIcon, LucideUserMinus } from '@lucide/angular'
 import type { DeleteUserDto } from '@sync-in-server/backend/src/applications/users/dto/delete-user.dto'
-import { L10N_LOCALE, L10nLocale, L10nTranslateDirective } from 'angular-l10n'
+import { L10nTranslateDirective } from 'angular-l10n'
 import { CapitalizePipe } from '../../../../common/pipes/capitalize.pipe'
 import { LayoutService } from '../../../../layout/layout.service'
 import { UserService } from '../../../users/user.service'
@@ -18,7 +18,6 @@ import { AdminUserModel } from '../../models/admin-user.model'
 export class AdminUserDeleteDialogComponent {
   @Input({ required: true }) user: AdminUserModel
   @Output() wasDeleted = new EventEmitter<boolean>()
-  protected readonly locale = inject<L10nLocale>(L10N_LOCALE)
   protected readonly submitted = signal(false)
   protected readonly icons = { LucideUserMinus }
   protected readonly deleteSpace = signal(false)

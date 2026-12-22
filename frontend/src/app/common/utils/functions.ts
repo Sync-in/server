@@ -125,21 +125,6 @@ export function elementIsVisible(element: HTMLElement) {
   return rect.top >= 100 && rect.left >= 0 && rect.bottom <= window.innerHeight && rect.right <= window.innerWidth
 }
 
-export function getCookie(cname: string): string {
-  const name = cname + '='
-  const decodedCookie = decodeURIComponent(document.cookie)
-  const ca = decodedCookie.split(';')
-  for (let c of ca) {
-    while (c.charAt(0) === ' ') {
-      c = c.substring(1)
-    }
-    if (c.indexOf(name) === 0) {
-      return c.substring(name.length, c.length)
-    }
-  }
-  return ''
-}
-
 export function titleCase(input: string) {
   if (!input) {
     return input
@@ -176,10 +161,6 @@ export function getTheme() {
 
 export function increment(input: number, value?: number) {
   return input + value || 1
-}
-
-export function decrement(input: number, value?: number) {
-  return input - value || 1
 }
 
 export function supportUploadDirectory(): boolean {

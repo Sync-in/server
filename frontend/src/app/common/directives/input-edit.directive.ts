@@ -5,12 +5,8 @@ import { booleanAttribute, Directive, ElementRef, EventEmitter, HostListener, in
 })
 export class InputEditDirective implements OnInit {
   readonly inputObject = input.required<{ isRenamed: boolean } & any>()
-  readonly inputField = input('name')
   readonly fullWidth = input(false)
   readonly textCenter = input(false)
-  readonly disableOnBlur = input(true)
-  readonly disableFocus = input(false)
-  readonly disableKeyboard = input(false)
   readonly selectFileNameWithoutExtension = input(false, { transform: booleanAttribute })
   readonly renaming = model.required<boolean>()
   @Output() updateObject = new EventEmitter<{ object: any; name: string }>(true)
@@ -24,37 +20,28 @@ export class InputEditDirective implements OnInit {
   ngOnInit() {
     this.initStyles()
     this.renamingInProgress.emit(true)
-    this.elementRef.nativeElement.value = this.inputObject()[this.inputField()]
+    this.elementRef.nativeElement.value = this.inputObject().name
     setTimeout(() => {
       this.setParentDraggable('false')
-      if (!this.disableFocus()) {
-        this.elementRef.nativeElement.focus()
-        this.selectInputValue()
-      }
+      this.elementRef.nativeElement.focus()
+      this.selectInputValue()
     }, 5)
   }
 
   @HostListener('blur')
   onBlur() {
     this.validateInput()
-    if (this.disableOnBlur()) {
-      this.disableEdit()
-    }
+    this.disableEdit()
   }
 
   @HostListener('keyup.enter')
   onEnter() {
-    if (this.disableKeyboard()) {
-      return
-    }
     this.validateInput()
   }
 
   @HostListener('keyup.esc')
   onEscape() {
-    if (!this.disableKeyboard()) {
-      this.disableEdit()
-    }
+    this.disableEdit()
   }
 
   @HostListener('pointerdown', ['$event'])
@@ -96,7 +83,7 @@ export class InputEditDirective implements OnInit {
     if (!this.elementRef.nativeElement.value) {
       this.setIncorrectForm()
     } else {
-      if (this.elementRef.nativeElement.value === this.inputObject()[this.inputField()]) {
+      if (this.elementRef.nativeElement.value === this.inputObject().name) {
         this.setCorrectForm()
         this.disableEdit()
       } else {

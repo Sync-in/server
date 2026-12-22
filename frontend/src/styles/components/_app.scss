@@ -477,16 +477,6 @@ app-input-filter {
   }
 }
 
-.app-div-striped {
-  &:nth-of-type(even) {
-    background-color: transparent;
-  }
-
-  &.selected {
-    background-color: transparent;
-  }
-}
-
 .app-div-hovered {
   user-select: none;
   &:hover {
