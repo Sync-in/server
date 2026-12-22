@@ -58,7 +58,6 @@
     "@angular/cli": "^22.2.6",
     "@angular/compiler-cli": "^22.2.5",
     "@eslint/js": "^10.0.1",
-    "@types/codemirror": "^5.60.17",
     "@zip.js/zip.js": "^2.8.26",
     "angular-eslint": "^22.6.0",
     "bootstrap": "^5.3.8",
