@@ -10,10 +10,10 @@
             </div>
 
             <div class="text-break" style="min-width: 0;">
-              <div class="d-flex align-items-baseline gap-1 gap-md-2 mb-1">
+              <div class="d-flex flex-column flex-sm-row align-items-sm-baseline gap-1 gap-md-2 mb-1">
                 <div class="fs-lg text-bold">{{ user.fullName }}</div>
                 @if (user.email) {
-                  <span class="text-muted" aria-hidden="true">•</span>
+                  <span class="d-none d-sm-inline text-muted" aria-hidden="true">•</span>
                   <div class="fs-sm">{{ user.email }}</div>
                 }
               </div>
