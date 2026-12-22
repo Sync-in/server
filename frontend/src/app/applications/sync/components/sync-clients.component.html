@@ -1,17 +1,6 @@
 @let deleteLabel = 'Delete' | translate:locale.language;
 @let goToLabel = 'Go to' | translate:locale.language;
 @let editLabel = 'Edit' | translate:locale.language;
-<div class="app-top-menu app-top-menu-tool-bar d-none d-md-flex"
-     [attr.aria-label]="'Actions' | translate:locale.language"
-     role="toolbar">
-  <button (click)="loadClients()"
-          [attr.aria-label]="'Refresh' | translate:locale.language"
-          class="btn btn-default app-top-menu-tool-bar__action--quiet app-top-menu-tool-bar__action--breadcrumb-aligned"
-          type="button">
-    <svg [lucideIcon]="icons.LucideRotateCw"></svg>
-    <span class="app-top-menu-tool-bar__label" l10nTranslate>Refresh</span>
-  </button>
-</div>
 <div class="app-sync-clients" appAutoResize>
   @for (client of clients(); track client.id) {
     <div (click)="onSelectClient(client)"
