@@ -112,9 +112,6 @@ export class SyncClientsManager {
     if (currentTimeStamp() >= client.tokenExpiration) {
       throw new HttpException(CLIENT_TOKEN_EXPIRED_ERROR, HttpStatus.FORBIDDEN)
     }
-    this.syncQueries
-      .updateClientInfo(client, client.info, ip)
-      .catch((e: Error) => this.logger.error({ tag: this.authenticate.name, msg: toErrorMessage(e) }))
     const user = await this.usersManager.fromUserId(client.ownerId)
     if (!user) {
       throw new HttpException('User does not exist', HttpStatus.FORBIDDEN)
@@ -143,6 +140,9 @@ export class SyncClientsManager {
     }
     // check if the client token must be updated
     r.client_token_update = await this.renewTokenAndExpiration(client, user)
+    await this.syncQueries
+      .updateClientInfo(client, syncClientAuthDto.info, ip)
+      .catch((e: Error) => this.logger.error({ tag: this.authenticate.name, msg: toErrorMessage(e) }))
     return r
   }
 
