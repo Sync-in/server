@@ -270,12 +270,51 @@ describe(FilesManager.name, () => {
     const deleteSpy = vi.spyOn(service, 'delete').mockResolvedValue(undefined)
     setPathExists({ [space.realPath]: false, [parentPath]: true }, false)
     vi.mocked(filesUtils.isPathIsDir).mockResolvedValue(false)
-    spacesManager.spaceEnv.mockResolvedValueOnce(parentSpace)
+    spacesManager.resolveAccessibleSpace.mockResolvedValueOnce(parentSpace)
 
     await service.prepareUploadOverwriteDestination(user, space)
 
-    expect(spacesManager.spaceEnv).toHaveBeenCalledWith(user, ['files', 'personal', 'folder'])
+    expect(spacesManager.resolveAccessibleSpace).toHaveBeenCalledWith(user, ['files', 'personal', 'folder'])
     expect(deleteSpy).toHaveBeenCalledWith(user, parentSpace)
+  })
+
+  it.each(['destination directory', 'parent file'])('requires DELETE before replacing a %s in a chunked PUT', async (conflict) => {
+    const space = makeSpace({ realPath: '/data/users/john/files/folder/file.txt', url: 'files/personal/folder/file.txt' })
+    const parentSpace = makeSpace({ realPath: path.dirname(space.realPath), url: 'files/personal/folder' })
+    const isDirectory = conflict === 'destination directory'
+    setPathExists({ [space.realPath]: isDirectory, [parentSpace.realPath]: true })
+    vi.mocked(filesUtils.isPathIsDir).mockResolvedValue(isDirectory)
+    spacesManager.resolveAccessibleSpace.mockResolvedValue(parentSpace)
+    vi.mocked(spacesPermsUtils.haveSpaceEnvPermissions).mockReturnValueOnce(false)
+    const deleteSpy = vi.spyOn(service, 'delete').mockResolvedValue(undefined)
+
+    await expect(service.prepareUploadOverwriteDestination(user, space)).rejects.toMatchObject({ httpCode: HttpStatus.FORBIDDEN })
+
+    expect(spacesPermsUtils.haveSpaceEnvPermissions).toHaveBeenCalledWith(isDirectory ? space : parentSpace, SPACE_OPERATION.DELETE)
+    expect(deleteSpy).not.toHaveBeenCalled()
+  })
+
+  it.each([true, false])('protects the external share root from deletion in a chunked PUT (directory: %s)', async (isDirectory) => {
+    const space = makeSpace({
+      repository: SPACE_REPOSITORY.SHARES,
+      inSharesRepository: true,
+      inPersonalSpace: false,
+      paths: [],
+      realBasePath: '/mnt/archive',
+      realPath: '/mnt/archive/report',
+      root: { externalPath: '/mnt/archive', file: { path: 'report' } }
+    })
+    setPathExists({ [space.realPath]: true, [path.dirname(space.realPath)]: true })
+    vi.mocked(filesUtils.isPathIsDir).mockImplementation(async (rPath: string) => rPath !== space.realPath || isDirectory)
+    const deleteSpy = vi.spyOn(service, 'delete').mockResolvedValue(undefined)
+
+    if (isDirectory) {
+      await expect(service.prepareUploadOverwriteDestination(user, space)).rejects.toMatchObject({ httpCode: HttpStatus.FORBIDDEN })
+    } else {
+      await expect(service.prepareUploadOverwriteDestination(user, space)).resolves.toBeUndefined()
+    }
+    expect(spacesPermsUtils.haveSpaceEnvPermissions).not.toHaveBeenCalled()
+    expect(deleteSpy).not.toHaveBeenCalled()
   })
 
   it('sendFileFromSpace should return a SendFile instance', () => {
