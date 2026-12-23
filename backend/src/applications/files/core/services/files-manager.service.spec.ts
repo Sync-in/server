@@ -49,7 +49,7 @@ describe(FilesManager.name, () => {
   let http: { axiosRef: Mock }
   const lookupMock = lookup as Mock
   let filesQueries: { moveFiles: Mock; deleteFiles: Mock }
-  let spacesManager: { spaceEnv: Mock; hasRootAlias: Mock }
+  let spacesManager: { spaceEnv: Mock; resolveAccessibleSpace: Mock; hasRootAlias: Mock }
   let notificationsManager: { create: Mock }
   let filesLockManager: {
     create: Mock
@@ -136,6 +136,7 @@ describe(FilesManager.name, () => {
     }
     spacesManager = {
       spaceEnv: vi.fn().mockResolvedValue(makeSpace()),
+      resolveAccessibleSpace: vi.fn(),
       hasRootAlias: vi.fn().mockResolvedValue(false)
     }
     notificationsManager = {
@@ -885,15 +886,77 @@ describe(FilesManager.name, () => {
       expect(deleteSpy.mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(filesUtils.publishStagedUpload).mock.invocationCallOrder[0])
     })
 
-    it('should recreate destination directory after deleting a parent file before moving PUT tmp file', async () => {
+    it.each([
+      { conflict: 'a destination directory', filename: 'folder', isDirectory: true },
+      { conflict: 'a parent file', filename: 'folder/file.txt', isDirectory: false }
+    ])('should require DELETE before replacing $conflict in multipart PUT', async ({ filename, isDirectory }) => {
       const space = makeSpace({
         url: 'files/personal/folder',
-        realPath: '/data/users/john/files/folder',
-        dbFile: { ownerId: '7', path: 'folder', inTrash: false }
+        realPath: '/data/users/john/files/folder'
       })
-      const partFileName = 'folder/file.txt'
-      const dstDir = space.realPath
+      setPathExists({ [space.realPath]: true })
+      vi.mocked(filesUtils.isPathIsDir).mockResolvedValue(isDirectory)
+      vi.mocked(spacesPermsUtils.haveSpaceEnvPermissions).mockReturnValueOnce(false)
+      const deleteSpy = vi.spyOn(service, 'delete').mockResolvedValue(undefined)
+      const req = {
+        method: 'PUT',
+        files: async function* () {
+          yield { filename, file: Readable.from(['content']) }
+        }
+      }
+
+      await expect(service.saveMultipart(user, space, req as any)).rejects.toMatchObject({ httpCode: HttpStatus.FORBIDDEN })
+
+      expect(spacesPermsUtils.haveSpaceEnvPermissions).toHaveBeenCalledWith(space, SPACE_OPERATION.DELETE)
+      expect(deleteSpy).not.toHaveBeenCalled()
+      expect(filesUtils.writeUploadFromStream).not.toHaveBeenCalled()
+      expect(filesUtils.publishStagedUpload).not.toHaveBeenCalled()
+    })
+
+    it('should reject a multipart replacement when the resolved deletion target differs from the conflict', async () => {
+      const space = makeSpace({
+        url: 'files/personal/folder',
+        realPath: '/data/users/john/files/folder'
+      })
+      setPathExists({ [path.join(space.realPath, 'item')]: true })
+      vi.mocked(filesUtils.isPathIsDir).mockResolvedValue(true)
+      spacesManager.resolveAccessibleSpace.mockResolvedValueOnce(makeSpace({ realPath: '/data/users/john/files/other' }))
+      const deleteSpy = vi.spyOn(service, 'delete').mockResolvedValue(undefined)
+      const req = {
+        method: 'PUT',
+        files: async function* () {
+          yield { filename: 'folder/item', file: Readable.from(['content']) }
+        }
+      }
+
+      await expect(service.saveMultipart(user, space, req as any)).rejects.toMatchObject({ httpCode: HttpStatus.FORBIDDEN })
+
+      expect(spacesManager.resolveAccessibleSpace).toHaveBeenCalledWith(user, ['files', 'personal', 'folder', 'item'])
+      expect(deleteSpy).not.toHaveBeenCalled()
+      expect(filesUtils.publishStagedUpload).not.toHaveBeenCalled()
+    })
+
+    it('should recreate a destination directory after deleting a parent file in an aliased share', async () => {
+      const space = makeSpace({
+        alias: 'team',
+        repository: SPACE_REPOSITORY.SHARES,
+        url: 'shares/team',
+        realBasePath: '/mnt/archive',
+        realPath: '/mnt/archive/documents',
+        inPersonalSpace: false,
+        inSharesRepository: true,
+        root: { externalPath: '/mnt/archive', file: { path: 'documents' } },
+        dbFile: { shareExternalId: '12', path: 'documents', inTrash: false }
+      })
+      const dstDir = path.join(space.realPath, 'folder')
       const dstFile = path.join(dstDir, 'file.txt')
+      const parentSpace = makeSpace({
+        ...space,
+        url: 'shares/team/folder',
+        realPath: dstDir,
+        dbFile: { ...space.dbFile, path: 'documents/folder' }
+      })
+      spacesManager.resolveAccessibleSpace.mockResolvedValueOnce(parentSpace)
       const file = Readable.from(['content'])
       const deleteSpy = vi.spyOn(service, 'delete').mockResolvedValue(undefined)
       let dstDirExistsChecks = 0
@@ -909,7 +972,7 @@ describe(FilesManager.name, () => {
       const req = {
         method: 'PUT',
         files: async function* () {
-          yield { filename: partFileName, file }
+          yield { filename: 'documents/folder/file.txt', file }
         }
       }
 
@@ -918,7 +981,8 @@ describe(FilesManager.name, () => {
       const tmpWritePath = vi.mocked(filesUtils.writeUploadFromStream).mock.calls[0][0] as string
       const makeDirMock = vi.mocked(filesUtils.makeDir)
       const dstDirMakeCallIndex = makeDirMock.mock.calls.findIndex(([rPath]) => rPath === dstDir)
-      expect(deleteSpy).toHaveBeenCalledTimes(1)
+      expect(spacesManager.resolveAccessibleSpace).toHaveBeenCalledWith(user, ['shares', 'team', 'folder'])
+      expect(deleteSpy).toHaveBeenCalledExactlyOnceWith(user, parentSpace)
       expect(filesUtils.makeDir).toHaveBeenCalledWith(dstDir, true)
       expect(filesUtils.publishStagedUpload).toHaveBeenCalledWith(tmpWritePath, dstFile, true)
       expect(dstDirMakeCallIndex).toBeGreaterThanOrEqual(0)
