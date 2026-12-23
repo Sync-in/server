@@ -12,6 +12,7 @@ import * as permissionsUtils from '../../spaces/utils/permissions.js'
 import { GUEST_PERMISSION } from '../../users/constants/user.js'
 import { UsersQueries } from '../../users/services/users-queries.service.js'
 import { SHARE_ALL_OPERATIONS } from '../constants/shares.js'
+import { createOrUpdateShareSchema } from '../dto/create-or-update-share.dto.js'
 import { SharesManager } from './shares-manager.service.js'
 import { SharesQueries } from './shares-queries.service.js'
 import { FilesQuotaManager } from '../../files/quota/services/files-quota-manager.service.js'
@@ -19,14 +20,15 @@ import * as filesUtils from '../../files/core/utils/files.js'
 import { UserModel } from '../../users/models/user.model.js'
 
 // Mock classes and utility modules used by SharesManager
-vi.mock('../../spaces/models/space-env.model.js', () => ({
-  SpaceEnv: vi.fn(function () {
-    return {
-      setPermissions: vi.fn(),
-      envPermissions: 'ENV_PERMS'
+vi.mock('../../spaces/models/space-env.model.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../spaces/models/space-env.model.js')>()
+  return {
+    SpaceEnv: class extends actual.SpaceEnv {
+      override envPermissions = 'ENV_PERMS'
+      override setPermissions = vi.fn()
     }
-  })
-}))
+  }
+})
 
 vi.mock('../../spaces/utils/permissions.js', () => ({
   havePermission: vi.fn(),
@@ -61,7 +63,8 @@ describe(SharesManager.name, () => {
   }
 
   const spacesQueriesMock = {
-    permissions: vi.fn()
+    permissions: vi.fn(),
+    getOrCreateSpaceFile: vi.fn()
   }
 
   const usersQueriesMock = {
@@ -84,6 +87,8 @@ describe(SharesManager.name, () => {
 
   const sharesQueriesMock = {
     permissions: vi.fn(),
+    findHighestParentShare: vi.fn(),
+    shareEnv: vi.fn(),
     listShareLinks: vi.fn(),
     getShareWithMembers: vi.fn(),
     createShare: vi.fn(),
@@ -549,6 +554,73 @@ describe(SharesManager.name, () => {
       expect(removeHome).toHaveBeenCalledWith('/data/links/42')
       expect(usersQueriesMock.deleteGuestLink).toHaveBeenCalledWith('42')
       expect(removeHome.mock.invocationCallOrder[0]).toBeLessThan(usersQueriesMock.deleteGuestLink.mock.invocationCallOrder[0])
+    })
+  })
+
+  describe('createChildShare with external storage', () => {
+    beforeEach(() => {
+      vi.mocked(permissionsUtils.haveSpacePermission).mockReturnValueOnce(true)
+      vi.spyOn(filesUtils, 'isPathExists').mockResolvedValue(true)
+      sharesQueriesMock.findHighestParentShare.mockResolvedValueOnce('10')
+      sharesQueriesMock.shareEnv.mockResolvedValueOnce({
+        id: '10',
+        fileId: null,
+        inSharesRepository: true,
+        root: { externalPath: '/mnt/archive' }
+      })
+      sharesQueriesMock.shareExistsForAlias.mockResolvedValueOnce(false)
+      sharesQueriesMock.createShare.mockResolvedValueOnce('12')
+      sharesQueriesMock.getShareWithMembers.mockResolvedValueOnce({ id: '12', file: { ownerId: user.id } })
+    })
+
+    it('reshares the virtual storage root without a file record', async () => {
+      sharesQueriesMock.permissions.mockResolvedValueOnce({
+        id: '10',
+        enabled: true,
+        permissions: SPACE_OPERATION.SHARE_OUTSIDE,
+        root: { id: null, externalPath: '/mnt/archive' }
+      })
+      const dto = createOrUpdateShareSchema.parse({ name: 'External archive', parent: { alias: 'archive' }, file: { id: '-3', path: '.' } })
+
+      await service.createChildShare(user, dto)
+
+      expect(spacesQueriesMock.getOrCreateSpaceFile).not.toHaveBeenCalled()
+      expect(sharesQueriesMock.createShare).toHaveBeenCalledWith(
+        expect.objectContaining({ parentId: '10', externalPath: '/mnt/archive', fileId: null })
+      )
+    })
+
+    it('retains the file record when resharing an anchored external folder', async () => {
+      sharesQueriesMock.permissions.mockResolvedValueOnce({
+        id: '11',
+        enabled: true,
+        permissions: SPACE_OPERATION.SHARE_OUTSIDE,
+        root: { id: '42', externalPath: '/mnt/archive', file: { path: 'documents' } }
+      })
+      const getProps = vi.spyOn(filesUtils, 'getProps').mockResolvedValueOnce({
+        name: 'documents',
+        path: '.',
+        isDir: true,
+        size: 0,
+        ctime: 0,
+        mtime: 0,
+        mime: ''
+      })
+      spacesQueriesMock.getOrCreateSpaceFile.mockResolvedValueOnce('42')
+      const dto = createOrUpdateShareSchema.parse({ name: 'Documents', parent: { alias: 'documents' }, file: { id: '-3', path: '.' } })
+
+      await service.createChildShare(user, dto)
+
+      expect(getProps).toHaveBeenCalledWith('/mnt/archive/documents', 'documents')
+      expect(spacesQueriesMock.getOrCreateSpaceFile).toHaveBeenCalledWith(
+        dto.file?.id,
+        expect.objectContaining({ name: 'documents' }),
+        expect.objectContaining({ shareExternalId: '10', path: 'documents' }),
+        { rejectIdMismatch: true }
+      )
+      expect(sharesQueriesMock.createShare).toHaveBeenCalledWith(
+        expect.objectContaining({ parentId: '11', externalPath: '/mnt/archive', fileId: '42' })
+      )
     })
   })
 

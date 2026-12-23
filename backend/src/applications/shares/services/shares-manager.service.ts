@@ -14,7 +14,7 @@ import type { Entries } from '../../../common/interfaces.js'
 import { createSlug, intersectPermissions, InvalidSlugError, isProvisionalId } from '../../../common/shared.js'
 import type { FileProps } from '../../files/core/interfaces/file-props.interface.js'
 import { FileError } from '../../files/core/models/file-error.js'
-import { checkExternalPath, getProps, isPathExists, removeFiles } from '../../files/core/utils/files.js'
+import { checkExternalPath, getProps, isPathExists, isPathInside, removeFiles } from '../../files/core/utils/files.js'
 import { LINK_TYPE } from '../../links/constants/links.js'
 import type { CreateOrUpdateLinkDto } from '../../links/dto/create-or-update-link.dto.js'
 import type { LinkGuest } from '../../links/interfaces/link-guest.interface.js'
@@ -30,6 +30,7 @@ import { SpaceEnv } from '../../spaces/models/space-env.model.js'
 import type { SpaceProps } from '../../spaces/models/space-props.model.js'
 import { SpacesQueries } from '../../spaces/services/spaces-queries.service.js'
 import { createUniqueAlias } from '../../spaces/utils/alias.js'
+import { realPathFromSpace } from '../../spaces/utils/paths.js'
 import { havePermission, haveSpacePermission, removePermissions } from '../../spaces/utils/permissions.js'
 import { MEMBER_TYPE } from '../../users/constants/member.js'
 import { GUEST_PERMISSION, USER_NOTIFICATION, USER_ROLE } from '../../users/constants/user.js'
@@ -383,6 +384,13 @@ export class SharesManager {
     const pShareEnv = new SpaceEnv(pShare, null, false)
     try {
       pShareEnv.setPaths(user, null, filePath.split('/'))
+      if (pSharePermissions.root!.externalPath) {
+        // The immediate parent sets the access boundary within the highest ancestor's storage.
+        const parentRoot = realPathFromSpace(user, new SpaceEnv({ ...pSharePermissions, inSharesRepository: true, paths: [] }, null, false))
+        if (!isPathInside(parentRoot, pShareEnv.realPath, true)) {
+          throw new FileError(HttpStatus.FORBIDDEN, 'Location is not allowed')
+        }
+      }
     } catch (e) {
       if (e instanceof FileError) {
         throw new HttpException(e.message, e.httpCode)
@@ -403,8 +411,9 @@ export class SharesManager {
     // special case, the parent share is directly linked to the space root file
     const isLinkedToShareSpaceRoot =
       pShare.fileId === null && selectedFileId != null && selectedFileId === pSharePermissions.root?.id && createOrUpdateShareDto.file!.path === '.'
-    // special case, the parent share is directly linked to the share with an external path
-    const isLinkedToShareExternalPath = isProvisionalId(selectedFileId) && !!pShareEnv.root!.externalPath && createOrUpdateShareDto.file!.path === '.'
+    // Only the virtual storage root can be reshared without retaining a file record.
+    const isLinkedToShareExternalPath =
+      isProvisionalId(selectedFileId) && !!pShareEnv.root!.externalPath && !pSharePermissions.root!.id && filePath === '.'
     let fileId: Share['fileId'] = null
     if (!isLinkedToShareSpaceRoot && !isLinkedToShareExternalPath) {
       // fileId is mandatory for a file in a child share
