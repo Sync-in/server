@@ -16,7 +16,7 @@ every authenticated user type. The numeric order is therefore security-sensitive
 
 | Role                  | Type             | Characteristics                                                                                                                                                                                                                                                                                                 |
 |-----------------------|------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `ADMINISTRATOR` (`0`) | Administrator    | A regular account with complete access. Both `isAdmin` and `isUser` are `true`; application permission checks always succeed, and the account has a complete regular-user home.                                                                                                                                 |
+| `ADMINISTRATOR` (`0`) | Administrator    | An account with administrative privileges and a complete regular-user home. Both `isAdmin` and `isUser` are `true`. Application permission checks always succeed. |
 | `USER` (`1`)          | Regular user     | A standard managed account. Available applications come from its assigned `permissions`; the account has personal files, trash, temporary files, and optional avatar files.                                                                                                                                     |
 | `GUEST` (`2`)         | Guest            | A managed external account associated with one or more managers. Its applications are fixed to spaces, shares, and WebDAV, but it never has a personal space. It has temporary and optional avatar files, but no personal files or trash.                                                                       |
 | `LINK` (`3`)          | Link pseudo-user | An internal account created for a space or share access link. It cannot use the normal login flow and authenticates through the link UUID and optional password. It is restricted to the linked space or share, is excluded from user searches, and has only an identifier-based temporary home created lazily. |
@@ -27,33 +27,35 @@ every authenticated user type. The numeric order is therefore security-sensitive
 
 ## Account settings by role
 
-Administrators and regular users have a complete account. They can update their profile settings, password, avatar, storage-indexing preference, 2FA,
-and application passwords.
+Administrators and regular users have a complete account. They can update their profile settings, password, avatar, storage indexing, and personal
+file versioning. They can also manage 2FA and application passwords.
 
 Guests have a persistent account with a reduced set of self-service settings. They can update their language, notification channel, and user
 preferences, including interface, editor, and hidden-file visibility preferences. They cannot update their password or avatar, enable 2FA, manage
 application passwords, or change storage indexing.
 
-Link pseudo-users do not have a self-service account. They can read the identity required by their authenticated link session, but the account page
-and all account-setting updates are unavailable to them. When a link identity is materialized, `UserModel` normalizes its preferences from an empty
-value instead of using persisted account preferences.
+Link pseudo-users can read their own identity and save their presence status via WebSocket during an authenticated link session. The account page and
+its settings are reserved for administrators, regular users, and guests. When a link identity is materialized, `UserModel` normalizes its preferences
+from an empty value instead of using persisted account preferences.
 
 | Account capability              | Administrator / User | Guest | Link |
 |---------------------------------|----------------------|-------|------|
 | Read own authenticated identity | Yes                  | Yes   | Yes  |
+| Save presence status (WebSocket) | Yes                  | Yes   | Yes  |
 | Update language                 | Yes                  | Yes   | No   |
 | Update notification channel     | Yes                  | Yes   | No   |
 | Update user preferences         | Yes                  | Yes   | No   |
 | Update password                 | Yes                  | No    | No   |
 | Update avatar                   | Yes                  | No    | No   |
 | Change storage indexing         | Yes                  | No    | No   |
+| Change personal file versioning | Yes                  | No    | No   |
 | Enable or disable 2FA           | Yes                  | No    | No   |
 | Manage application passwords    | Yes                  | No    | No   |
 
-Language, notification channel, and storage indexing are stored as dedicated user properties. The remaining user preferences are stored together as
-JSON. Preference updates are partial: omitted values remain unchanged, validated values are merged transactionally, and unchanged results do not
-trigger a database write. Guests use the same persistence behavior as regular users. `showHiddenFiles` defaults to `true` when it is absent from an
-existing preference document.
+Language, notification channel, storage indexing, file versioning, and presence status are stored as dedicated user properties. The remaining user
+preferences are stored together as JSON. Preference updates are partial: omitted values remain unchanged, validated values are merged transactionally,
+and unchanged results do not trigger a database write. Guests use the same persistence behavior as regular users. `showHiddenFiles` defaults to `true`
+when it is absent from an existing preference document.
 
 ## Account state and password attempts
 
@@ -106,7 +108,8 @@ effective list, with the following role-specific behavior:
 - administrators satisfy every application permission;
 - regular users receive their direct and inherited permissions;
 - guests always receive `SPACES`, `SHARES`, and `WEBDAV`, but never `PERSONAL_SPACE`;
-- link pseudo-users do not use normal application permissions and are restricted to their linked context.
+- link pseudo-users receive `SPACES` for a space link or `SHARES` for a share link. Repository access checks this application permission alongside
+  the link's scope.
 
 The available `USER_PERMISSION` values are:
 
@@ -127,8 +130,12 @@ Permissions do not imply one another. When `@UserHavePermission()` receives an a
 of them. Endpoint guards and storage-context checks can also impose a role, membership, or repository permission in addition to the application
 permission.
 
-For a regular user, `SPACES_ADMIN` allows space creation but does not grant management over every existing space. Updating a space, its members,
-roots, or originating shares still requires the user to be one of that space's managers. Administrators can administer every space.
+For a regular user, `SPACES_ADMIN` allows space creation. Managing an existing space, its members, all its roots, or its originating shares requires
+the user to be a manager of that space. Administrators can administer every space. To browse a collaborative space's files, administrators need
+membership in that space, either directly or through a group.
+
+The API lets a regular member with the `SPACES` application permission and `SHARE_INSIDE` in that space add, update, and remove their own
+personal-file anchors.
 
 `SHARES_ADMIN` allows a regular user to create and administer outgoing shares and share links. When the source belongs to a collaborative space, the
 effective space or anchored-root permissions must also include `SHARE_OUTSIDE`. Conversely, a space manager's oversight of existing shares originating

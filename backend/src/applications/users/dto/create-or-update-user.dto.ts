@@ -51,6 +51,11 @@ export const updateUserSchema = optionalUserSchema.extend({
 
 export type UpdateUserDto = z.infer<typeof updateUserSchema>
 
+const userAccountRoleSchema = z.union([z.literal(USER_ROLE.ADMINISTRATOR), z.literal(USER_ROLE.USER)]).nullish()
+
+export const adminCreateUserSchema = createUserSchema.extend({ role: userAccountRoleSchema })
+export const adminUpdateUserSchema = updateUserSchema.extend({ role: userAccountRoleSchema })
+
 export const updateUserFromGroupSchema = z.object({
   role: z.enum(USER_GROUP_ROLE)
 })
