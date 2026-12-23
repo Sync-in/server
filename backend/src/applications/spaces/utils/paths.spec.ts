@@ -143,6 +143,23 @@ describe('temporary path resolution', () => {
     expect(realPathFromSpace(user, { ...space, paths: ['.sync-in.uploading'] })).toBe('/mnt/archive/.sync-in.uploading')
   })
 
+  it('preserves the storage base when resolving an external child share and its descendants', () => {
+    const space = { inSharesRepository: true, root: { externalPath: '/mnt/archive', file: { path: 'team/docs' } }, paths: [] } as any
+
+    expect(realPathFromSpace(user, space, true)).toEqual(['/mnt/archive', '/mnt/archive/team/docs'])
+    expect(realPathFromSpace(user, { ...space, paths: ['report.pdf'] }, true)).toEqual(['/mnt/archive', '/mnt/archive/team/docs/report.pdf'])
+  })
+
+  it('restricts an external child share to the shared directory within its storage', () => {
+    const space = {
+      inSharesRepository: true,
+      root: { externalPath: '/mnt/archive', file: { path: 'team/docs' } },
+      paths: ['/mnt/archive/team/other']
+    } as any
+
+    expect(() => realPathFromSpace(user, space)).toThrow('Location is not allowed')
+  })
+
   it('rejects an external root anchored inside the internal temporary tree', () => {
     const space = {
       inPersonalSpace: false,

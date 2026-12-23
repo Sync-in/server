@@ -1,6 +1,19 @@
-import { createUserSchema, updateUserSchema } from './create-or-update-user.dto.js'
+import { USER_ROLE } from '../constants/user.js'
+import { adminCreateUserSchema, adminUpdateUserSchema, createUserSchema, updateUserSchema } from './create-or-update-user.dto.js'
 
 describe('user schemas', () => {
+  it.each([
+    { role: USER_ROLE.ADMINISTRATOR, accepted: true },
+    { role: USER_ROLE.USER, accepted: true },
+    { role: USER_ROLE.GUEST, accepted: false },
+    { role: USER_ROLE.LINK, accepted: false }
+  ])('validates role $role on administrative user creation and update', ({ role, accepted }) => {
+    const user = { login: 'user', email: 'user@example.test', password: 'password', firstName: 'User', role }
+
+    expect(adminCreateUserSchema.safeParse(user).success).toBe(accepted)
+    expect(adminUpdateUserSchema.safeParse({ role }).success).toBe(accepted)
+  })
+
   it('normalizes null profile names to empty strings', () => {
     const user = createUserSchema.parse({
       login: 'user',

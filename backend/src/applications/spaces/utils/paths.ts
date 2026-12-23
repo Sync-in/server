@@ -46,12 +46,7 @@ export function realPathFromSpace(user: UserModel, space: SpaceEnv, withBasePath
   } else if (space.root?.externalPath) {
     // external path from space or share
     bPath = space.root.externalPath
-    if (space.inSharesRepository && space.root.file?.path) {
-      // child share with an external path and file.id
-      fPath = [...space.root.file.path.split('/'), ...space.paths]
-    } else {
-      fPath = space.paths
-    }
+    fPath = space.paths
   } else if (space.root?.file?.path && space.root.owner?.login) {
     // space root linked to a file in a personal space
     bPath = path.join(UserModel.getRepositoryPath(space.root.owner.login, space.root.file.inTrash), space.root.file.path)
@@ -73,8 +68,9 @@ export function realPathFromSpace(user: UserModel, space: SpaceEnv, withBasePath
   } else {
     throw new FileError(HttpStatus.NOT_FOUND, 'Space root not found')
   }
-  const rPath = path.resolve(bPath, ...fPath)
-  if (!isPathInside(bPath, rPath, true)) {
+  const effectiveRoot = effectiveRootPathFromSpace(space, bPath)
+  const rPath = path.resolve(effectiveRoot, ...fPath)
+  if ((effectiveRoot !== bPath && !isPathInside(bPath, effectiveRoot, true)) || !isPathInside(effectiveRoot, rPath, true)) {
     throw new FileError(HttpStatus.FORBIDDEN, 'Location is not allowed')
   }
   const externalBasePathContainsInternalEntry =
@@ -86,12 +82,12 @@ export function realPathFromSpace(user: UserModel, space: SpaceEnv, withBasePath
   return withBasePath ? [bPath, rPath] : rPath
 }
 
-export function effectiveRootPathFromSpace(space: SpaceEnv): string {
+export function effectiveRootPathFromSpace(space: SpaceEnv, basePath = space.realBasePath): string {
   if (space.inSharesRepository && space.root?.externalPath && space.root.file?.path) {
     // External child shares use the parent's storage base but grant access only to the shared entry.
-    return path.resolve(space.realBasePath, ...space.root.file.path.split('/'))
+    return path.resolve(basePath, ...space.root.file.path.split('/'))
   }
-  return space.realBasePath
+  return basePath
 }
 
 export function trashTargetFromSpace(user: UserModel, space: SpaceEnv): TrashTargetResolution | null {

@@ -13,6 +13,8 @@ import { UserHaveRole } from './decorators/roles.decorator.js'
 import { GetUser } from './decorators/user.decorator.js'
 import { type CreateOrUpdateGroupDto, createOrUpdateGroupSchema, userIdsSchema } from './dto/create-or-update-group.dto.js'
 import {
+  adminCreateUserSchema,
+  adminUpdateUserSchema,
   type CreateUserDto,
   createUserSchema,
   type UpdateUserDto,
@@ -50,7 +52,7 @@ export class AdminUsersController {
 
   @Post(ADMIN_USERS_ROUTE.USERS)
   @UseGuards(AuthTwoFaVerificationWithoutPasswordGuard)
-  createUser(@Body({ schema: createUserSchema }) createUserDto: CreateUserDto): Promise<AdminUser> {
+  createUser(@Body({ schema: adminCreateUserSchema }) createUserDto: CreateUserDto): Promise<AdminUser> {
     return this.adminUsersManager.createUserOrGuest(createUserDto, createUserDto.role ?? USER_ROLE.USER, true)
   }
 
@@ -58,7 +60,7 @@ export class AdminUsersController {
   @UseGuards(AuthTwoFaVerificationWithoutPasswordGuard)
   updateUser(
     @Param('id', { schema: unsignedBigIntIdSchema }) userId: string,
-    @Body({ schema: updateUserSchema }) updateUserDto: UpdateUserDto
+    @Body({ schema: adminUpdateUserSchema }) updateUserDto: UpdateUserDto
   ): Promise<AdminUser> {
     return this.adminUsersManager.updateUserOrGuest(userId, updateUserDto)
   }
