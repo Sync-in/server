@@ -516,16 +516,25 @@ export class SpacesQueries {
 
   @CacheDecorator()
   async spaceIdentities(userId: string): Promise<Pick<Space, 'id' | 'alias' | 'name'>[]> {
+    return this.querySpaceIdentities(userId, false)
+  }
+
+  async enabledSpaceIdentities(userId: string): Promise<Pick<Space, 'id' | 'alias' | 'name'>[]> {
+    return this.querySpaceIdentities(userId, true)
+  }
+
+  private querySpaceIdentities(userId: string, enabledOnly: boolean): Promise<Pick<Space, 'id' | 'alias' | 'name'>[]> {
     if (!this.spaceIdentitiesQuery) {
-      const unionAlias = this.fromUserAndGroups({ id: spaces.id, alias: spaces.alias, name: spaces.name })
+      const unionAlias = this.fromUserAndGroups({ id: spaces.id, alias: spaces.alias, name: spaces.name, enabled: spaces.enabled })
       this.spaceIdentitiesQuery = this.db
         .select({ id: unionAlias.id, alias: unionAlias.alias, name: unionAlias.name })
         .from(unionAlias)
+        .where(or(eq(sql.placeholder('enabledOnly'), sql`0`), eq(unionAlias.enabled, true)))
         .groupBy(unionAlias.id, unionAlias.alias, unionAlias.name)
         .prepare()
     }
     // `userId` is used in `fromUserAndGroups` function
-    return this.spaceIdentitiesQuery.execute({ userId: BigInt(userId) })
+    return this.spaceIdentitiesQuery.execute({ userId: BigInt(userId), enabledOnly: +enabledOnly })
   }
 
   @CacheDecorator()

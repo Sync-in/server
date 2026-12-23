@@ -487,16 +487,25 @@ export class SharesQueries {
 
   @CacheDecorator()
   async shareIdentities(userId: string, isAdmin: number): Promise<Pick<Share, 'id' | 'alias' | 'name'>[]> {
+    return this.queryShareIdentities(userId, isAdmin, false)
+  }
+
+  async enabledShareIdentities(userId: string, isAdmin: number): Promise<Pick<Share, 'id' | 'alias' | 'name'>[]> {
+    return this.queryShareIdentities(userId, isAdmin, true)
+  }
+
+  private queryShareIdentities(userId: string, isAdmin: number, enabledOnly: boolean): Promise<Pick<Share, 'id' | 'alias' | 'name'>[]> {
     if (!this.shareIdentitiesQuery) {
-      const select = { id: shares.id, alias: shares.alias, name: shares.name }
+      const select = { id: shares.id, alias: shares.alias, name: shares.name, enabled: shares.enabled }
       const unionAlias = union(this.fromUserQuery(select), this.fromGroupsQuery(select), this.fromAdminSharesQuery(select)).as('unionAlias')
       this.shareIdentitiesQuery = this.db
         .select({ id: unionAlias.id, alias: unionAlias.alias, name: unionAlias.name })
         .from(unionAlias)
+        .where(or(eq(sql.placeholder('enabledOnly'), sql`0`), eq(unionAlias.enabled, true)))
         .groupBy(unionAlias.id, unionAlias.alias, unionAlias.name)
         .prepare()
     }
-    return this.shareIdentitiesQuery.execute({ userId: BigInt(userId), isAdmin: +isAdmin })
+    return this.shareIdentitiesQuery.execute({ userId: BigInt(userId), isAdmin: +isAdmin, enabledOnly: +enabledOnly })
   }
 
   async listShares(user: UserModel): Promise<ShareFile[]> {
