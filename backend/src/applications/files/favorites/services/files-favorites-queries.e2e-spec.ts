@@ -318,7 +318,7 @@ describe('Files favorites queries (e2e)', () => {
   it('does not resolve a trashed child through its former space anchor', async () => {
     const spaceIds = (await spacesQueries.spaceIdentities(memberId)).map(({ id }) => id)
     const locations = await favoritesQueries.getFavoriteLocationsFromSpaces(memberId, spaceIds, true)
-    const recentComments = await commentsQueries.getRecentsFromSpaces(memberId, spaceIds, 10)
+    const recentComments = await commentsQueries.getRecentsFromSpaces(memberId, spaceIds, 10, true)
 
     expect(spaceIds).toContain(spaceId)
     expect(locations.some(({ fileId }) => fileId === trashedFileId)).toBe(false)

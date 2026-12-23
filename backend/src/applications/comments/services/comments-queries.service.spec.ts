@@ -10,7 +10,7 @@ describe(CommentsQueries.name, () => {
   const service = new CommentsQueries(drizzle.mock() as unknown as DBSchema, {} as SpacesQueries, {} as SharesQueries)
 
   it('builds space recents including NULLIF without query-level collation overrides', () => {
-    const { sql: statement } = service.getRecentsFromSpaces('7', ['11'], 20).toSQL()
+    const { sql: statement } = service.getRecentsFromSpaces('7', ['11'], 20, true).toSQL()
 
     expect(statement).toContain("NULLIF(CONCAT_WS('/', IF (`files`.`spaceExternalRootId` = `spaces_roots`.`id`, `spaces_roots`.`alias`, NULL)")
     expect(statement).not.toContain('COLLATE')
@@ -53,13 +53,14 @@ describe(CommentsQueries.name, () => {
       file: { ...personal.file, path: 'files/project', fromSpace: 1, displayRootName: 'Project' }
     }
     vi.spyOn(queries, 'getRecentsFromPersonal').mockResolvedValueOnce([personal])
-    vi.spyOn(queries, 'getRecentsFromSpaces').mockResolvedValueOnce([space])
+    const getSpaceRecents = vi.spyOn(queries, 'getRecentsFromSpaces').mockResolvedValueOnce([space])
     const getShareRecents = vi.spyOn(queries, 'getRecentsFromShares')
 
     const recents = await queries.getRecentsFromUser(user, 10)
 
     expect(spacesQueries.enabledSpaceIdentities).toHaveBeenCalledWith('7')
     expect(sharesQueries.enabledShareIdentities).toHaveBeenCalledWith('7', 0)
+    expect(getSpaceRecents).toHaveBeenCalledWith('7', ['11'], 20, true)
     expect(getShareRecents).not.toHaveBeenCalled()
     expect(recents.map(({ id }) => id)).toEqual(['9007199254740993', '9007199254740992'])
   })
