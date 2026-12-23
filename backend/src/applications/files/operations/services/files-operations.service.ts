@@ -16,6 +16,7 @@ import { SPACE_REPOSITORY } from '../../../spaces/constants/spaces.js'
 import { FastifySpaceRequest } from '../../../spaces/interfaces/space-request.interface.js'
 import { SpaceEnv } from '../../../spaces/models/space-env.model.js'
 import { SpacesManager } from '../../../spaces/services/spaces-manager.service.js'
+import { effectiveRootPathFromSpace } from '../../../spaces/utils/paths.js'
 import { PATH_TO_SPACE_SEGMENTS } from '../../../spaces/utils/routes.js'
 import { UserModel } from '../../../users/models/user.model.js'
 import { FILE_OPERATION } from '../../core/constants/operations.js'
@@ -118,7 +119,7 @@ export class FilesOperations {
         } else {
           f.path = path.resolve(dirName(space.realPath), f.name)
         }
-        if (!isPathInside(baseSpace.realBasePath, f.path, true)) {
+        if (!isPathInside(effectiveRootPathFromSpace(baseSpace), f.path, true)) {
           return this.handleError(space, FILE_OPERATION.COMPRESS, new FileError(HttpStatus.FORBIDDEN, `${f.name} not allowed`))
         }
         if (!(await isPathExists(f.path))) {

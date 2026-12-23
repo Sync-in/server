@@ -6,7 +6,7 @@ import { Cache } from '../../../../infrastructure/cache/cache.service.js'
 import { DB_TOKEN_PROVIDER } from '../../../../infrastructure/database/constants.js'
 import { NotificationsManager } from '../../../notifications/services/notifications-manager.service.js'
 import { SharesManager } from '../../../shares/services/shares-manager.service.js'
-import { SPACE_REPOSITORY } from '../../../spaces/constants/spaces.js'
+import { SPACE_REPOSITORY, SPACE_ROLE } from '../../../spaces/constants/spaces.js'
 import { SpaceEnv } from '../../../spaces/models/space-env.model.js'
 import { SpaceModel } from '../../../spaces/models/space.model.js'
 import { SpacesManager } from '../../../spaces/services/spaces-manager.service.js'
@@ -285,6 +285,41 @@ describe(FilesOperations.name, () => {
 
       await expect(filesMethods.compress(userTest, spaceEnv, dto)).rejects.toMatchObject({ status })
 
+      expect(filesManager.compress).not.toHaveBeenCalled()
+    })
+
+    it('should reject a relative source outside an external child share without checking its existence', async () => {
+      const externalPath = path.resolve('external-storage')
+      const share = new SpaceEnv(
+        {
+          id: '2',
+          alias: 'child-share',
+          name: 'Documents',
+          permissions: '',
+          role: SPACE_ROLE.IS_MEMBER,
+          root: {
+            id: '3',
+            alias: 'documents',
+            name: 'Documents',
+            permissions: '',
+            externalPath,
+            file: { id: '3', path: 'documents', inTrash: false }
+          }
+        },
+        null,
+        false
+      )
+      share.setup(userTest, SPACE_REPOSITORY.SHARES, null, [], [SPACE_REPOSITORY.SHARES, share.alias])
+      const isPathExists = vi.spyOn(filesUtils, 'isPathExists').mockResolvedValue(false)
+      const dto: CompressFileDto = {
+        compressInDirectory: false,
+        compression: false,
+        extension: TAR_EXTENSION,
+        files: [{ name: 'outside.txt', rootAlias: '' }]
+      }
+
+      await expect(filesMethods.compress(userTest, share, dto)).rejects.toBeInstanceOf(HttpException)
+      expect(isPathExists).not.toHaveBeenCalledWith(path.join(externalPath, 'outside.txt'))
       expect(filesManager.compress).not.toHaveBeenCalled()
     })
 
