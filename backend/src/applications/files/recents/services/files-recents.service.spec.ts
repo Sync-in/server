@@ -23,10 +23,10 @@ describe(FilesRecents.name, () => {
     upsertRecent: Mock
   }
   let spacesQueries: {
-    spaceIdentities: Mock
+    enabledSpaceIdentities: Mock
   }
   let sharesQueries: {
-    shareIdentities: Mock
+    enabledShareIdentities: Mock
   }
 
   beforeEach(async () => {
@@ -40,10 +40,10 @@ describe(FilesRecents.name, () => {
       upsertRecent: vi.fn().mockResolvedValue(undefined)
     }
     spacesQueries = {
-      spaceIdentities: vi.fn().mockResolvedValue([])
+      enabledSpaceIdentities: vi.fn().mockResolvedValue([])
     }
     sharesQueries = {
-      shareIdentities: vi.fn().mockResolvedValue([])
+      enabledShareIdentities: vi.fn().mockResolvedValue([])
     }
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -75,13 +75,13 @@ describe(FilesRecents.name, () => {
       ...props
     }) as any
 
-  it('should load recents from user accessible spaces and shares', async () => {
+  it('should load recents from enabled spaces and shares accessible to the user', async () => {
     const recents = [{ id: '1', name: 'a.txt' }]
-    spacesQueries.spaceIdentities.mockResolvedValueOnce([
+    spacesQueries.enabledSpaceIdentities.mockResolvedValueOnce([
       { id: '10', alias: 'first', name: 'First' },
       { id: '11', alias: 'second', name: 'Second' }
     ])
-    sharesQueries.shareIdentities.mockResolvedValueOnce([{ id: '20', alias: 'shared', name: 'Shared' }])
+    sharesQueries.enabledShareIdentities.mockResolvedValueOnce([{ id: '20', alias: 'shared', name: 'Shared' }])
     filesQueries.getRecentsFromUser.mockResolvedValueOnce(recents)
 
     const result = await service.getRecents(
@@ -89,8 +89,8 @@ describe(FilesRecents.name, () => {
       25
     )
 
-    expect(spacesQueries.spaceIdentities).toHaveBeenCalledWith('7')
-    expect(sharesQueries.shareIdentities).toHaveBeenCalledWith('7', 1)
+    expect(spacesQueries.enabledSpaceIdentities).toHaveBeenCalledWith('7')
+    expect(sharesQueries.enabledShareIdentities).toHaveBeenCalledWith('7', 1)
     expect(filesQueries.getRecentsFromUser).toHaveBeenCalledWith('7', ['10', '11'], ['20'], 25, true)
     expect(result).toBe(recents)
   })
@@ -98,36 +98,36 @@ describe(FilesRecents.name, () => {
   it('should only load personal recents when user only has personal space permission', async () => {
     await service.getRecents(userWithPermissions([USER_PERMISSION.PERSONAL_SPACE]), 10)
 
-    expect(spacesQueries.spaceIdentities).not.toHaveBeenCalled()
-    expect(sharesQueries.shareIdentities).not.toHaveBeenCalled()
+    expect(spacesQueries.enabledSpaceIdentities).not.toHaveBeenCalled()
+    expect(sharesQueries.enabledShareIdentities).not.toHaveBeenCalled()
     expect(filesQueries.getRecentsFromUser).toHaveBeenCalledWith('7', [], [], 10, true)
   })
 
   it('should only load space recents when user only has spaces permission', async () => {
-    spacesQueries.spaceIdentities.mockResolvedValueOnce([{ id: '10', alias: 'space', name: 'Space' }])
+    spacesQueries.enabledSpaceIdentities.mockResolvedValueOnce([{ id: '10', alias: 'space', name: 'Space' }])
 
     await service.getRecents(userWithPermissions([USER_PERMISSION.SPACES]), 10)
 
-    expect(spacesQueries.spaceIdentities).toHaveBeenCalledWith('7')
-    expect(sharesQueries.shareIdentities).not.toHaveBeenCalled()
+    expect(spacesQueries.enabledSpaceIdentities).toHaveBeenCalledWith('7')
+    expect(sharesQueries.enabledShareIdentities).not.toHaveBeenCalled()
     expect(filesQueries.getRecentsFromUser).toHaveBeenCalledWith(undefined, ['10'], [], 10, true)
   })
 
   it('should only load share recents when user only has shares permission', async () => {
-    sharesQueries.shareIdentities.mockResolvedValueOnce([{ id: '20', alias: 'share', name: 'Share' }])
+    sharesQueries.enabledShareIdentities.mockResolvedValueOnce([{ id: '20', alias: 'share', name: 'Share' }])
 
     await service.getRecents(userWithPermissions([USER_PERMISSION.SHARES]), 10)
 
-    expect(spacesQueries.spaceIdentities).not.toHaveBeenCalled()
-    expect(sharesQueries.shareIdentities).toHaveBeenCalledWith('7', 0)
+    expect(spacesQueries.enabledSpaceIdentities).not.toHaveBeenCalled()
+    expect(sharesQueries.enabledShareIdentities).toHaveBeenCalledWith('7', 0)
     expect(filesQueries.getRecentsFromUser).toHaveBeenCalledWith(undefined, [], ['20'], 10, true)
   })
 
   it('should not load any recents source without matching permission', async () => {
     await service.getRecents(userWithPermissions(), 10)
 
-    expect(spacesQueries.spaceIdentities).not.toHaveBeenCalled()
-    expect(sharesQueries.shareIdentities).not.toHaveBeenCalled()
+    expect(spacesQueries.enabledSpaceIdentities).not.toHaveBeenCalled()
+    expect(sharesQueries.enabledShareIdentities).not.toHaveBeenCalled()
     expect(filesQueries.getRecentsFromUser).toHaveBeenCalledWith(undefined, [], [], 10, true)
   })
 

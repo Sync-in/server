@@ -259,8 +259,8 @@ export class CommentsQueries {
     const recentsLimit = Math.min(limit, COMMENTS_RECENTS_MAX_LIMIT)
     const hasPersonal = user.havePermission(USER_PERMISSION.PERSONAL_SPACE)
     const [spaces, shares] = await Promise.all([
-      user.havePermission(USER_PERMISSION.SPACES) ? this.spacesQueries.spaceIdentities(user.id) : Promise.resolve([]),
-      user.havePermission(USER_PERMISSION.SHARES) ? this.sharesQueries.shareIdentities(user.id, +user.isAdmin) : Promise.resolve([])
+      user.havePermission(USER_PERMISSION.SPACES) ? this.spacesQueries.enabledSpaceIdentities(user.id) : Promise.resolve([]),
+      user.havePermission(USER_PERMISSION.SHARES) ? this.sharesQueries.enabledShareIdentities(user.id, +user.isAdmin) : Promise.resolve([])
     ])
     const spaceIds = spaces.map(({ id }) => id)
     const shareIds = shares.map(({ id }) => id)

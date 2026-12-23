@@ -24,8 +24,8 @@ export class FilesRecents {
 
   async getRecents(user: UserModel, limit: number): Promise<FileRecent[]> {
     const [spaces, shares] = await Promise.all([
-      user.havePermission(USER_PERMISSION.SPACES) ? this.spacesQueries.spaceIdentities(user.id) : Promise.resolve([]),
-      user.havePermission(USER_PERMISSION.SHARES) ? this.sharesQueries.shareIdentities(user.id, +user.isAdmin) : Promise.resolve([])
+      user.havePermission(USER_PERMISSION.SPACES) ? this.spacesQueries.enabledSpaceIdentities(user.id) : Promise.resolve([]),
+      user.havePermission(USER_PERMISSION.SHARES) ? this.sharesQueries.enabledShareIdentities(user.id, +user.isAdmin) : Promise.resolve([])
     ])
     const ownerId = user.havePermission(USER_PERMISSION.PERSONAL_SPACE) ? user.id : undefined
     return this.filesQueries.getRecentsFromUser(
