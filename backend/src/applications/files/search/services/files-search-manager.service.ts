@@ -7,6 +7,7 @@ import { configuration } from '../../../../configuration/config.environment.js'
 import { SharesQueries } from '../../../shares/services/shares-queries.service.js'
 import { SPACE_REPOSITORY } from '../../../spaces/constants/spaces.js'
 import { SpacesQueries } from '../../../spaces/services/spaces-queries.service.js'
+import { USER_PERMISSION } from '../../../users/constants/user.js'
 import { UserModel } from '../../../users/models/user.model.js'
 import type { ValidatedSearchFilesDto } from '../../operations/dto/file-operations.dto.js'
 import { FilesContentStore } from '../models/files-content-store.js'
@@ -33,21 +34,29 @@ export class FilesSearchManager {
       throw new HttpException('Full-text search is disabled', HttpStatus.BAD_REQUEST)
     }
     const limit = normalizeSearchLimit(search.limit)
+    const userId = user.havePermission(USER_PERMISSION.PERSONAL_SPACE) ? user.id : undefined
     const [userSpaces, userShares] = await Promise.all([
-      this.spacesQueries.spaceIdentities(user.id),
-      this.sharesQueries.shareIdentities(user.id, +user.isAdmin)
+      user.havePermission(USER_PERMISSION.SPACES) ? this.spacesQueries.enabledSpaceIdentities(user.id) : [],
+      user.havePermission(USER_PERMISSION.SHARES) ? this.sharesQueries.enabledShareIdentities(user.id, +user.isAdmin) : []
     ])
     const spaceIds = userSpaces.map((space) => space.id)
     const shareIds = userShares.map((share) => share.id)
+    if (!userId && !spaceIds.length && !shareIds.length) return []
     const fileContents = await (search.fullText
-      ? this.searchFullText(user.id, spaceIds, shareIds, search.content, limit)
-      : this.searchFileNames(user.id, spaceIds, shareIds, search.content, limit))
+      ? this.searchFullText(userId, spaceIds, shareIds, search.content, limit)
+      : this.searchFileNames(userId, spaceIds, shareIds, search.content, limit))
     return this.setDisplayRootNames(fileContents, userSpaces, userShares)
   }
 
-  private async searchFullText(userId: string, spaceIds: string[], shareIds: string[], search: string, limit: number): Promise<FileContent[]> {
+  private async searchFullText(
+    userId: string | undefined,
+    spaceIds: string[],
+    shareIds: string[],
+    search: string,
+    limit: number
+  ): Promise<FileContent[]> {
     const indexNames = await this.filesIndexer.existingIndexes([
-      genIndexingKey(userId, FILE_REPOSITORY.USER),
+      ...(userId ? [genIndexingKey(userId, FILE_REPOSITORY.USER)] : []),
       ...spaceIds.map((id) => genIndexingKey(id, FILE_REPOSITORY.SPACE)),
       ...shareIds.map((id) => genIndexingKey(id, FILE_REPOSITORY.SHARE))
     ])
@@ -69,10 +78,16 @@ export class FilesSearchManager {
     }
   }
 
-  private async searchFileNames(userId: string, spaceIds: string[], shareIds: string[], search: string, limit: number): Promise<FileContent[]> {
+  private async searchFileNames(
+    userId: string | undefined,
+    spaceIds: string[],
+    shareIds: string[],
+    search: string,
+    limit: number
+  ): Promise<FileContent[]> {
     const fileContents: FileContent[] = []
     const regexpTerms = genRegexPositiveAndNegativeTerms(search)
-    for (const { paths } of await this.filesParser.allPaths([userId], spaceIds, shareIds)) {
+    for (const { paths } of await this.filesParser.allPaths(userId ? [userId] : [], spaceIds, shareIds)) {
       for (const p of paths) {
         if (isInternalStorageEntry(path.basename(p.realPath))) continue
         const regexBasePath = new RegExp(`^/?${escapePath(p.realPath)}/?`)
