@@ -213,20 +213,13 @@ export class FilesManager {
 
           const dstDir = dirName(dstFile)
           // For overwrite conflicts, defer destructive deletes until the upload stream is fully validated.
-          let dstSpaceToDeleteBeforeMove: SpaceEnv | null | undefined
-          let dstParentSpaceToDeleteBeforeMove: SpaceEnv | null | undefined
+          let spaceToDelete: SpaceEnv | undefined
 
           if (overwrite) {
-            // Prevent errors when an uploaded file would replace a directory with the same name
-            // Only applies in `overwrite` cases
-            if (dstExists && dstIsDir) {
-              // If a directory already exists at the destination path, delete it to allow overwriting with the uploaded file
-              const dstUrl = path.join(path.dirname(space.url), partFileName)
-              dstSpaceToDeleteBeforeMove = await this.spacesManager.spaceEnv(user, dstUrl.split('/'))
+            if (dstIsDir) {
+              spaceToDelete = await this.resolveMultipartDeleteTarget(user, space, dstFile)
             } else if ((await isPathExists(dstDir)) && !(await isPathIsDir(dstDir))) {
-              // If the destination's parent exists but is a file, remove it so we can create the directory
-              const dstUrl = path.join(path.dirname(space.url), path.dirname(partFileName))
-              dstParentSpaceToDeleteBeforeMove = await this.spacesManager.spaceEnv(user, dstUrl.split('/'))
+              spaceToDelete = await this.resolveMultipartDeleteTarget(user, space, dstDir)
             }
           }
           await makeDir(dirName(tmpFile), true)
@@ -246,12 +239,8 @@ export class FilesManager {
             if (part.file.truncated) {
               throw maxFileSizeExceededError()
             }
-            // If the following move fails after these deletes, the previous resources remain recoverable from the trash.
-            if (dstSpaceToDeleteBeforeMove) {
-              await this.delete(user, dstSpaceToDeleteBeforeMove)
-            }
-            if (dstParentSpaceToDeleteBeforeMove) {
-              await this.delete(user, dstParentSpaceToDeleteBeforeMove)
+            if (spaceToDelete) {
+              await this.delete(user, spaceToDelete)
             }
             if (!(await isPathExists(dstDir))) {
               await this.filesVersions.createDirectoryWithHistory(user, space, dstDir)
@@ -314,6 +303,24 @@ export class FilesManager {
     if (!receivedFilePart) {
       throw new FileError(HttpStatus.BAD_REQUEST, FILE_ERROR.NO_FILE_PROVIDED)
     }
+  }
+
+  private async resolveMultipartDeleteTarget(user: UserModel, space: SpaceEnv, targetPath: string): Promise<SpaceEnv> {
+    if (!isPathInside(effectiveRootPathFromSpace(space), targetPath)) {
+      throw new FileError(HttpStatus.FORBIDDEN, 'Location is not allowed')
+    }
+    // Keep the authorized URL's alias when addressing another entry in the same root.
+    const target =
+      targetPath === space.realPath
+        ? space
+        : await this.spacesManager.resolveAccessibleSpace(
+            user,
+            path.posix.join(space.url, ...path.relative(space.realPath, targetPath).split(path.sep)).split('/')
+          )
+    if (target.realPath !== targetPath || !haveSpaceEnvPermissions(target, SPACE_OPERATION.DELETE)) {
+      throw new FileError(HttpStatus.FORBIDDEN, 'You are not allowed to delete the conflicting upload destination')
+    }
+    return target
   }
 
   async touch(user: UserModel, space: SpaceEnv, mtime: number, checkLocks = true): Promise<void> {
