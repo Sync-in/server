@@ -18,6 +18,7 @@ import { FastifySpaceRequest } from '../../../spaces/interfaces/space-request.in
 import type { SpaceEnv } from '../../../spaces/models/space-env.model.js'
 import { SpacesManager } from '../../../spaces/services/spaces-manager.service.js'
 import {
+  effectiveRootPathFromSpace,
   ensureTemporaryRootFromSpace,
   isNativeSpaceFilesRoot,
   trashRelativePathFromSpace,
@@ -899,6 +900,10 @@ export class FilesManager {
 
   // Generated top-level names must be available both on disk and among the space's root aliases.
   private uniqueFileDestination(space: SpaceEnv, destination: string, isDirectory = false): Promise<string> {
+    // Collision handling keeps the same parent directory, so validate the initial destination first.
+    if (!isPathInside(effectiveRootPathFromSpace(space), destination)) {
+      throw new FileError(HttpStatus.FORBIDDEN, 'The destination must be inside the space')
+    }
     return uniqueFilePathFromDir(
       destination,
       { isDirectory, incrementExistingSuffix: true },

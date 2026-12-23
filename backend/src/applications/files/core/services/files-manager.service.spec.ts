@@ -2123,9 +2123,20 @@ describe(FilesManager.name, () => {
       await expect(service.downloadFromUrl(user, space, { url: 'https://example.org/file.txt' })).rejects.toBeInstanceOf(LockConflict)
     })
 
-    it('should handle HEAD+GET and emit task watch/event', async () => {
-      const space = makeSpace({ task: { id: 'task-1', type: FILE_OPERATION.DOWNLOAD, cacheKey: 'task-1', props: {} } })
-      vi.mocked(filesUtils.uniqueFilePathFromDir).mockResolvedValueOnce('/tmp/download.txt')
+    it('should publish a download directly inside a native space root and emit task events', async () => {
+      const filesPath = SpaceModel.getFilesPath('project')
+      const destinationPath = path.join(filesPath, 'download-1.txt')
+      const space = makeSpace({
+        alias: 'project',
+        url: 'files/project/download.txt',
+        realPath: path.join(filesPath, 'download.txt'),
+        realBasePath: filesPath,
+        inPersonalSpace: false,
+        inFilesRepository: true,
+        paths: [],
+        task: { id: 'task-1', type: FILE_OPERATION.DOWNLOAD, cacheKey: 'task-1', props: {} }
+      })
+      vi.mocked(filesUtils.uniqueFilePathFromDir).mockResolvedValueOnce(destinationPath)
       http.axiosRef
         .mockResolvedValueOnce({
           headers: { 'content-length': '55' },
@@ -2142,27 +2153,27 @@ describe(FilesManager.name, () => {
       await service.downloadFromUrl(user, space, { url: 'https://example.org/file.txt' }, signal)
 
       expect(space.task.props).toMatchObject({ progress: 1, size: 0, totalSize: 55 })
-      expect(taskEmitSpy).toHaveBeenCalledWith('startWatch', space, '/tmp/download.txt')
-      expect(filesUtils.temporaryFilePath).toHaveBeenCalledWith(targetTmpRoot, user.id, '/tmp/download.txt', FILE_OPERATION.DOWNLOAD, 'task-1')
+      expect(taskEmitSpy).toHaveBeenCalledWith('startWatch', space, destinationPath)
+      expect(filesUtils.temporaryFilePath).toHaveBeenCalledWith(targetTmpRoot, user.id, destinationPath, FILE_OPERATION.DOWNLOAD, 'task-1')
       expect(filesUtils.writeUploadFromStream).toHaveBeenCalledWith(
-        temporaryPath(FILE_OPERATION.DOWNLOAD, 'task-1', 'download.txt'),
+        temporaryPath(FILE_OPERATION.DOWNLOAD, 'task-1', 'download-1.txt'),
         expect.anything(),
         expect.objectContaining({ limiter: expect.objectContaining({ consume: expect.any(Function) }), onProgress: expect.any(Function) })
       )
       expect(filesTasksTransfer.createByteProgressHandler).toHaveBeenCalledWith(space)
       expect(filesVersions.createWithHistory).toHaveBeenCalledExactlyOnceWith(user, space, expect.any(Function), {
-        destinationPath: '/tmp/download.txt',
+        destinationPath,
         signal
       })
-      expect(filesUtils.moveFiles).toHaveBeenCalledWith(temporaryPath(FILE_OPERATION.DOWNLOAD, 'task-1', 'download.txt'), '/tmp/download.txt')
+      expect(filesUtils.moveFiles).toHaveBeenCalledWith(temporaryPath(FILE_OPERATION.DOWNLOAD, 'task-1', 'download-1.txt'), destinationPath)
       expect(filesLockManager.create).toHaveBeenCalledWith(
         user,
-        expect.objectContaining({ path: 'download.txt' }),
+        expect.objectContaining({ path: 'download-1.txt' }),
         expect.any(String),
         DEPTH.RESOURCE
       )
       expect(filesLockManager.removeLock).toHaveBeenCalledWith(space.dbFile, expect.objectContaining({ key: 'lock-1' }))
-      expect(fileEmitSpy).toHaveBeenCalledWith('event', { user, space, action: ACTION.ADD, rPath: '/tmp/download.txt' })
+      expect(fileEmitSpy).toHaveBeenCalledWith('event', { user, space, action: ACTION.ADD, rPath: destinationPath })
     })
 
     it('should reject a remote download exceeding maxUploadSize before GET', async () => {
@@ -2235,17 +2246,79 @@ describe(FilesManager.name, () => {
     })
   })
 
+  describe.each([
+    {
+      target: 'an external child share',
+      overrides: {
+        repository: SPACE_REPOSITORY.SHARES,
+        url: 'shares/archive',
+        realPath: '/mnt/archive/archive.zip',
+        realBasePath: '/mnt/archive',
+        inPersonalSpace: false,
+        inSharesRepository: true,
+        paths: [],
+        root: { externalPath: '/mnt/archive', file: { path: 'archive.zip' } }
+      }
+    },
+    {
+      target: 'an anchored space root',
+      overrides: {
+        url: 'files/project/archive',
+        realPath: '/data/users/john/files/archive.zip',
+        realBasePath: '/data/users/john/files/archive.zip',
+        inPersonalSpace: false,
+        inFilesRepository: true,
+        paths: []
+      }
+    }
+  ])('generated destinations targeting $target', ({ overrides }) => {
+    it.each([
+      {
+        operation: 'download from URL',
+        run: (space: SpaceEnv) => service.downloadFromUrl(user, space, { url: 'https://example.org/file.txt' })
+      },
+      {
+        operation: 'in-place compression',
+        run: (space: SpaceEnv) =>
+          service.compress(user, space, {
+            name: 'archive',
+            extension: 'zip',
+            compression: false,
+            compressInDirectory: true,
+            files: [{ name: 'archive.zip', rootAlias: '', path: space.realPath }]
+          })
+      },
+      {
+        operation: 'extraction',
+        run: (space: SpaceEnv) => service.decompress(user, space)
+      }
+    ])('should reject $operation before looking for a destination', async ({ run }) => {
+      const extractZip = vi.spyOn(unzipUtils, 'extractZip').mockResolvedValue(undefined)
+
+      await expect(run(makeSpace(overrides))).rejects.toMatchObject({ httpCode: HttpStatus.FORBIDDEN })
+      expect(filesUtils.uniqueFilePathFromDir).not.toHaveBeenCalled()
+      expect(http.axiosRef).not.toHaveBeenCalled()
+      expect(zipUtils.createZip).not.toHaveBeenCalled()
+      expect(extractZip).not.toHaveBeenCalled()
+      expectNoWriteOperations()
+    })
+  })
+
   describe('compress', () => {
     const compressionTask = (id = 'task-export') => ({ id, type: FILE_OPERATION.COMPRESS, cacheKey: id, props: {} })
 
-    it('should archive files and emit events', async () => {
+    it('should export an archive from a share root and emit task events', async () => {
       const tarSpy = vi.mocked(tarUtils.createTar).mockImplementationOnce(async (_outputPath, _entries, _gzip, _signal, onProgress) => {
         onProgress?.(Buffer.byteLength('content'))
       })
-      vi.mocked(filesUtils.uniqueFilePathFromDir).mockResolvedValueOnce('/tmp/archive.tgz')
-      vi.mocked(filesUtils.isPathIsDir).mockImplementation(async (p: string) => p.endsWith('/dir'))
       const space = makeSpace({
-        realPath: '/data/users/john/files/source.txt',
+        repository: SPACE_REPOSITORY.SHARES,
+        url: 'shares/documents',
+        realPath: '/mnt/archive/documents',
+        realBasePath: '/mnt/archive',
+        inPersonalSpace: false,
+        inSharesRepository: true,
+        paths: [],
         task: { id: 'task-c', type: FILE_OPERATION.COMPRESS, cacheKey: 'task-c', props: {} }
       })
       const dto = {
@@ -2254,8 +2327,8 @@ describe(FilesManager.name, () => {
         compression: true,
         compressInDirectory: false,
         files: [
-          { path: '/data/users/john/files/dir', name: 'dir', rootAlias: null },
-          { path: '/data/users/john/files/file.txt', name: 'file.txt', rootAlias: null }
+          { path: '/mnt/archive/documents/dir', name: 'dir', rootAlias: null },
+          { path: '/mnt/archive/documents/file.txt', name: 'file.txt', rootAlias: null }
         ]
       } as any
       const taskEmitSpy = vi.spyOn(FileTaskEvent, 'emit')
@@ -2267,6 +2340,7 @@ describe(FilesManager.name, () => {
       expect(taskEmitSpy).toHaveBeenCalledWith('startWatch', space, path.join(user.tmpPath, 'archive.tgz'))
       expect(filesUtils.temporaryFilePath).toHaveBeenCalledWith(user.tmpPath, user.id, 'archive.tgz', FILE_OPERATION.COMPRESS, 'task-c')
       expect(space.task.props.size).toBe(Buffer.byteLength('content'))
+      expect(filesUtils.uniqueFilePathFromDir).not.toHaveBeenCalled()
       expect(filesUtils.moveFiles).not.toHaveBeenCalled()
     })
 
@@ -2424,9 +2498,14 @@ describe(FilesManager.name, () => {
   })
 
   describe('decompress', () => {
-    it('should extract zip and release lock', async () => {
+    it('should extract zip inside a shared folder and release the lock', async () => {
       const space = makeSpace({
+        repository: SPACE_REPOSITORY.SHARES,
+        url: 'shares/documents/archive.zip',
         realPath: '/data/users/john/files/archive.zip',
+        inPersonalSpace: false,
+        inSharesRepository: true,
+        paths: ['archive.zip'],
         task: { id: 'task-d', type: FILE_OPERATION.DECOMPRESS, cacheKey: 'task-d', props: {} }
       })
       vi.mocked(filesUtils.isPathExists).mockResolvedValueOnce(true).mockResolvedValueOnce(false)

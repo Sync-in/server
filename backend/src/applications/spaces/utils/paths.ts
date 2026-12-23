@@ -86,6 +86,14 @@ export function realPathFromSpace(user: UserModel, space: SpaceEnv, withBasePath
   return withBasePath ? [bPath, rPath] : rPath
 }
 
+export function effectiveRootPathFromSpace(space: SpaceEnv): string {
+  if (space.inSharesRepository && space.root?.externalPath && space.root.file?.path) {
+    // External child shares use the parent's storage base but grant access only to the shared entry.
+    return path.resolve(space.realBasePath, ...space.root.file.path.split('/'))
+  }
+  return space.realBasePath
+}
+
 export function trashTargetFromSpace(user: UserModel, space: SpaceEnv): TrashTargetResolution | null {
   const baseDbScope: Omit<FileDBProps, 'path'> = {
     ownerId: null,
