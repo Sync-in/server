@@ -109,17 +109,15 @@ export class FilesManager {
 
   async prepareUploadOverwriteDestination(user: UserModel, space: SpaceEnv): Promise<void> {
     if ((await isPathExists(space.realPath)) && (await isPathIsDir(space.realPath))) {
+      const target = await this.resolveUploadDeleteTarget(user, space, space.realPath)
       // Keep the publication lock owned by the upload while the conflicting directory is moved to the trash.
-      await this.delete(user, space, undefined, undefined, { preserveExactLocks: true })
+      await this.delete(user, target, undefined, undefined, { preserveExactLocks: true })
+      return
     }
 
     const parentPath = dirName(space.realPath)
     if ((await isPathExists(parentPath)) && !(await isPathIsDir(parentPath))) {
-      const parentSpace = await this.spacesManager.spaceEnv(user, dirName(space.url).split('/'))
-      if (!parentSpace || path.resolve(parentSpace.realPath) !== path.resolve(parentPath)) {
-        throw new FileError(HttpStatus.INTERNAL_SERVER_ERROR, 'Unable to resolve upload destination parent')
-      }
-      await this.delete(user, parentSpace)
+      await this.delete(user, await this.resolveUploadDeleteTarget(user, space, parentPath))
     }
   }
 
@@ -217,9 +215,9 @@ export class FilesManager {
 
           if (overwrite) {
             if (dstIsDir) {
-              spaceToDelete = await this.resolveMultipartDeleteTarget(user, space, dstFile)
+              spaceToDelete = await this.resolveUploadDeleteTarget(user, space, dstFile)
             } else if ((await isPathExists(dstDir)) && !(await isPathIsDir(dstDir))) {
-              spaceToDelete = await this.resolveMultipartDeleteTarget(user, space, dstDir)
+              spaceToDelete = await this.resolveUploadDeleteTarget(user, space, dstDir)
             }
           }
           await makeDir(dirName(tmpFile), true)
@@ -305,7 +303,7 @@ export class FilesManager {
     }
   }
 
-  private async resolveMultipartDeleteTarget(user: UserModel, space: SpaceEnv, targetPath: string): Promise<SpaceEnv> {
+  private async resolveUploadDeleteTarget(user: UserModel, space: SpaceEnv, targetPath: string): Promise<SpaceEnv> {
     if (!isPathInside(effectiveRootPathFromSpace(space), targetPath)) {
       throw new FileError(HttpStatus.FORBIDDEN, 'Location is not allowed')
     }

@@ -241,7 +241,7 @@ attempt ends on `404`; the published destination remains the source of truth.
 New sessions enforce `maxUploadSize`, destination containment, symlink rules, create/overwrite semantics, and the full declared size against the
 current quota snapshot. Every non-empty chunk rechecks quota using file bytes only; a secure synchronization digest suffix is excluded. Publication
 rechecks the destination path, the method-level permission (`ADD` for `POST`, `MODIFY` for `PUT`), trash restrictions, and destination lock before
-moving the file.
+moving the file. Multipart and resumable PUTs also require `DELETE` on any conflicting directory or parent file they remove within the authorized root.
 
 Staged bytes live on the target storage and are included by quota scans. Quota is not reserved atomically across concurrent uploads.
 

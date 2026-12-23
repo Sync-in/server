@@ -14,6 +14,7 @@ import { temporaryRootFromSpace } from '../../../spaces/utils/paths.js'
 import type { UserModel } from '../../../users/models/user.model.js'
 import { DEFAULT_MIME_TYPE } from '../../core/constants/files.js'
 import { FileEvent } from '../../core/events/file-events.js'
+import { FileError } from '../../core/models/file-error.js'
 import type { FilesManager } from '../../core/services/files-manager.service.js'
 import { LockConflict } from '../../locks/models/file-lock-error.js'
 import type { FilesLockManager } from '../../locks/services/files-lock-manager.service.js'
@@ -363,6 +364,7 @@ describe(FilesUploadSessionManager.name, () => {
 
   it('applies a signed Sync PUT timestamp before preparing the revision and preserves it on publication', async () => {
     const mtime = -1
+    space.envPermissions = SPACE_OPERATION.MODIFY
     await fs.writeFile(space.realPath, 'old')
     const utimes = vi.spyOn(fs, 'utimes')
     filesVersions.prepareWrite.mockImplementationOnce(async (_user, _space, _path, stagedPath: string) => {
@@ -520,6 +522,17 @@ describe(FilesUploadSessionManager.name, () => {
     await expect(createUpload(2, 'a', HTTP_METHOD.PUT, {}, crypto.randomUUID(), makeSpace('ancestor/parent/file.bin'))).rejects.toMatchObject({
       status: HttpStatus.CONFLICT
     })
+  })
+
+  it('returns a forbidden publication error and keeps the existing destination when replacement is denied', async () => {
+    await fs.writeFile(space.realPath, 'old')
+    filesManager.prepareUploadOverwriteDestination.mockRejectedValueOnce(new FileError(HttpStatus.FORBIDDEN, 'Deletion is forbidden'))
+
+    await expect(createUpload(4, 'data', HTTP_METHOD.PUT)).rejects.toMatchObject({ status: HttpStatus.FORBIDDEN })
+
+    await expect(fs.readFile(space.realPath, 'utf8')).resolves.toBe('old')
+    expect(filesVersions.prepareWrite).not.toHaveBeenCalled()
+    expect(filesLockManager.removeLock).toHaveBeenCalledTimes(1)
   })
 
   it('retries publication with an empty PATCH after a destination lock conflict', async () => {

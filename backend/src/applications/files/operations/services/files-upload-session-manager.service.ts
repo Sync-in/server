@@ -514,7 +514,6 @@ export class FilesUploadSessionManager {
         if (this.isMoveDestinationExistsError(error, space.realPath)) {
           throw new HttpException('Resource already exists', HttpStatus.METHOD_NOT_ALLOWED)
         }
-        if (error instanceof FileError) throw new HttpException(error.message, error.httpCode, { cause: error })
         throw error
       }
 
@@ -555,6 +554,7 @@ export class FilesUploadSessionManager {
       return await operation()
     } catch (error) {
       if (error instanceof LockConflict) throw new HttpException('The file is locked', HttpStatus.LOCKED)
+      if (error instanceof FileError) throw new HttpException(error.message, error.httpCode, { cause: error })
       throw error
     } finally {
       await this.filesLockManager
