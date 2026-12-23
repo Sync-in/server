@@ -197,7 +197,7 @@ export class CommentsQueries {
       .limit(limit)
   }
 
-  getRecentsFromSpaces(userId: string, spaceIds: string[], limit: number) {
+  getRecentsFromSpaces(userId: string, spaceIds: string[], limit: number, withTrash: boolean) {
     const spaceRootFile: any = alias(files, 'spaceRootFile')
     const spaceRootFilePath = filePathSQL(spaceRootFile)
     const fileFromSpaceRoot = or(
@@ -249,7 +249,7 @@ export class CommentsQueries {
       )
       .innerJoin(comments, and(eq(comments.fileId, files.id), ne(comments.userId, userId)))
       .innerJoin(users, eq(users.id, comments.userId))
-      .where(inArray(spaces.id, spaceIds))
+      .where(and(inArray(spaces.id, spaceIds), withTrash ? undefined : eq(files.inTrash, false)))
       .groupBy(comments.id)
       .orderBy(desc(comments.id))
       .limit(limit)
@@ -270,7 +270,7 @@ export class CommentsQueries {
     const sourceLimit = sourceCount > 1 ? recentsLimit * 2 : recentsLimit
     const sourceRecents = await Promise.all([
       hasPersonal ? this.getRecentsFromPersonal(user.id, sourceLimit) : Promise.resolve([]),
-      hasSpaces ? this.getRecentsFromSpaces(user.id, spaceIds, sourceLimit) : Promise.resolve([]),
+      hasSpaces ? this.getRecentsFromSpaces(user.id, spaceIds, sourceLimit, user.isUser) : Promise.resolve([]),
       hasShares ? this.getRecentsFromShares(user.id, shareIds, sourceLimit) : Promise.resolve([])
     ])
     const recents = sourceRecents.flat().sort((a, b) => compareBigIntIds(b.id, a.id)) as CommentRecent[]
