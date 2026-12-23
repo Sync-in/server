@@ -28,13 +28,16 @@ describe(CommentsQueries.name, () => {
 
   it('merges personal and space recents in exact descending comment ID order', async () => {
     const spacesQueries = {
-      spaceIdentities: vi.fn().mockResolvedValue([{ id: '11' }])
+      enabledSpaceIdentities: vi.fn().mockResolvedValue([{ id: '11' }])
     } as unknown as SpacesQueries
-    const queries = new CommentsQueries(drizzle.mock() as unknown as DBSchema, spacesQueries, {} as SharesQueries)
+    const sharesQueries = {
+      enabledShareIdentities: vi.fn().mockResolvedValue([])
+    } as unknown as SharesQueries
+    const queries = new CommentsQueries(drizzle.mock() as unknown as DBSchema, spacesQueries, sharesQueries)
     const user = new UserModel({
       id: '7',
       role: USER_ROLE.USER,
-      permissions: [USER_PERMISSION.PERSONAL_SPACE, USER_PERMISSION.SPACES].join(USER_PERMS_SEP)
+      permissions: [USER_PERMISSION.PERSONAL_SPACE, USER_PERMISSION.SPACES, USER_PERMISSION.SHARES].join(USER_PERMS_SEP)
     })
     const personal = {
       id: '9007199254740992',
@@ -51,9 +54,13 @@ describe(CommentsQueries.name, () => {
     }
     vi.spyOn(queries, 'getRecentsFromPersonal').mockResolvedValueOnce([personal])
     vi.spyOn(queries, 'getRecentsFromSpaces').mockResolvedValueOnce([space])
+    const getShareRecents = vi.spyOn(queries, 'getRecentsFromShares')
 
     const recents = await queries.getRecentsFromUser(user, 10)
 
+    expect(spacesQueries.enabledSpaceIdentities).toHaveBeenCalledWith('7')
+    expect(sharesQueries.enabledShareIdentities).toHaveBeenCalledWith('7', 0)
+    expect(getShareRecents).not.toHaveBeenCalled()
     expect(recents.map(({ id }) => id)).toEqual(['9007199254740993', '9007199254740992'])
   })
 })
