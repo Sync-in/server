@@ -454,6 +454,8 @@
   "delete": "oʻchirish",
   "modify": "oʻzgartirish",
   "Delete user": "Foydalanuvchini oʻchirish",
+  "Assign another manager to the affected guests before deleting this account.": "Bu hisobni oʻchirishdan oldin tegishli mehmonlarga boshqa boshqaruvchi tayinlang.",
+  "Assign another manager to the following guests:": "Quyidagi mehmonlarga boshqa boshqaruvchi tayinlang:",
   "Delete all user files": "Foydalanuvchining barcha fayllarini oʻchirish",
   "share": "ulashish",
   "Share name": "Ulashuv nomi",

@@ -454,6 +454,8 @@
   "delete": "删除",
   "modify": "修改",
   "Delete user": "删除用户",
+  "Assign another manager to the affected guests before deleting this account.": "删除此账户前，请为受影响的访客指定另一位管理者。",
+  "Assign another manager to the following guests:": "请为以下访客指定另一位管理者：",
   "Delete all user files": "删除用户的所有文件",
   "share": "共享",
   "Share name": "共享名称",

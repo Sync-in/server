@@ -454,6 +454,8 @@
   "delete": "நீக்கு",
   "modify": "மாற்று",
   "Delete user": "பயனரை நீக்கு",
+  "Assign another manager to the affected guests before deleting this account.": "இந்தக் கணக்கை நீக்கும் முன், பாதிக்கப்பட்ட விருந்தினர்களுக்கு வேறு ஒரு மேலாளரை நியமிக்கவும்.",
+  "Assign another manager to the following guests:": "பின்வரும் விருந்தினர்களுக்கு வேறு ஒரு மேலாளரை நியமிக்கவும்:",
   "Delete all user files": "பயனரின் அனைத்து கோப்புகளையும் நீக்கு",
   "share": "பகிர்வு",
   "Share name": "பகிர்வின் பெயர்",

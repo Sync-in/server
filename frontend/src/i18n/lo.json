@@ -454,6 +454,8 @@
   "delete": "ລຶບ",
   "modify": "ແກ້ໄຂ",
   "Delete user": "ລຶບຜູ້ໃຊ້",
+  "Assign another manager to the affected guests before deleting this account.": "ກຳນົດຜູ້ຈັດການຄົນອື່ນໃຫ້ແຂກທີ່ໄດ້ຮັບຜົນກະທົບກ່ອນລຶບບັນຊີນີ້.",
+  "Assign another manager to the following guests:": "ກຳນົດຜູ້ຈັດການຄົນອື່ນໃຫ້ແຂກຕໍ່ໄປນີ້:",
   "Delete all user files": "ລຶບໄຟລ໌ທັງໝົດຂອງຜູ້ໃຊ້",
   "share": "ການແບ່ງປັນ",
   "Share name": "ຊື່ການແບ່ງປັນ",

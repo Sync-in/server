@@ -454,6 +454,8 @@
   "delete": "eyða",
   "modify": "breyta",
   "Delete user": "Eyða notanda",
+  "Assign another manager to the affected guests before deleting this account.": "Tilnefndu annan stjórnanda fyrir viðkomandi gesti áður en þú eyðir þessum reikningi.",
+  "Assign another manager to the following guests:": "Tilnefndu annan stjórnanda fyrir eftirfarandi gesti:",
   "Delete all user files": "Eyða öllum skrám notandans",
   "share": "deila",
   "Share name": "Heiti sameignar",

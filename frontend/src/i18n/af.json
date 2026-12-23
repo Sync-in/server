@@ -454,6 +454,8 @@
   "delete": "vee uit",
   "modify": "wysig",
   "Delete user": "Vee gebruiker uit",
+  "Assign another manager to the affected guests before deleting this account.": "Wys ’n ander bestuurder aan vir die betrokke gaste voordat jy hierdie rekening uitvee.",
+  "Assign another manager to the following guests:": "Wys ’n ander bestuurder aan vir die volgende gaste:",
   "Delete all user files": "Vee alle gebruikerlêers uit",
   "share": "deling",
   "Share name": "Deelnaam",

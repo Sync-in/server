@@ -454,6 +454,8 @@
   "delete": "izbriši",
   "modify": "spremeni",
   "Delete user": "Izbriši uporabnika",
+  "Assign another manager to the affected guests before deleting this account.": "Preden izbrišete ta račun, zadevnim gostom dodelite drugega upravitelja.",
+  "Assign another manager to the following guests:": "Naslednjim gostom dodelite drugega upravitelja:",
   "Delete all user files": "Izbriši vse uporabnikove datoteke",
   "share": "deli",
   "Share name": "Ime skupne rabe",

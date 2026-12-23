@@ -454,6 +454,8 @@
   "delete": "șterge",
   "modify": "modifica",
   "Delete user": "Ștergeți utilizatorul",
+  "Assign another manager to the affected guests before deleting this account.": "Înainte de a șterge acest cont, atribuiți un alt manager invitaților afectați.",
+  "Assign another manager to the following guests:": "Atribuiți un alt manager următorilor invitați:",
   "Delete all user files": "Ștergeți toate fișierele utilizatorului",
   "share": "partaja",
   "Share name": "Numele partajării",

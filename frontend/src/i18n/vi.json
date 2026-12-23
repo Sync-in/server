@@ -454,6 +454,8 @@
   "delete": "xóa",
   "modify": "sửa đổi",
   "Delete user": "Xóa người dùng",
+  "Assign another manager to the affected guests before deleting this account.": "Hãy chỉ định một người quản lý khác cho những khách bị ảnh hưởng trước khi xóa tài khoản này.",
+  "Assign another manager to the following guests:": "Hãy chỉ định một người quản lý khác cho những khách sau:",
   "Delete all user files": "Xóa tất cả tệp của người dùng",
   "share": "chia sẻ",
   "Share name": "Tên chia sẻ",

@@ -454,6 +454,8 @@
   "delete": "mag-delete",
   "modify": "magbago",
   "Delete user": "I-delete ang user",
+  "Assign another manager to the affected guests before deleting this account.": "Magtalaga ng ibang tagapamahala para sa mga apektadong bisita bago i-delete ang account na ito.",
+  "Assign another manager to the following guests:": "Magtalaga ng ibang tagapamahala para sa mga sumusunod na bisita:",
   "Delete all user files": "I-delete ang lahat ng file ng user",
   "share": "pagbabahagi",
   "Share name": "Pangalan ng pagbabahagi",

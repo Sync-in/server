@@ -454,6 +454,8 @@
   "delete": "hichapụ",
   "modify": "gbanwee",
   "Delete user": "Hichapụ onye ọrụ",
+  "Assign another manager to the affected guests before deleting this account.": "Tupu ihichapụ akaụntụ a, họpụta onye njikwa ọzọ maka ndị ọbịa ihe a metụtara.",
+  "Assign another manager to the following guests:": "Họpụta onye njikwa ọzọ maka ndị ọbịa ndị a:",
   "Delete all user files": "Hichapụ faịlụ onye ọrụ niile",
   "share": "kekọrịta",
   "Share name": "Aha nkekọrịta",

@@ -454,6 +454,8 @@
   "delete": "memadam",
   "modify": "mengubah suai",
   "Delete user": "Padam pengguna",
+  "Assign another manager to the affected guests before deleting this account.": "Tetapkan pengurus lain untuk tetamu yang terjejas sebelum memadamkan akaun ini.",
+  "Assign another manager to the following guests:": "Tetapkan pengurus lain untuk tetamu berikut:",
   "Delete all user files": "Padam semua fail pengguna",
   "share": "berkongsi",
   "Share name": "Nama perkongsian",

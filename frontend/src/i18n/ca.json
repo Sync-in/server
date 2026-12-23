@@ -454,6 +454,8 @@
   "delete": "eliminar",
   "modify": "modificar",
   "Delete user": "Eliminar usuari",
+  "Assign another manager to the affected guests before deleting this account.": "Assigneu un altre gestor als convidats afectats abans d’eliminar aquest compte.",
+  "Assign another manager to the following guests:": "Assigneu un altre gestor als convidats següents:",
   "Delete all user files": "Eliminar tots els fitxers de l'usuari",
   "share": "compartir",
   "Share name": "Nom del compartit",

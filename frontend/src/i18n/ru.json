@@ -454,6 +454,8 @@
   "delete": "удалить",
   "modify": "изменить",
   "Delete user": "Удалить пользователя",
+  "Assign another manager to the affected guests before deleting this account.": "Перед удалением этой учётной записи назначьте затронутым гостям другого менеджера.",
+  "Assign another manager to the following guests:": "Назначьте другого менеджера следующим гостям:",
   "Delete all user files": "Удалить все файлы пользователя",
   "share": "общий доступ",
   "Share name": "Название общего доступа",

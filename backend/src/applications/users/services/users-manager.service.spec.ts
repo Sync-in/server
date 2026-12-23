@@ -335,7 +335,10 @@ describe(UsersManager.name, () => {
     const retainedFile = path.join(retainedUser.filesPath, 'kept.txt')
     await retainedUser.makePaths()
     await fs.writeFile(retainedFile, 'kept data')
-    adminUsersQueries.deleteUser = vi.fn().mockResolvedValue(true)
+    adminUsersQueries.deleteUser = vi.fn<AdminUsersQueries['deleteUser']>(async (_userId, _login, beforeDelete) => {
+      await beforeDelete?.()
+      return true
+    })
     vi.spyOn(usersQueriesService, 'clearWebDAVAuthCache').mockResolvedValueOnce(undefined)
 
     await adminUsersManager.deleteUserOrGuest(retainedUser.id, retainedUser.login, { deleteSpace: false })

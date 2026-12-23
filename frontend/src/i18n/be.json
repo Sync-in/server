@@ -454,6 +454,8 @@
   "delete": "выдаліць",
   "modify": "змяняць",
   "Delete user": "Выдаліць карыстальніка",
+  "Assign another manager to the affected guests before deleting this account.": "Прызначце закранутым гасцям іншага кіраўніка, перш чым выдаліць гэты ўліковы запіс.",
+  "Assign another manager to the following guests:": "Прызначце наступным гасцям іншага кіраўніка:",
   "Delete all user files": "Выдаліць усе файлы карыстальніка",
   "share": "абагуліць",
   "Share name": "Назва агульнага рэсурсу",

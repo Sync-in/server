@@ -454,6 +454,8 @@
   "delete": "избриши",
   "modify": "измени",
   "Delete user": "Избришете го корисникот",
+  "Assign another manager to the affected guests before deleting this account.": "Назначете друг менаџер за засегнатите гости пред да ја избришете оваа сметка.",
+  "Assign another manager to the following guests:": "Назначете друг менаџер за следниве гости:",
   "Delete all user files": "Избришете ги сите кориснички датотеки",
   "share": "сподели",
   "Share name": "Име на споделувањето",

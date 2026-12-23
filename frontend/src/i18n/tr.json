@@ -454,6 +454,8 @@
   "delete": "sil",
   "modify": "değiştir",
   "Delete user": "Kullanıcıyı sil",
+  "Assign another manager to the affected guests before deleting this account.": "Bu hesabı silmeden önce etkilenen misafirlere başka bir yönetici atayın.",
+  "Assign another manager to the following guests:": "Aşağıdaki misafirlere başka bir yönetici atayın:",
   "Delete all user files": "Kullanıcının tüm dosyalarını sil",
   "share": "paylaşım",
   "Share name": "Paylaşım adı",

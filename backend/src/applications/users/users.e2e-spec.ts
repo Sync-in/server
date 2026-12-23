@@ -1,14 +1,17 @@
+import { ConflictException, HttpStatus } from '@nestjs/common'
 import { NestFastifyApplication } from '@nestjs/platform-fastify'
 import { appBootstrap } from '../../app.bootstrap.js'
 import { AuthManager } from '../../authentication/auth.service.js'
 import type { TokenResponseDto } from '../../authentication/dto/token-response.dto.js'
 import { dbCheckConnection } from '../../infrastructure/database/utils.js'
+import { USER_ERROR_CODE } from './constants/errors.js'
 import { API_USERS_AVATAR, API_USERS_ME } from './constants/routes.js'
 import { USER_ROLE } from './constants/user.js'
 import type { CreateUserDto } from './dto/create-or-update-user.dto.js'
 import type { DeleteUserDto } from './dto/delete-user.dto.js'
 import { UserModel } from './models/user.model.js'
 import { AdminUsersManager } from './services/admin-users-manager.service.js'
+import { AdminUsersQueries } from './services/admin-users-queries.service.js'
 import { UsersQueries } from './services/users-queries.service.js'
 import { generateUserTest } from './utils/test.js'
 
@@ -96,6 +99,53 @@ describe('Users (e2e)', () => {
     )
     expect(concurrentBindings.filter(Boolean)).toHaveLength(1)
     expect(concurrentExternalIds).toContain((await usersQueries.from(legacyUserTest.id))!.externalId)
+  })
+
+  it('keeps one guest manager when both managers are deleted concurrently', async () => {
+    const managers: UserModel[] = []
+    let guest: UserModel | undefined
+    try {
+      managers.push(await adminUsersManager.createUserOrGuest(generateUserTest(false) as CreateUserDto, USER_ROLE.USER))
+      managers.push(await adminUsersManager.createUserOrGuest(generateUserTest(false) as CreateUserDto, USER_ROLE.USER))
+      guest = await adminUsersManager.createUserOrGuest(
+        { ...generateUserTest(false), managers: managers.map((manager) => manager.id) } as CreateUserDto,
+        USER_ROLE.GUEST
+      )
+
+      const deletions = await Promise.allSettled(
+        managers.map((manager) => adminUsersManager.deleteUserOrGuest(manager.id, manager.login, { deleteSpace: true }))
+      )
+      expect(deletions.filter((result) => result.status === 'fulfilled')).toHaveLength(1)
+      const conflict = deletions.find((result) => result.status === 'rejected')?.reason
+      expect(conflict).toBeInstanceOf(ConflictException)
+      expect(conflict.getStatus()).toBe(HttpStatus.CONFLICT)
+      expect(conflict.getResponse()).toEqual({
+        code: USER_ERROR_CODE.LAST_GUEST_MANAGER,
+        message: 'Assign another manager to the affected guests before deleting this account.',
+        guestLogins: [guest.login]
+      })
+
+      const survivingManagers = (await Promise.all(managers.map((manager) => usersQueries.from(manager.id)))).filter((manager) => manager !== null)
+      expect(survivingManagers).toHaveLength(1)
+      const storedGuest = await usersQueries.listGuests(guest.id, undefined, true)
+      expect(storedGuest?.managers?.map((manager) => manager.id)).toEqual(survivingManagers.map((manager) => manager.id))
+
+      const archiveHome = vi.fn(async () => undefined)
+      const [survivingManager] = survivingManagers
+      await expect(app.get(AdminUsersQueries).deleteUser(survivingManager.id, survivingManager.login, archiveHome)).rejects.toBeInstanceOf(
+        ConflictException
+      )
+      expect(archiveHome).not.toHaveBeenCalled()
+    } finally {
+      if (guest) {
+        await adminUsersManager.deleteUserOrGuest(guest.id, guest.login, { deleteSpace: true })
+      }
+      for (const manager of managers) {
+        if (await usersQueries.from(manager.id)) {
+          await adminUsersManager.deleteUserOrGuest(manager.id, manager.login, { deleteSpace: true })
+        }
+      }
+    }
   })
 
   it(`GET ${API_USERS_AVATAR} => 200`, async () => {

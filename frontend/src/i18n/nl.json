@@ -454,6 +454,8 @@
   "delete": "verwijderen",
   "modify": "aanpassen",
   "Delete user": "Gebruiker verwijderen",
+  "Assign another manager to the affected guests before deleting this account.": "Wijs een andere beheerder toe aan de betrokken gasten voordat je dit account verwijdert.",
+  "Assign another manager to the following guests:": "Wijs een andere beheerder toe aan de volgende gasten:",
   "Delete all user files": "Alle gebruikersbestanden verwijderen",
   "share": "share",
   "Share name": "Naam van de share",

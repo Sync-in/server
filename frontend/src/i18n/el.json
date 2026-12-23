@@ -454,6 +454,8 @@
   "delete": "διαγραφή",
   "modify": "τροποποίηση",
   "Delete user": "Διαγραφή χρήστη",
+  "Assign another manager to the affected guests before deleting this account.": "Ορίστε άλλον διαχειριστή για τους επισκέπτες που επηρεάζονται πριν διαγράψετε αυτόν τον λογαριασμό.",
+  "Assign another manager to the following guests:": "Ορίστε άλλον διαχειριστή για τους παρακάτω επισκέπτες:",
   "Delete all user files": "Διαγραφή όλων των αρχείων χρήστη",
   "share": "κοινή χρήση",
   "Share name": "Όνομα κοινής χρήσης",

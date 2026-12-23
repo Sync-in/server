@@ -102,7 +102,6 @@ export class AdminUsersManager {
     const user: AdminUser & GuestUser = userRole === USER_ROLE.USER ? await this.getUser(userId) : await this.getGuest(userId)
     const updateUser: Partial<User> = {}
     const updateUserGroups: { add: string[]; delete: string[] } = { add: [], delete: [] }
-    const updateGuestManagers: { add: string[]; delete: string[] } = { add: [], delete: [] }
 
     for (const [k, v] of Object.entries(updateUserDto) as { [K in keyof UpdateUserDto]-?: [K, UpdateUserDto[K]] }[keyof UpdateUserDto][]) {
       switch (k) {
@@ -147,11 +146,6 @@ export class AdminUsersManager {
           break
         }
         case 'managers':
-          if (userRole === USER_ROLE.GUEST) {
-            const currentManagers: string[] = user.managers?.length ? user.managers.map((m) => m.id) : []
-            updateGuestManagers.add = (v as string[]).filter((id: string) => currentManagers.indexOf(id) === -1)
-            updateGuestManagers.delete = currentManagers.filter((id: string) => (v as string[]).indexOf(id) === -1)
-          }
           break
         default:
           Object.assign(updateUser, { [k]: v })
@@ -179,10 +173,11 @@ export class AdminUsersManager {
       }
     }
 
-    if (userRole === USER_ROLE.GUEST && (updateGuestManagers.add.length || updateGuestManagers.delete.length)) {
+    if (userRole === USER_ROLE.GUEST && updateUserDto.managers) {
       try {
-        await this.adminQueries.updateGuestManagers(user.id, updateGuestManagers)
-      } catch {
+        await this.adminQueries.updateGuestManagers(user.id, updateUserDto.managers)
+      } catch (e) {
+        if (e instanceof HttpException) throw e
         throw new HttpException('Unable to update guest managers', HttpStatus.INTERNAL_SERVER_ERROR)
       }
     }
@@ -192,10 +187,14 @@ export class AdminUsersManager {
 
   async deleteUserOrGuest(userId: string, userLogin: string, deleteUserDto: DeleteUserDto): Promise<void> {
     try {
-      const archivedUserSpace = deleteUserDto.deleteSpace ? null : await this.archiveUserSpace(userId, userLogin)
+      let archivedUserSpace: string | null = null
       let deleted: boolean
       try {
-        deleted = await this.adminQueries.deleteUser(userId, userLogin)
+        deleted = deleteUserDto.deleteSpace
+          ? await this.adminQueries.deleteUser(userId, userLogin)
+          : await this.adminQueries.deleteUser(userId, userLogin, async () => {
+              archivedUserSpace = await this.archiveUserSpace(userId, userLogin)
+            })
       } catch (e) {
         if (archivedUserSpace) {
           await this.restoreUserSpace(userLogin, archivedUserSpace)
@@ -211,10 +210,11 @@ export class AdminUsersManager {
       } else {
         this.logger.error({ tag: this.deleteUserOrGuest.name, msg: `*${userLogin}* (${userId}) was not deleted : not found` })
       }
-      if (deleteUserDto.deleteSpace) {
+      if (deleted && deleteUserDto.deleteSpace) {
         await this.deleteUserSpace(userLogin)
       }
     } catch (e) {
+      if (e instanceof HttpException && e.getStatus() === HttpStatus.CONFLICT) throw e
       this.logger.error({ tag: this.deleteUserOrGuest.name, msg: `unable to delete *${userLogin}* (${userId}) : ${toErrorMessage(e)}` })
       throw new HttpException(USER_ERROR.UNABLE_TO_DELETE, HttpStatus.INTERNAL_SERVER_ERROR)
     }
