@@ -454,6 +454,8 @@
   "delete": "eliminar",
   "modify": "modificar",
   "Delete user": "Eliminar usuario",
+  "Assign another manager to the affected guests before deleting this account.": "Asigna otro gestor a los invitados afectados antes de eliminar esta cuenta.",
+  "Assign another manager to the following guests:": "Asigna otro gestor a los siguientes invitados:",
   "Delete all user files": "Eliminar todos los archivos del usuario",
   "share": "compartir",
   "Share name": "Nombre del compartido",

@@ -454,6 +454,8 @@
   "delete": "menghapus",
   "modify": "mengubah",
   "Delete user": "Hapus pengguna",
+  "Assign another manager to the affected guests before deleting this account.": "Tetapkan pengelola lain untuk tamu yang terdampak sebelum menghapus akun ini.",
+  "Assign another manager to the following guests:": "Tetapkan pengelola lain untuk tamu berikut:",
   "Delete all user files": "Hapus semua berkas pengguna",
   "share": "berbagi",
   "Share name": "Nama berbagi",

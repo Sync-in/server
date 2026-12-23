@@ -454,6 +454,8 @@
   "delete": "trinti",
   "modify": "keisti",
   "Delete user": "Ištrinti naudotoją",
+  "Assign another manager to the affected guests before deleting this account.": "Prieš ištrindami šią paskyrą, priskirkite susijusiems svečiams kitą valdytoją.",
+  "Assign another manager to the following guests:": "Priskirkite kitą valdytoją šiems svečiams:",
   "Delete all user files": "Ištrinti visus naudotojo failus",
   "share": "bendrinti",
   "Share name": "Bendrinimo pavadinimas",

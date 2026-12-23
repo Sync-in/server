@@ -454,6 +454,8 @@
   "delete": "устгах",
   "modify": "өөрчлөх",
   "Delete user": "Хэрэглэгчийг устгах",
+  "Assign another manager to the affected guests before deleting this account.": "Энэ бүртгэлийг устгахаас өмнө холбогдох зочдод өөр удирдагч онооно уу.",
+  "Assign another manager to the following guests:": "Дараах зочдод өөр удирдагч онооно уу:",
   "Delete all user files": "Хэрэглэгчийн бүх файлыг устгах",
   "share": "хуваалцалт",
   "Share name": "Хуваалцалтын нэр",

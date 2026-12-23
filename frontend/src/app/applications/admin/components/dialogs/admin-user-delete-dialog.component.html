@@ -26,6 +26,21 @@
       </label>
     </div>
   </div>
+  @if (guestLogins().length) {
+    <div class="d-flex align-items-start gap-2 mt-4" role="alert">
+      <svg [lucideIcon]="icons.LucideTriangleExclamationPoint" class="text-warning flex-shrink-0 mt-1" aria-hidden="true"></svg>
+      <div>
+        <p class="mb-2" l10nTranslate>Assign another manager to the following guests:</p>
+        <ul class="d-flex flex-wrap gap-1 list-unstyled mb-0">
+          @for (guestLogin of guestLogins(); track guestLogin) {
+            <li class="badge bg-secondary-alt rounded-pill fw-normal text-wrap text-break">
+              <span style="transform: translateY(-1px)">{{ guestLogin }}</span>
+            </li>
+          }
+        </ul>
+      </div>
+    </div>
+  }
 </div>
 <div class="modal-footer">
   <button (click)="onClose()"

@@ -454,6 +454,8 @@
   "delete": "წაშლა",
   "modify": "შეცვლა",
   "Delete user": "მომხმარებლის წაშლა",
+  "Assign another manager to the affected guests before deleting this account.": "ამ ანგარიშის წაშლამდე შესაბამის სტუმრებს სხვა მმართველი დაუნიშნეთ.",
+  "Assign another manager to the following guests:": "შემდეგ სტუმრებს სხვა მმართველი დაუნიშნეთ:",
   "Delete all user files": "მომხმარებლის ყველა ფაილის წაშლა",
   "share": "გაზიარება",
   "Share name": "გაზიარების სახელი",

@@ -454,6 +454,8 @@
   "delete": "削除",
   "modify": "変更",
   "Delete user": "ユーザーを削除",
+  "Assign another manager to the affected guests before deleting this account.": "このアカウントを削除する前に、対象のゲストに別のマネージャーを割り当ててください。",
+  "Assign another manager to the following guests:": "次のゲストに別のマネージャーを割り当ててください：",
   "Delete all user files": "ユーザーの全ファイルを削除",
   "share": "共有",
   "Share name": "共有名",

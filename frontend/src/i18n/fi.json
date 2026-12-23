@@ -454,6 +454,8 @@
   "delete": "poistaa",
   "modify": "muokata",
   "Delete user": "Poista käyttäjä",
+  "Assign another manager to the affected guests before deleting this account.": "Määritä kyseisille vieraille toinen hallinnoija ennen tämän tilin poistamista.",
+  "Assign another manager to the following guests:": "Määritä seuraaville vieraille toinen hallinnoija:",
   "Delete all user files": "Poista kaikki käyttäjän tiedostot",
   "share": "jakaa",
   "Share name": "Jaon nimi",

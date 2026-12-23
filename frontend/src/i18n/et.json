@@ -454,6 +454,8 @@
   "delete": "kustutada",
   "modify": "muuta",
   "Delete user": "Kustuta kasutaja",
+  "Assign another manager to the affected guests before deleting this account.": "Enne selle konto kustutamist määrake asjaomastele külalistele teine haldur.",
+  "Assign another manager to the following guests:": "Määrake järgmistele külalistele teine haldur:",
   "Delete all user files": "Kustuta kõik kasutaja failid",
   "share": "jagada",
   "Share name": "Jagamise nimi",

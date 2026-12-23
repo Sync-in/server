@@ -454,6 +454,8 @@
   "delete": "dzēst",
   "modify": "mainīt",
   "Delete user": "Dzēst lietotāju",
+  "Assign another manager to the affected guests before deleting this account.": "Pirms šī konta dzēšanas piešķiriet attiecīgajiem viesiem citu pārvaldnieku.",
+  "Assign another manager to the following guests:": "Piešķiriet citu pārvaldnieku šiem viesiem:",
   "Delete all user files": "Dzēst visus lietotāja failus",
   "share": "kopīgot",
   "Share name": "Koplietojuma nosaukums",

@@ -454,6 +454,8 @@
   "delete": "жою",
   "modify": "өзгерту",
   "Delete user": "Пайдаланушыны жою",
+  "Assign another manager to the affected guests before deleting this account.": "Осы есептік жазбаны жоймас бұрын, тиісті қонақтарға басқа басқарушы тағайындаңыз.",
+  "Assign another manager to the following guests:": "Келесі қонақтарға басқа басқарушы тағайындаңыз:",
   "Delete all user files": "Пайдаланушының барлық файлдарын жою",
   "share": "бөлісу",
   "Share name": "Ортақ ресурс атауы",

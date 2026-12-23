@@ -454,6 +454,8 @@
   "delete": "löschen",
   "modify": "ändern",
   "Delete user": "Benutzer löschen",
+  "Assign another manager to the affected guests before deleting this account.": "Weisen Sie den betroffenen Gästen einen anderen Manager zu, bevor Sie dieses Konto löschen.",
+  "Assign another manager to the following guests:": "Weisen Sie den folgenden Gästen einen anderen Manager zu:",
   "Delete all user files": "Alle Dateien des Benutzers löschen",
   "share": "freigabe",
   "Share name": "Name der Freigabe",

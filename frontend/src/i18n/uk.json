@@ -454,6 +454,8 @@
   "delete": "видаляти",
   "modify": "змінювати",
   "Delete user": "Видалити користувача",
+  "Assign another manager to the affected guests before deleting this account.": "Перш ніж видалити цей обліковий запис, призначте іншого керівника гостям, яких це стосується.",
+  "Assign another manager to the following guests:": "Призначте іншого керівника таким гостям:",
   "Delete all user files": "Видалити всі файли користувача",
   "share": "надавати спільний доступ",
   "Share name": "Назва спільного ресурсу",

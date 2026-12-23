@@ -454,6 +454,8 @@
   "delete": "fshi",
   "modify": "ndrysho",
   "Delete user": "Fshi përdoruesin",
+  "Assign another manager to the affected guests before deleting this account.": "Cakto një menaxher tjetër për vizitorët e prekur përpara se të fshish këtë llogari.",
+  "Assign another manager to the following guests:": "Cakto një menaxher tjetër për vizitorët e mëposhtëm:",
   "Delete all user files": "Fshi të gjithë skedarët e përdoruesit",
   "share": "ndarje",
   "Share name": "Emri i ndarjes",

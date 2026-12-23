@@ -454,6 +454,8 @@
   "delete": "slette",
   "modify": "endre",
   "Delete user": "Slett brukar",
+  "Assign another manager to the affected guests before deleting this account.": "Vel ein annan ansvarleg for dei aktuelle gjestene før du slettar denne kontoen.",
+  "Assign another manager to the following guests:": "Vel ein annan ansvarleg for desse gjestene:",
   "Delete all user files": "Slett alle filane til brukaren",
   "share": "dele",
   "Share name": "Namnet på delinga",

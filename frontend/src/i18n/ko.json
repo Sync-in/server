@@ -454,6 +454,8 @@
   "delete": "삭제",
   "modify": "수정",
   "Delete user": "사용자 삭제",
+  "Assign another manager to the affected guests before deleting this account.": "이 계정을 삭제하기 전에 영향을 받는 게스트에게 다른 관리자를 지정하세요.",
+  "Assign another manager to the following guests:": "다음 게스트에게 다른 관리자를 지정하세요:",
   "Delete all user files": "사용자의 모든 파일 삭제",
   "share": "공유",
   "Share name": "공유 이름",

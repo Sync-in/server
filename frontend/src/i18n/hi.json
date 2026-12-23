@@ -454,6 +454,8 @@
   "delete": "हटाएँ",
   "modify": "संशोधित करें",
   "Delete user": "उपयोगकर्ता हटाएँ",
+  "Assign another manager to the affected guests before deleting this account.": "यह खाता हटाने से पहले प्रभावित अतिथियों के लिए कोई अन्य प्रबंधक नियुक्त करें।",
+  "Assign another manager to the following guests:": "निम्नलिखित अतिथियों के लिए कोई अन्य प्रबंधक नियुक्त करें:",
   "Delete all user files": "उपयोगकर्ता की सभी फ़ाइलें हटाएँ",
   "share": "साझाकरण",
   "Share name": "साझाकरण का नाम",

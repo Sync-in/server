@@ -1,11 +1,12 @@
 import { toErrorMessage } from '../../../common/errors.js'
-import { Inject, Injectable, Logger } from '@nestjs/common'
-import { and, count, countDistinct, eq, inArray, isNotNull, isNull, lte, SQL, sql } from 'drizzle-orm'
+import { BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common'
+import { and, count, countDistinct, eq, inArray, isNotNull, isNull, lte, ne, notExists, SQL, sql } from 'drizzle-orm'
 import { alias, union } from 'drizzle-orm/mysql-core'
 import { DB_TOKEN_PROVIDER } from '../../../infrastructure/database/constants.js'
 import { type DBSchema } from '../../../infrastructure/database/interfaces/database.interface.js'
 import { concatDistinctObjectsInArray, dateTimeUTC, dbCheckAffectedRows, dbGetInsertedUnsignedId } from '../../../infrastructure/database/utils.js'
 import { UserMailNotification } from '../../notifications/interfaces/user-mail-notification.interface.js'
+import { USER_ERROR_CODE } from '../constants/errors.js'
 import { GROUP_TYPE } from '../constants/group.js'
 import { MEMBER_TYPE } from '../constants/member.js'
 import { USER_GROUP_ROLE, USER_ROLE, USER_SECRET } from '../constants/user.js'
@@ -109,8 +110,64 @@ export class AdminUsersQueries {
     return group
   }
 
-  async deleteUser(userId: string, userLogin: string): Promise<boolean> {
-    return dbCheckAffectedRows(await this.db.delete(users).where(and(eq(users.id, userId), eq(users.login, userLogin))), 1, false)
+  async deleteUser(userId: string, userLogin: string, beforeDelete?: () => Promise<void>): Promise<boolean> {
+    return this.db.transaction(
+      async (tx) => {
+        const accountFilter = and(eq(users.id, userId), eq(users.login, userLogin))
+        const [account] = await tx.select({ role: users.role }).from(users).where(accountFilter).for('update')
+        if (!account) return false
+
+        const managedGuests = await tx.select({ id: usersGuests.guestId }).from(usersGuests).where(eq(usersGuests.userId, userId))
+        if (managedGuests.length) {
+          await tx
+            .select({ id: users.id })
+            .from(users)
+            .where(
+              inArray(
+                users.id,
+                managedGuests.map((guest) => guest.id)
+              )
+            )
+            .orderBy(users.id)
+            .for('update')
+
+          // Other deletions and reassignments may have committed while waiting for the guest locks.
+          const otherManager = alias(usersGuests, 'otherManager')
+          const guestsWithoutAnotherManager = await tx
+            .select({ login: users.login })
+            .from(usersGuests)
+            .innerJoin(users, eq(users.id, usersGuests.guestId))
+            .where(
+              and(
+                eq(usersGuests.userId, userId),
+                notExists(
+                  tx
+                    .select({ id: otherManager.userId })
+                    .from(otherManager)
+                    .where(and(eq(otherManager.guestId, usersGuests.guestId), ne(otherManager.userId, userId)))
+                )
+              )
+            )
+            .orderBy(users.login)
+          if (guestsWithoutAnotherManager.length) {
+            throw new ConflictException(
+              account.role <= USER_ROLE.USER
+                ? {
+                    code: USER_ERROR_CODE.LAST_GUEST_MANAGER,
+                    message: 'Assign another manager to the affected guests before deleting this account.',
+                    guestLogins: guestsWithoutAnotherManager.map((guest) => guest.login)
+                  }
+                : 'Assign another manager to the affected guests before deleting this account'
+            )
+          }
+        }
+
+        // Keep the account and guest locks until the archive and deletion are complete.
+        await beforeDelete?.()
+        return dbCheckAffectedRows(await tx.delete(users).where(accountFilter), 1, false)
+      },
+      { isolationLevel: 'read committed' }
+    )
   }
 
   async groupFromName(groupName: string): Promise<Pick<Group, 'id' | 'name' | 'type'> | undefined> {
@@ -331,41 +388,40 @@ export class AdminUsersQueries {
     }
   }
 
-  async updateGuestManagers(guestId: string, managers: { add: string[]; delete: string[] }): Promise<void> {
-    if (managers.add.length) {
-      try {
-        dbCheckAffectedRows(
-          await this.db.insert(usersGuests).values(
-            managers.add.map((uid: string) => ({
-              userId: uid,
-              guestId: guestId
-            }))
-          ),
-          managers.add.length
-        )
-        this.logger.log({ tag: this.updateGuestManagers.name, msg: `guest (${guestId}) managers ${JSON.stringify(managers.add)} was added` })
-      } catch (e) {
-        this.logger.error({
-          tag: this.updateGuestManagers.name,
-          msg: `guest (${guestId}) managers ${JSON.stringify(managers.add)} was not added: ${toErrorMessage(e)}`
-        })
-        throw new Error('Guest managers was not added', { cause: e })
-      }
+  async updateGuestManagers(guestId: string, managerIds: string[]): Promise<void> {
+    const requestedManagers = [...new Set(managerIds)]
+    if (!requestedManagers.length) throw new BadRequestException('Guest must have at least one manager')
+    const { toAdd, toRemove } = await this.db.transaction(
+      async (tx) => {
+        await this.usersQueries.lockGuestManagers(tx, requestedManagers)
+        const [guest] = await tx
+          .select({ id: users.id })
+          .from(users)
+          .where(and(eq(users.id, guestId), eq(users.role, USER_ROLE.GUEST)))
+          .for('update')
+        if (!guest) throw new NotFoundException('User not found')
+
+        const currentManagers = await tx.select({ id: usersGuests.userId }).from(usersGuests).where(eq(usersGuests.guestId, guestId))
+        const toAdd = requestedManagers.filter((id) => !currentManagers.some((manager) => manager.id === id))
+        const toRemove = currentManagers.filter((manager) => !requestedManagers.includes(manager.id)).map((manager) => manager.id)
+        if (toAdd.length) {
+          dbCheckAffectedRows(await tx.insert(usersGuests).values(toAdd.map((userId) => ({ guestId, userId }))), toAdd.length)
+        }
+        if (toRemove.length) {
+          dbCheckAffectedRows(
+            await tx.delete(usersGuests).where(and(eq(usersGuests.guestId, guestId), inArray(usersGuests.userId, toRemove))),
+            toRemove.length
+          )
+        }
+        return { toAdd, toRemove }
+      },
+      { isolationLevel: 'read committed' }
+    )
+    if (toAdd.length) {
+      this.logger.log({ tag: this.updateGuestManagers.name, msg: `guest (${guestId}) managers ${JSON.stringify(toAdd)} was added` })
     }
-    if (managers.delete.length) {
-      try {
-        dbCheckAffectedRows(
-          await this.db.delete(usersGuests).where(and(eq(usersGuests.guestId, guestId), inArray(usersGuests.userId, managers.delete))),
-          managers.delete.length
-        )
-        this.logger.log({ tag: this.updateGuestManagers.name, msg: `guest (${guestId}) managers ${JSON.stringify(managers.delete)} was deleted` })
-      } catch (e) {
-        this.logger.error({
-          tag: this.updateGuestManagers.name,
-          msg: `guest (${guestId}) managers ${JSON.stringify(managers.delete)} was not deleted: ${toErrorMessage(e)}`
-        })
-        throw new Error('Guest managers was not deleted', { cause: e })
-      }
+    if (toRemove.length) {
+      this.logger.log({ tag: this.updateGuestManagers.name, msg: `guest (${guestId}) managers ${JSON.stringify(toRemove)} was deleted` })
     }
   }
 }

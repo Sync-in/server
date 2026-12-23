@@ -233,14 +233,28 @@ export class UsersQueries {
   }
 
   async createUserOrGuest(createUserDto: CreateUserDto, userRole: USER_ROLE): Promise<User['id']> {
-    const userId = dbGetInsertedUnsignedId(await this.db.insert(users).values({ ...createUserDto, role: userRole } as User))
-    if (createUserDto.groups?.length) {
-      await this.db.insert(usersGroups).values(createUserDto.groups.map((gid: string) => ({ userId: userId, groupId: gid })))
+    const insertUser = async (db: Pick<DBSchema, 'insert'>) => {
+      const userId = dbGetInsertedUnsignedId(await db.insert(users).values({ ...createUserDto, role: userRole } as User))
+      if (createUserDto.groups?.length) {
+        await db.insert(usersGroups).values(createUserDto.groups.map((groupId) => ({ userId, groupId })))
+      }
+      return userId
     }
-    if (userRole === USER_ROLE.GUEST && createUserDto.managers?.length) {
-      await this.db.insert(usersGuests).values(createUserDto.managers.map((uid: string) => ({ guestId: userId, userId: uid })))
-    }
-    return userId
+    if (userRole !== USER_ROLE.GUEST) return insertUser(this.db)
+
+    const managerIds = [...new Set(createUserDto.managers)]
+    if (!managerIds.length) throw new Error('Guest must have at least one manager')
+    return this.db.transaction(async (tx) => {
+      await this.lockGuestManagers(tx, managerIds)
+      const guestId = await insertUser(tx)
+      await tx.insert(usersGuests).values(managerIds.map((userId) => ({ guestId, userId })))
+      return guestId
+    })
+  }
+
+  async lockGuestManagers(db: Pick<DBSchema, 'select'>, managerIds: string[]): Promise<void> {
+    const managers = await db.select({ id: users.id }).from(users).where(inArray(users.id, managerIds)).orderBy(users.id).for('update')
+    if (managers.length !== managerIds.length) throw new Error('One or more guest managers no longer exist')
   }
 
   async updateUserOrGuest(userId: string, set: Partial<Record<Exclude<keyof User, 'secrets'>, any>>, userRole?: USER_ROLE): Promise<boolean> {

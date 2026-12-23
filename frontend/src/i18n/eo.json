@@ -454,6 +454,8 @@
   "delete": "forigi",
   "modify": "modifi",
   "Delete user": "Forigi uzanton",
+  "Assign another manager to the affected guests before deleting this account.": "Asignu alian administranton al la koncernaj gastoj antaŭ ol forigi ĉi tiun konton.",
+  "Assign another manager to the following guests:": "Asignu alian administranton al la jenaj gastoj:",
   "Delete all user files": "Forigi ĉiujn uzantdosierojn",
   "share": "kunhavigi",
   "Share name": "Nomo de kunhavigo",

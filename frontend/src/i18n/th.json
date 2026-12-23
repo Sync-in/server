@@ -454,6 +454,8 @@
   "delete": "ลบ",
   "modify": "แก้ไข",
   "Delete user": "ลบผู้ใช้",
+  "Assign another manager to the affected guests before deleting this account.": "กำหนดผู้จัดการคนอื่นให้กับผู้ใช้ภายนอกที่ได้รับผลกระทบก่อนลบบัญชีนี้",
+  "Assign another manager to the following guests:": "กำหนดผู้จัดการคนอื่นให้กับผู้ใช้ภายนอกต่อไปนี้:",
   "Delete all user files": "ลบไฟล์ทั้งหมดของผู้ใช้",
   "share": "แชร์",
   "Share name": "ชื่อการแชร์",

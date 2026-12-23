@@ -25,6 +25,11 @@ every authenticated user type. The numeric order is therefore security-sensitive
 `isLink` match only their exact roles. `USER_GROUP_ROLE` values (`MEMBER` and
 `MANAGER`) describe membership inside a group and are independent of these user types.
 
+A guest must keep at least one manager. Deleting a manager account returns `409 Conflict` before archiving the account's home if any guest would lose
+their last manager.
+The administration API reports `LAST_GUEST_MANAGER` and lists the affected guest logins in `guestLogins` so the administrator can reassign them before
+retrying the deletion.
+
 ## Account settings by role
 
 Administrators and regular users have a complete account. They can update their profile settings, password, avatar, storage indexing, and personal
@@ -69,11 +74,13 @@ the password-attempt limit does not suspend the account.
 - `isActive: false` is rejected by local password and app-password paths as well as by the LDAP and OIDC provider flows;
 - new authentication and token refreshes reload the local user record and reject an inactive account. Already-issued access tokens remain usable
   until they expire; positive WebDAV authentication cache entries are cleared when the account state changes;
-- the account remains disabled until an administrator reactivates it; there is no automatic expiration;
+- accounts stay disabled until they are explicitly reactivated. Administrators can reactivate accounts, and guest managers can reactivate the guests
+  they manage.
 - reactivating the account resets `passwordAttempts` to zero.
 
-Public-link pseudo-users also use `isActive` as their persistent enabled or disabled state. A disabled pseudo-user cannot authenticate or access its
-link.
+Public-link pseudo-users also use `isActive` as their persistent enabled or disabled state. Disabling a link blocks new sessions, direct downloads
+through the public link, and session refresh. Content requests authenticated with an already-issued access token can continue until that token expires,
+subject to the usual access checks for the linked resource.
 
 ### Temporary authentication lock
 
@@ -120,8 +127,8 @@ The available `USER_PERMISSION` values are:
 | `SPACES_ADMIN`          | `spaces_admin`          | Create collaborative spaces.                                |
 | `SHARES`                | `shares_access`         | Browse shares available to the user.                        |
 | `SHARES_ADMIN`          | `shares_admin`          | Create and administer shares and share links.               |
-| `GUESTS_ADMIN`          | `guests_admin`          | Create and administer guest accounts.                       |
-| `PERSONAL_GROUPS_ADMIN` | `personal_groups_admin` | Create and administer personal groups.                      |
+| `GUESTS_ADMIN`          | `guests_admin`          | Create guest accounts.                                      |
+| `PERSONAL_GROUPS_ADMIN` | `personal_groups_admin` | Create personal groups.                                     |
 | `DESKTOP_APP`           | `desktop_app_access`    | Register, authenticate, and administer desktop clients.     |
 | `DESKTOP_APP_SYNC`      | `desktop_app_sync`      | Configure and execute synchronization paths and operations. |
 | `WEBDAV`                | `webdav_access`         | Access files through WebDAV.                                |
@@ -129,6 +136,8 @@ The available `USER_PERMISSION` values are:
 Permissions do not imply one another. When `@UserHavePermission()` receives an array, the guard accepts any listed permission; it does not require all
 of them. Endpoint guards and storage-context checks can also impose a role, membership, or repository permission in addition to the application
 permission.
+
+Regular users can manage existing guest accounts assigned to them and existing personal groups where they hold the `MANAGER` role.
 
 For a regular user, `SPACES_ADMIN` allows space creation. Managing an existing space, its members, all its roots, or its originating shares requires
 the user to be a manager of that space. Administrators can administer every space. To browse a collaborative space's files, administrators need
@@ -178,13 +187,17 @@ normally expose only `ADD`, `MODIFY`, and `DELETE`.
 Collaborative-space trash is a recovery scope reserved for administrators and regular users. Guests and link pseudo-users can move active content to
 the trash when their effective permissions include `DELETE`, but they cannot list, browse, restore, permanently delete, or empty the trash.
 
-Link access remains subject to the link state and settings, including activation, expiration, access limits, and optional password authentication.
-Link pseudo-users cannot use the normal login flow.
+Opening a public link is subject to its activation, expiration, access limits, and optional password authentication. See
+[persistent account state](#persistent-account-state-isactive) for how deactivation affects an existing link session. Link pseudo-users cannot use the
+normal login flow.
 
 ### Revocation and persisted state
 
-Revoking an application permission prevents subsequent protected actions, but it does not delete relationships or configurations that were created
-while the permission was granted. Existing space roots, shares, desktop clients, and synchronization paths therefore remain persisted until an
+For HTTP requests authenticated with an access token, role and application-permission checks use the values recorded in that token. An access token
+issued before a role change or permission revocation retains those values until it expires. A token issued on refresh or a new sign-in uses the current
+role and permissions.
+
+Existing space roots, shares, desktop clients, and synchronization paths persist after a permission is revoked. They remain in place until an
 authorized actor explicitly changes or removes them.
 
 File detail badges report that existing state independently from the current action permissions. A regular user can still see that one of their files

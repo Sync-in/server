@@ -454,6 +454,8 @@
   "delete": "මකන්න",
   "modify": "වෙනස් කරන්න",
   "Delete user": "පරිශීලකයා මකන්න",
+  "Assign another manager to the affected guests before deleting this account.": "මෙම ගිණුම මකා දැමීමට පෙර බලපෑමට ලක් වූ අමුත්තන් සඳහා වෙනත් කළමනාකරුවකු පත් කරන්න.",
+  "Assign another manager to the following guests:": "පහත සඳහන් අමුත්තන් සඳහා වෙනත් කළමනාකරුවකු පත් කරන්න:",
   "Delete all user files": "පරිශීලකයාගේ සියලු ගොනු මකන්න",
   "share": "බෙදාගැනීම",
   "Share name": "බෙදාගැනීමේ නම",

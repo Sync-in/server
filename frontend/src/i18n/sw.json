@@ -454,6 +454,8 @@
   "delete": "kufuta",
   "modify": "kubadilisha",
   "Delete user": "Futa mtumiaji",
+  "Assign another manager to the affected guests before deleting this account.": "Teua msimamizi mwingine kwa ajili ya wageni walioathiriwa kabla ya kufuta akaunti hii.",
+  "Assign another manager to the following guests:": "Teua msimamizi mwingine kwa ajili ya wageni wafuatao:",
   "Delete all user files": "Futa faili zote za mtumiaji",
   "share": "kushiriki",
   "Share name": "Jina la ushirikishaji",

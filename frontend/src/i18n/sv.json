@@ -454,6 +454,8 @@
   "delete": "ta bort",
   "modify": "ändra",
   "Delete user": "Ta bort användare",
+  "Assign another manager to the affected guests before deleting this account.": "Utse en annan ansvarig för de berörda gästerna innan du tar bort det här kontot.",
+  "Assign another manager to the following guests:": "Utse en annan ansvarig för följande gäster:",
   "Delete all user files": "Ta bort alla användarens filer",
   "share": "dela",
   "Share name": "Delningens namn",

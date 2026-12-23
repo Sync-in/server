@@ -454,6 +454,8 @@
   "delete": "törlés",
   "modify": "módosítás",
   "Delete user": "Felhasználó törlése",
+  "Assign another manager to the affected guests before deleting this account.": "A fiók törlése előtt rendeljen másik kezelőt az érintett vendégekhez.",
+  "Assign another manager to the following guests:": "Rendeljen másik kezelőt a következő vendégekhez:",
   "Delete all user files": "A felhasználó összes fájljának törlése",
   "share": "megosztás",
   "Share name": "Megosztás neve",

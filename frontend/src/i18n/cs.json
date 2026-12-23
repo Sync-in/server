@@ -454,6 +454,8 @@
   "delete": "odstraňovat",
   "modify": "upravovat",
   "Delete user": "Odstranit uživatele",
+  "Assign another manager to the affected guests before deleting this account.": "Před odstraněním tohoto účtu přiřaďte dotčeným hostům jiného správce.",
+  "Assign another manager to the following guests:": "Přiřaďte následujícím hostům jiného správce:",
   "Delete all user files": "Odstranit všechny soubory uživatele",
   "share": "sdílet",
   "Share name": "Název sdílení",

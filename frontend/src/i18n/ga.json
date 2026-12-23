@@ -454,6 +454,8 @@
   "delete": "scrios",
   "modify": "athraigh",
   "Delete user": "Scrios úsáideoir",
+  "Assign another manager to the affected guests before deleting this account.": "Sann bainisteoir eile do na haíonna lena mbaineann sula scriosann tú an cuntas seo.",
+  "Assign another manager to the following guests:": "Sann bainisteoir eile do na haíonna seo a leanas:",
   "Delete all user files": "Scrios comhaid uile an úsáideora",
   "share": "comhroinn",
   "Share name": "Ainm na comhroinnte",
