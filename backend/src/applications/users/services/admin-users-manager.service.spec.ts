@@ -645,10 +645,10 @@ describe(AdminUsersManager.name, () => {
       await expectHttp(service.logoutImpersonateUser(notImpersonated, res))
 
       const impersonated = new UserModel({ id: '2', impersonatedFromId: '9', impersonatedClientId: 'X' } as any, true)
-      adminQueriesMock.usersQueries.from.mockResolvedValueOnce({ id: '9', role: USER_ROLE.USER } as any)
+      adminQueriesMock.usersQueries.from.mockResolvedValueOnce({ id: '9', role: USER_ROLE.USER, isActive: true } as any)
       await expectHttp(service.logoutImpersonateUser(impersonated, res))
 
-      adminQueriesMock.usersQueries.from.mockResolvedValueOnce({ id: '9', role: USER_ROLE.ADMINISTRATOR } as any)
+      adminQueriesMock.usersQueries.from.mockResolvedValueOnce({ id: '9', role: USER_ROLE.ADMINISTRATOR, isActive: true } as any)
       authManagerMock.setCookies.mockResolvedValueOnce({ accessToken: 'admin' })
       expect(await service.logoutImpersonateUser(impersonated, res)).toEqual({ accessToken: 'admin' })
     })
