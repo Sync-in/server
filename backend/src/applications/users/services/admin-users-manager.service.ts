@@ -375,7 +375,7 @@ export class AdminUsersManager {
       throw new HttpException('You are not allowed to do this action', HttpStatus.FORBIDDEN)
     }
     const admin: UserModel = this.checkUser(await this.adminQueries.usersQueries.from(user.impersonatedFromId))
-    if (!admin.isAdmin) {
+    if (!admin.isActive || !admin.isAdmin) {
       throw new HttpException('You are not allowed to do this action', HttpStatus.FORBIDDEN)
     }
     admin.clientId = user.impersonatedClientId
