@@ -675,10 +675,11 @@ export class SharesManager {
       'language',
       'isActive',
       'password',
-      'permissions',
-      'shareName',
-      'shareDescription'
+      'permissions'
     ]
+    if (type === LINK_TYPE.SHARE) {
+      fieldsWhiteList.push('shareName', 'shareDescription')
+    }
     const [updateUser, updateLink, updateShare, updateMember]: [
       Partial<Pick<User, 'language' | 'isActive' | 'password' | 'passwordAttempts'>>,
       Partial<Pick<Link, 'name' | 'email' | 'requireAuth' | 'limitAccess' | 'expiresAt'>>,
