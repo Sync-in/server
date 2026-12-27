@@ -156,6 +156,7 @@ case-sensitive.
 
 - A match assigns the administrator role.
 - No match assigns the regular-user role, including demotion of a previously mapped administrator.
+- If a required demotion fails, Sync-in rejects the OIDC sign-in.
 - When no mapping is configured, existing local administrators keep their role and OIDC profile synchronization cannot demote them.
 
 Nested or provider-specific role structures are not interpreted. They must be mapped by the IdP to a supported top-level array.

@@ -349,6 +349,39 @@ describe(AuthProviderOIDC.name, () => {
     expect(reply.clearCookie).toHaveBeenCalledWith(OAuthCookie.State, { path: '/' })
   })
 
+  it('rejects the callback when the required administrator demotion fails', async () => {
+    vi.spyOn(service, 'getConfig').mockResolvedValue(makeConfig(false) as any)
+    vi.mocked(authorizationCodeGrant).mockResolvedValueOnce({
+      claims: () => ({ sub: 'subject-1' }),
+      access_token: 'access-token'
+    } as unknown as Awaited<ReturnType<typeof authorizationCodeGrant>>)
+    vi.mocked(fetchUserInfo).mockResolvedValueOnce({
+      sub: 'subject-1',
+      email: 'alice@example.org',
+      email_verified: true,
+      preferred_username: 'alice'
+    } as unknown as Awaited<ReturnType<typeof fetchUserInfo>>)
+    usersManager.findUserByExternalIdOrEmail.mockResolvedValueOnce({
+      id: '7',
+      login: 'alice',
+      email: 'alice@example.org',
+      externalId: 'subject-1',
+      role: USER_ROLE.ADMINISTRATOR,
+      isActive: true
+    })
+    adminUsersManager.updateUserOrGuest.mockRejectedValueOnce(new Error('Database unavailable'))
+    const req = { cookies: { [OAuthCookie.State]: 'state-1', [OAuthCookie.Nonce]: 'nonce-1' }, ip: '127.0.0.1' }
+    const reply = makeReply()
+
+    await expect(service.handleCallback(req as any, reply as any, { code: 'abc' })).rejects.toMatchObject({
+      status: HttpStatus.INTERNAL_SERVER_ERROR
+    })
+
+    expect(adminUsersManager.updateUserOrGuest).toHaveBeenCalledWith('7', expect.objectContaining({ role: USER_ROLE.USER }))
+    expect(usersManager.updateAccesses).not.toHaveBeenCalled()
+    expect(reply.clearCookie).toHaveBeenCalledWith(OAuthCookie.State, { path: '/' })
+  })
+
   it('maps AuthorizationResponseError to BAD_REQUEST', async () => {
     vi.spyOn(service, 'getConfig').mockResolvedValue(makeConfig(false) as any)
     vi.mocked(authorizationCodeGrant).mockRejectedValue(
