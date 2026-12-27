@@ -411,6 +411,9 @@ export class AuthProviderLDAP implements AuthProvider {
         }
       } catch (e) {
         this.logger.warn({ tag: this.updateOrCreateUser.name, msg: `unable to update user *${user.login}* : ${toErrorMessage(e)}` })
+        if (user.role === USER_ROLE.ADMINISTRATOR && identityHasChanged.role === USER_ROLE.USER) {
+          throw new HttpException('Unable to update user role', HttpStatus.INTERNAL_SERVER_ERROR)
+        }
       }
     }
     return user

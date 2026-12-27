@@ -695,6 +695,23 @@ describe(AuthProviderLDAP.name, () => {
     expect(updateArgs).toEqual(expect.not.objectContaining({ role: expect.anything() }))
   })
 
+  it('should reject LDAP login when the required administrator demotion fails', async () => {
+    setLdapConfig({ options: { adminGroup: 'admins' } })
+    usersManager.findUser.mockResolvedValue(buildUser({ id: '5', role: USER_ROLE.ADMINISTRATOR, isAdmin: true }))
+    mockBindResolve()
+    ldapClient.search
+      .mockResolvedValueOnce({ searchEntries: [{ uid: 'john', mail: 'john@example.org' }] })
+      .mockResolvedValueOnce({ searchEntries: [] })
+    vi.spyOn(commonFunctions, 'comparePassword').mockResolvedValue(true)
+    adminUsersManager.updateUserOrGuest.mockRejectedValueOnce(new Error('Database unavailable'))
+
+    await expect(authProviderLDAP.validateUser('john', 'pwd')).rejects.toMatchObject({ status: HttpStatus.INTERNAL_SERVER_ERROR })
+
+    expect(adminUsersManager.updateUserOrGuest).toHaveBeenCalledWith('5', expect.objectContaining({ role: USER_ROLE.USER }))
+    expect(usersManager.updateAccesses).not.toHaveBeenCalled()
+    expect(usersManager.validateLocalPasswordForUser).not.toHaveBeenCalled()
+  })
+
   it('should update existing user and avoid reassigning password locally', async () => {
     const existingUser: any = buildUser({ id: '6' })
     usersManager.findUser.mockResolvedValue(existingUser)

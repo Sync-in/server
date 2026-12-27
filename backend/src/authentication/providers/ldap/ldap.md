@@ -189,6 +189,7 @@ If the user entry does not expose `memberOf`, Sync-in can also search `groupOfNa
 
 - A match assigns the administrator role.
 - No match assigns the regular-user role, including demotion of a previously mapped administrator.
+- If a required demotion fails, Sync-in rejects the LDAP sign-in.
 - When no mapping is configured, existing local administrators keep their role and LDAP profile synchronization cannot demote them.
 
 Use a service bind account when regular users cannot read the group attributes required for administrator mapping.
