@@ -9,6 +9,7 @@ import { LINK_TYPE } from '../../links/constants/links.js'
 import { LinksQueries } from '../../links/services/links-queries.service.js'
 import { NotificationsManager } from '../../notifications/services/notifications-manager.service.js'
 import { SPACE_OPERATION } from '../../spaces/constants/spaces.js'
+import { SpaceEnv } from '../../spaces/models/space-env.model.js'
 import { SpacesQueries } from '../../spaces/services/spaces-queries.service.js'
 import * as permissionsUtils from '../../spaces/utils/permissions.js'
 import { MEMBER_TYPE } from '../../users/constants/member.js'
@@ -220,6 +221,32 @@ describe(SharesManager.name, () => {
   })
 
   describe('createShare', () => {
+    it.each([
+      { description: 'omitted', space: { alias: 'space-1' }, rootAlias: null },
+      { description: 'null', space: { alias: 'space-1', root: null }, rootAlias: null },
+      { description: 'empty', space: { alias: 'space-1', root: { alias: '' } }, rootAlias: null },
+      { description: 'named', space: { alias: 'space-1', root: { alias: 'root' } }, rootAlias: 'root' }
+    ])('uses the same alias for space permissions and path resolution ($description root)', async ({ space, rootAlias }) => {
+      sharesQueriesMock.shareExistsForAlias.mockResolvedValueOnce(false)
+      spacesQueriesMock.permissions.mockResolvedValueOnce({
+        id: '7',
+        alias: space.alias,
+        root: rootAlias ? { id: '9', alias: rootAlias, externalPath: '/mnt/space-root' } : undefined
+      })
+      vi.mocked(permissionsUtils.havePermission).mockReturnValueOnce(true)
+      const setPaths = vi.spyOn(SpaceEnv.prototype, 'setPaths')
+      vi.spyOn(filesUtils, 'isPathExists').mockResolvedValueOnce(false)
+
+      const dto = createOrUpdateShareSchema.parse({
+        name: 'Shared file',
+        file: { id: '42', path: rootAlias ? `${rootAlias}/file.txt` : 'file.txt', space }
+      })
+
+      await expect(service.createShare(user, dto)).rejects.toEqual(new HttpException('The location does not exist', HttpStatus.NOT_FOUND))
+      expect(spacesQueriesMock.permissions).toHaveBeenCalledExactlyOnceWith(user.id, space.alias, rootAlias)
+      expect(setPaths).toHaveBeenCalledExactlyOnceWith(user, rootAlias, ['file.txt'])
+    })
+
     it('forbids creating a share from a space without the share outside permission', async () => {
       sharesQueriesMock.shareExistsForAlias.mockResolvedValueOnce(undefined)
       spacesQueriesMock.permissions.mockResolvedValueOnce({ id: '7', alias: 'space-1' })
