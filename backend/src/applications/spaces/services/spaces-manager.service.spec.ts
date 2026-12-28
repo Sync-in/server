@@ -454,6 +454,26 @@ describe(SpacesManager.name, () => {
     })
   })
 
+  describe('updateSpace', () => {
+    afterEach(() => vi.restoreAllMocks())
+
+    it.each([{}, { roots: null }])('rejects an update without a root list (%j) before writing', async (rootFields) => {
+      const space = new SpaceProps({ id: '42', alias: spaceAlias, name: 'Project' })
+      vi.spyOn(spacesQueries, 'getSpaceAsAdminOrManager').mockResolvedValueOnce(space)
+      vi.spyOn(spacesManager['usersQueries'], 'usersHaveRole').mockResolvedValueOnce(true)
+      const updateSpace = vi.spyOn(spacesQueries, 'updateSpace').mockResolvedValue(false)
+      const input = createOrUpdateSpaceSchema.parse({
+        name: space.name,
+        description: 'Updated description',
+        managers: [{ id: userTest.id, type: MEMBER_TYPE.USER }],
+        ...rootFields
+      })
+
+      await expect(spacesManager.updateSpace(userTest, space.id, input)).rejects.toMatchObject({ status: HttpStatus.BAD_REQUEST })
+      expect(updateSpace).not.toHaveBeenCalled()
+    })
+  })
+
   describe('deleteSpace', () => {
     afterEach(() => {
       vi.restoreAllMocks()
