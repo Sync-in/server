@@ -73,7 +73,7 @@ export function generateShortUUID(length: number = 32, encoding: BufferEncoding 
   return crypto.randomBytes(bytes).toString(encoding)
 }
 
-export function anonymizePassword(obj: { password?: string; secrets?: string }) {
+export function anonymizePassword(obj: { password?: string | null; secrets?: string }) {
   return { ...obj, ...(obj?.password && { password: '********' }), ...(obj?.secrets && { secrets: '********' }) }
 }
 
