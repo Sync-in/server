@@ -129,6 +129,19 @@ describe(SpacesManager.name, () => {
 
       await expect(spacesManager.resolveAccessibleSpace(user, shareSegments)).resolves.toBe(share)
     })
+
+    it('should require spaces permission for a collaborative trash', async () => {
+      const member = new UserModel({ ...generateUserTest(), permissions: USER_PERMISSION.PERSONAL_SPACE })
+      const trash = new SpaceEnv({ enabled: true, inTrashRepository: true })
+      const spaceEnv = vi.spyOn(spacesManager, 'spaceEnv').mockResolvedValue(trash)
+      const trashSegments = [SPACE_REPOSITORY.TRASH, spaceAlias]
+
+      await expect(spacesManager.resolveAccessibleSpace(member, trashSegments)).rejects.toMatchObject({ status: HttpStatus.FORBIDDEN })
+      expect(spaceEnv).not.toHaveBeenCalled()
+
+      member.applications = [USER_PERMISSION.SPACES]
+      await expect(spacesManager.resolveAccessibleSpace(member, trashSegments)).resolves.toBe(trash)
+    })
   })
 
   describe('captureSpaceGroupRevocation', () => {
@@ -280,18 +293,21 @@ describe(SpacesManager.name, () => {
   })
 
   it('should count only browsable trash entries', async () => {
-    vi.spyOn(spacesManager, 'listSpaces').mockResolvedValueOnce([])
+    const personalUser = new UserModel({ ...userTest, permissions: USER_PERMISSION.PERSONAL_SPACE })
     await fs.mkdir(userTest.trashPath, { recursive: true })
+    const listSpaces = vi.spyOn(spacesManager, 'listSpaces').mockResolvedValue([])
 
     try {
       await fs.writeFile(path.join(userTest.trashPath, 'visible.txt'), '')
       await fs.writeFile(path.join(userTest.trashPath, '.hidden'), '')
       await fs.symlink('visible.txt', path.join(userTest.trashPath, 'file-link'))
-      const trashes = await spacesManager.listTrashes(userTest)
+      const trashes = await spacesManager.listTrashes(personalUser)
 
+      expect(listSpaces).not.toHaveBeenCalled()
       expect(trashes).toHaveLength(1)
       expect(trashes[0]).toMatchObject({ alias: SPACE_ALIAS.PERSONAL, nb: 2 })
     } finally {
+      listSpaces.mockRestore()
       await removeFiles(userTest.trashPath)
     }
   })

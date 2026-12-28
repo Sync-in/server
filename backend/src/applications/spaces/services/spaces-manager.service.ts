@@ -212,15 +212,17 @@ export class SpacesManager {
       ctime: 0,
       enabled: true
     }
-    const spaces: SpaceTrash[] = (await this.listSpaces(user.id)).map(({ id, name, alias, enabled }) => ({
-      id,
-      name,
-      alias,
-      enabled,
-      nb: 0,
-      mtime: 0,
-      ctime: 0
-    }))
+    const spaces: SpaceTrash[] = user.havePermission(USER_PERMISSION.SPACES)
+      ? (await this.listSpaces(user.id)).map(({ id, name, alias, enabled }) => ({
+          id,
+          name,
+          alias,
+          enabled,
+          nb: 0,
+          mtime: 0,
+          ctime: 0
+        }))
+      : []
     if (user.havePermission(USER_PERMISSION.PERSONAL_SPACE)) spaces.push(personalTrash)
     for (const space of spaces) {
       const rPath = space.alias === SPACE_ALIAS.PERSONAL ? user.trashPath : SpaceModel.getTrashPath(space.alias)
