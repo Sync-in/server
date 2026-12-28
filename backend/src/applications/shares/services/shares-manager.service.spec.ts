@@ -272,6 +272,21 @@ describe(SharesManager.name, () => {
       expect(permissionsUtils.havePermission).toHaveBeenCalledWith('ENV_PERMS', SPACE_OPERATION.SHARE_OUTSIDE)
       expect(sharesQueriesMock.createShare).not.toHaveBeenCalled()
     })
+
+    it('forbids creating a share from a disabled space even with the share outside permission', async () => {
+      sharesQueriesMock.shareExistsForAlias.mockResolvedValueOnce(false)
+      spacesQueriesMock.permissions.mockResolvedValueOnce({ id: '7', alias: 'space-1', enabled: false })
+      vi.mocked(permissionsUtils.havePermission).mockReturnValueOnce(true)
+
+      const dto = createOrUpdateShareSchema.parse({
+        name: 'Shared file',
+        enabled: true,
+        file: { id: '42', path: 'file.txt', space: { alias: 'space-1' } }
+      })
+
+      await expect(service.createShare(user, dto)).rejects.toEqual(new HttpException('Space is disabled', HttpStatus.FORBIDDEN))
+      expect(sharesQueriesMock.createShare).not.toHaveBeenCalled()
+    })
   })
 
   describe('getShareWithMembers', () => {
