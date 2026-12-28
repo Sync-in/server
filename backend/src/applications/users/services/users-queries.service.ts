@@ -241,24 +241,53 @@ export class UsersQueries {
     return user
   }
 
-  async createUserOrGuest(createUserDto: CreateUserDto, userRole: USER_ROLE): Promise<User['id']> {
-    const insertUser = async (db: Pick<DBSchema, 'insert'>) => {
+  async createUserOrGuest(createUserDto: CreateUserDto, userRole: USER_ROLE, guestGroupOperatorId?: string): Promise<User['id']> {
+    const insertUser = async (db: Pick<DBSchema, 'insert'>, groupIds: CreateUserDto['groups']) => {
       const userId = dbGetInsertedUnsignedId(await db.insert(users).values({ ...createUserDto, role: userRole } as User))
-      if (createUserDto.groups?.length) {
-        await db.insert(usersGroups).values(createUserDto.groups.map((groupId) => ({ userId, groupId })))
+      if (groupIds?.length) {
+        await db.insert(usersGroups).values(groupIds.map((groupId) => ({ userId, groupId })))
       }
       return userId
     }
-    if (userRole !== USER_ROLE.GUEST) return insertUser(this.db)
+    if (userRole !== USER_ROLE.GUEST) return insertUser(this.db, createUserDto.groups)
 
     const managerIds = [...new Set(createUserDto.managers)]
     if (!managerIds.length) throw new Error('Guest must have at least one manager')
     return this.db.transaction(async (tx) => {
       await this.lockGuestManagers(tx, managerIds)
-      const guestId = await insertUser(tx)
+      let groupIds = createUserDto.groups
+      if (guestGroupOperatorId !== undefined && createUserDto.groups?.length) {
+        const managedGroupIds = await this.lockManagedPersonalGroups(tx, guestGroupOperatorId, createUserDto.groups)
+        groupIds = createUserDto.groups.filter((id) => managedGroupIds.has(id))
+        if (groupIds.length !== createUserDto.groups.length) {
+          this.logger.warn({ tag: this.createUserOrGuest.name, msg: 'Some groups were not allowed' })
+        }
+      }
+      const guestId = await insertUser(tx, groupIds)
       await tx.insert(usersGuests).values(managerIds.map((userId) => ({ guestId, userId })))
       return guestId
     })
+  }
+
+  async lockManagedPersonalGroups(tx: DBTransaction, operatorId: string, groupIds: string[]): Promise<ReadonlySet<string>> {
+    if (!groupIds.length) return new Set()
+    const managedGroupsQuery = tx
+      .select({ id: sql<string>`CAST(${usersGroups.groupId} AS CHAR)`.as('id') })
+      .from(usersGroups)
+      .innerJoin(groups, eq(groups.id, usersGroups.groupId))
+      .where(
+        and(
+          eq(usersGroups.userId, operatorId),
+          eq(usersGroups.role, USER_GROUP_ROLE.MANAGER),
+          inArray(usersGroups.groupId, groupIds),
+          eq(groups.type, GROUP_TYPE.PERSONAL),
+          inArray(groups.visibility, [GROUP_VISIBILITY.VISIBLE, GROUP_VISIBILITY.PRIVATE])
+        )
+      )
+      .orderBy(usersGroups.groupId)
+    // MariaDB uses LOCK IN SHARE MODE to hold the operator's membership through the write.
+    const [managedGroups] = (await tx.execute(sql`${managedGroupsQuery.getSQL()} LOCK IN SHARE MODE`)) as unknown as [{ id: string }[], unknown]
+    return new Set(managedGroups.map(({ id }) => id))
   }
 
   async lockGuestManagers(db: Pick<DBSchema, 'select'>, managerIds: string[]): Promise<void> {

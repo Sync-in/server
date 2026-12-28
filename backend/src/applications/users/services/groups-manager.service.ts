@@ -13,13 +13,17 @@ export class GroupsManager {
   ) {}
 
   revokeMemberships<T>(
-    groupIds: string[],
+    groupIds: string[] | ((tx: DBTransaction) => Promise<string[]>),
     userIds: string[] | undefined,
     change: (tx: DBTransaction) => Promise<T>,
     formerAdminId?: string
   ): Promise<T> {
     return this.sharesManager.inPermissionTransaction(async (transaction) => {
-      const memberships = await this.usersQueries.groupMemberships(groupIds, userIds, transaction.tx)
+      const memberships = await this.usersQueries.groupMemberships(
+        typeof groupIds === 'function' ? await groupIds(transaction.tx) : groupIds,
+        userIds,
+        transaction.tx
+      )
       if (!memberships.length && !formerAdminId) return change(transaction.tx)
 
       // Capture the grants first, since deleting a group also deletes its grants.

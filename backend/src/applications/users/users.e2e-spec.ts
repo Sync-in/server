@@ -5,13 +5,16 @@ import { AuthManager } from '../../authentication/auth.service.js'
 import type { TokenResponseDto } from '../../authentication/dto/token-response.dto.js'
 import { dbCheckConnection } from '../../infrastructure/database/utils.js'
 import { USER_ERROR_CODE } from './constants/errors.js'
+import { GROUP_TYPE } from './constants/group.js'
 import { API_USERS_AVATAR, API_USERS_ME } from './constants/routes.js'
-import { USER_ROLE } from './constants/user.js'
+import { USER_GROUP_ROLE, USER_ROLE } from './constants/user.js'
 import type { CreateUserDto } from './dto/create-or-update-user.dto.js'
 import type { DeleteUserDto } from './dto/delete-user.dto.js'
+import type { GuestUser } from './interfaces/guest-user.interface.js'
 import { UserModel } from './models/user.model.js'
 import { AdminUsersManager } from './services/admin-users-manager.service.js'
 import { AdminUsersQueries } from './services/admin-users-queries.service.js'
+import { UsersManager } from './services/users-manager.service.js'
 import { UsersQueries } from './services/users-queries.service.js'
 import { generateUserTest } from './utils/test.js'
 
@@ -144,6 +147,91 @@ describe('Users (e2e)', () => {
         if (await usersQueries.from(manager.id)) {
           await adminUsersManager.deleteUserOrGuest(manager.id, manager.login, { deleteSpace: true })
         }
+      }
+    }
+  })
+
+  it('uses the current personal group role when adding a guest despite a stale group whitelist', async () => {
+    const usersManager = app.get(UsersManager)
+    const operator = await adminUsersManager.createUserOrGuest(generateUserTest(false) as CreateUserDto, USER_ROLE.USER)
+    const guests: GuestUser[] = []
+    let groupId: string | undefined
+    const liveGroupsWhitelist = usersQueries.groupsWhitelist.bind(usersQueries)
+    const groupsWhitelist = vi.spyOn(usersQueries, 'groupsWhitelist')
+
+    try {
+      groupId = (await usersManager.createPersonalGroup(operator, { name: `guest-group-${operator.id}` })).id
+      const cachedGroups = await usersQueries.groupsWhitelist(operator.id, GROUP_TYPE.PERSONAL, USER_GROUP_ROLE.MANAGER)
+      expect(cachedGroups).toContain(groupId)
+
+      const guestCreatedByManager = await usersManager.createGuest(operator, { ...generateUserTest(false), groups: [groupId] } as CreateUserDto)
+      guests.push(guestCreatedByManager)
+      expect(await usersQueries.groupMemberships([groupId], [guestCreatedByManager.id])).toEqual([{ groupId, userId: guestCreatedByManager.id }])
+
+      const guestToUpdate = await usersManager.createGuest(operator, generateUserTest(false) as CreateUserDto)
+      guests.push(guestToUpdate)
+      await adminUsersManager.updateUserFromGroup(groupId, operator.id, { role: USER_GROUP_ROLE.MEMBER })
+      expect(await usersQueries.getGroup(operator.id, groupId)).toBeUndefined()
+
+      groupsWhitelist.mockImplementation((userId, groupType, groupRole) =>
+        userId === operator.id && groupType === GROUP_TYPE.PERSONAL && groupRole === USER_GROUP_ROLE.MANAGER
+          ? Promise.resolve(cachedGroups)
+          : liveGroupsWhitelist(userId, groupType, groupRole)
+      )
+
+      const guestCreatedAfterDemotion = await usersManager.createGuest(operator, { ...generateUserTest(false), groups: [groupId] } as CreateUserDto)
+      guests.push(guestCreatedAfterDemotion)
+      await usersManager.updateGuest(operator, guestToUpdate.id, { groups: [groupId] })
+      await usersManager.updateGuest(operator, guestCreatedByManager.id, { groups: [groupId] })
+
+      expect(await usersQueries.groupMemberships([groupId], [guestCreatedAfterDemotion.id, guestToUpdate.id])).toEqual([])
+      expect(await usersQueries.groupMemberships([groupId], [guestCreatedByManager.id])).toEqual([{ groupId, userId: guestCreatedByManager.id }])
+    } finally {
+      groupsWhitelist.mockRestore()
+      if (groupId) await adminUsersManager.deleteGroup(groupId)
+      for (const guest of guests) {
+        await adminUsersManager.deleteUserOrGuest(guest.id, guest.login, { deleteSpace: true })
+      }
+      await adminUsersManager.deleteUserOrGuest(operator.id, operator.login, { deleteSpace: true })
+    }
+  })
+
+  it('updates only the guest memberships in personal groups managed by the operator', async () => {
+    const usersManager = app.get(UsersManager)
+    const managers: UserModel[] = []
+    const groupIds: string[] = []
+    let guest: GuestUser | undefined
+
+    try {
+      const operator = await adminUsersManager.createUserOrGuest(generateUserTest(false) as CreateUserDto, USER_ROLE.USER)
+      managers.push(operator)
+      const otherManager = await adminUsersManager.createUserOrGuest(generateUserTest(false) as CreateUserDto, USER_ROLE.USER)
+      managers.push(otherManager)
+
+      const managedGroup = await usersManager.createPersonalGroup(operator, { name: `guest-group-${operator.id}` })
+      groupIds.push(managedGroup.id)
+      const otherGroup = await usersManager.createPersonalGroup(otherManager, { name: `guest-group-${otherManager.id}` })
+      groupIds.push(otherGroup.id)
+
+      guest = await adminUsersManager.createUserOrGuest(
+        { ...generateUserTest(false), managers: [operator.id], groups: groupIds } as CreateUserDto,
+        USER_ROLE.GUEST,
+        true
+      )
+      expect(await usersQueries.groupMemberships(groupIds, [guest.id])).toHaveLength(2)
+
+      await usersManager.updateGuest(operator, guest.id, { groups: [] })
+      expect(await usersQueries.groupMemberships(groupIds, [guest.id])).toEqual([{ groupId: otherGroup.id, userId: guest.id }])
+
+      await usersManager.updateGuest(operator, guest.id, { groups: [managedGroup.id] })
+      expect(await usersQueries.groupMemberships(groupIds, [guest.id])).toHaveLength(2)
+    } finally {
+      if (guest) await adminUsersManager.deleteUserOrGuest(guest.id, guest.login, { deleteSpace: true })
+      for (const groupId of groupIds) {
+        await adminUsersManager.deleteGroup(groupId)
+      }
+      for (const manager of managers) {
+        await adminUsersManager.deleteUserOrGuest(manager.id, manager.login, { deleteSpace: true })
       }
     }
   })

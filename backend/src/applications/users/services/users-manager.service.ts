@@ -22,7 +22,6 @@ import type { NotificationContent } from '../../notifications/interfaces/notific
 import { NotificationsManager } from '../../notifications/services/notifications-manager.service.js'
 import { SharesQueries } from '../../shares/services/shares-queries.service.js'
 import { SpacesQueries } from '../../spaces/services/spaces-queries.service.js'
-import { GROUP_TYPE } from '../constants/group.js'
 import { MEMBER_TYPE } from '../constants/member.js'
 import {
   USER_GROUP_ROLE,
@@ -698,16 +697,7 @@ export class UsersManager {
       // force user as manager during creation
       createGuestDto.managers.push(user.id)
     }
-    if (createGuestDto?.groups?.length) {
-      // only allow personal groups where the current user is a manager
-      const groupWhiteList = await this.usersQueries.groupsWhitelist(user.id, GROUP_TYPE.PERSONAL, USER_GROUP_ROLE.MANAGER)
-      const nbGroups = createGuestDto.groups.length
-      createGuestDto.groups = createGuestDto.groups.filter((id) => groupWhiteList.includes(id))
-      if (nbGroups !== createGuestDto.groups.length) {
-        this.logger.warn({ tag: this.createGuest.name, msg: 'Some groups were not allowed' })
-      }
-    }
-    return this.adminUsersManager.createUserOrGuest(createGuestDto, USER_ROLE.GUEST, true)
+    return this.adminUsersManager.createUserOrGuest(createGuestDto, USER_ROLE.GUEST, true, user.id)
   }
 
   async updateGuest(user: UserModel, guestId: string, updateGuestDto: UpdateUserDto): Promise<GuestUser | null> {
@@ -725,16 +715,7 @@ export class UsersManager {
         throw new HttpException('Guest must have at least one manager', HttpStatus.BAD_REQUEST)
       }
     }
-    if (updateGuestDto.groups) {
-      // only allow personal groups where the current user is a manager
-      const groupWhiteList = await this.usersQueries.groupsWhitelist(user.id, GROUP_TYPE.PERSONAL, USER_GROUP_ROLE.MANAGER)
-      const nbGroups = updateGuestDto.groups.length
-      updateGuestDto.groups = updateGuestDto.groups.filter((id) => groupWhiteList.indexOf(id) > -1)
-      if (nbGroups !== updateGuestDto.groups.length) {
-        this.logger.warn({ tag: this.updateGuest.name, msg: 'Some groups were not allowed' })
-      }
-    }
-    const guest = await this.adminUsersManager.updateUserOrGuest(guestId, updateGuestDto, USER_ROLE.GUEST)
+    const guest = await this.adminUsersManager.updateUserOrGuest(guestId, updateGuestDto, USER_ROLE.GUEST, user.id)
     return guest.managers!.find((m) => m.id === user.id) ? guest : null
   }
 

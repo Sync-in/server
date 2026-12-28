@@ -22,7 +22,6 @@ import { DB_TOKEN_PROVIDER } from '../../../infrastructure/database/constants.js
 import type { DBTransaction } from '../../../infrastructure/database/interfaces/database.interface.js'
 import { fileName, isPathExists } from '../../files/core/utils/files.js'
 import { NotificationsManager } from '../../notifications/services/notifications-manager.service.js'
-import { GROUP_TYPE } from '../constants/group.js'
 import { MEMBER_TYPE } from '../constants/member.js'
 import {
   USER_GROUP_ROLE,
@@ -1189,32 +1188,13 @@ describe(UsersManager.name, () => {
     expect((args2.managers as string[]).filter((m: string) => m === userTest.id)).toHaveLength(1)
   })
 
-  it('createGuest groups filtering keeps only allowed groups and logs warning', async () => {
-    const warnSpy = vi.spyOn((usersManager as any)['logger'], 'warn').mockImplementation(() => undefined as any)
+  it('createGuest forwards the group request and operator for authorization during creation', async () => {
     usersQueriesService.usersWhitelist = vi.fn().mockResolvedValue([userTest.id, '100'])
-    usersQueriesService.groupsWhitelist = vi.fn().mockResolvedValue(['10'])
     const createSpy = vi.spyOn(adminUsersManager, 'createUserOrGuest').mockResolvedValue({ id: '55' } as any)
 
     const dto = { ...userTest, managers: ['100'], groups: ['10', '11'], password: 'x' } as CreateUserDto
     await expect(usersManager.createGuest(userTest, dto)).resolves.toEqual({ id: '55' })
-    expect(usersQueriesService.groupsWhitelist).toHaveBeenCalledWith(userTest.id, GROUP_TYPE.PERSONAL, USER_GROUP_ROLE.MANAGER)
-    const args = vi.mocked(createSpy).mock.calls[0][0]
-    expect(args.groups).toEqual(['10'])
-    expect(warnSpy).toHaveBeenCalledWith(expect.objectContaining({ msg: 'Some groups were not allowed' }))
-  })
-
-  it('createGuest groups keeps all allowed groups without warning', async () => {
-    const warnSpy = vi.spyOn((usersManager as any)['logger'], 'warn').mockImplementation(() => undefined as any)
-    usersQueriesService.usersWhitelist = vi.fn().mockResolvedValue([userTest.id, '100'])
-    usersQueriesService.groupsWhitelist = vi.fn().mockResolvedValue(['10', '11'])
-    const createSpy = vi.spyOn(adminUsersManager, 'createUserOrGuest').mockResolvedValue({ id: '55' } as any)
-
-    const dto = { ...userTest, managers: ['100'], groups: ['10', '11'], password: 'x' } as CreateUserDto
-    await expect(usersManager.createGuest(userTest, dto)).resolves.toEqual({ id: '55' })
-    expect(usersQueriesService.groupsWhitelist).toHaveBeenCalledWith(userTest.id, GROUP_TYPE.PERSONAL, USER_GROUP_ROLE.MANAGER)
-    const args = vi.mocked(createSpy).mock.calls[0][0]
-    expect(args.groups).toEqual(['10', '11'])
-    expect(warnSpy).not.toHaveBeenCalled()
+    expect(createSpy).toHaveBeenCalledWith(expect.objectContaining({ groups: ['10', '11'] }), USER_ROLE.GUEST, true, userTest.id)
   })
 
   it('updateGuest checks ownership and manager whitelist', async () => {
@@ -1240,41 +1220,16 @@ describe(UsersManager.name, () => {
   it('updateGuest groups forbidden when current user is not manager', async () => {
     const updateSpy = vi.spyOn(adminUsersManager, 'updateUserOrGuest')
     usersQueriesService.isGuestManager = vi.fn().mockResolvedValue(false)
-    usersQueriesService.groupsWhitelist = vi.fn()
     await expect(usersManager.updateGuest(userTest, '9', { groups: ['10'] } as any)).rejects.toThrow('You are not allowed to do this action')
-    expect(usersQueriesService.groupsWhitelist).not.toHaveBeenCalled()
     expect(updateSpy).not.toHaveBeenCalled()
   })
 
-  it('updateGuest groups filtering logs warning when some groups are rejected', async () => {
-    const warnSpy = vi.spyOn((usersManager as any)['logger'], 'warn').mockImplementation(() => undefined as any)
-    const updateSpy = vi.spyOn(adminUsersManager, 'updateUserOrGuest')
+  it('updateGuest forwards the group request and operator for authorization during the update', async () => {
     usersQueriesService.isGuestManager = vi.fn().mockResolvedValue(true)
-    usersQueriesService.groupsWhitelist = vi.fn().mockResolvedValue(['10'])
-    updateSpy.mockResolvedValue({ managers: [{ id: userTest.id }], groups: [{ id: '10' }] } as any)
+    const updateSpy = vi.spyOn(adminUsersManager, 'updateUserOrGuest').mockResolvedValue({ managers: [{ id: userTest.id }] } as any)
 
-    await expect(usersManager.updateGuest(userTest, '9', { groups: ['10', '11'] } as any)).resolves.toEqual({
-      managers: [{ id: userTest.id }],
-      groups: [{ id: '10' }]
-    })
-    expect(usersQueriesService.groupsWhitelist).toHaveBeenCalledWith(userTest.id, GROUP_TYPE.PERSONAL, USER_GROUP_ROLE.MANAGER)
-    expect(updateSpy).toHaveBeenLastCalledWith('9', { groups: ['10'] }, USER_ROLE.GUEST)
-    expect(warnSpy).toHaveBeenCalledWith(expect.objectContaining({ msg: 'Some groups were not allowed' }))
-  })
-
-  it('updateGuest groups does not log warning when all groups are allowed', async () => {
-    const warnSpy = vi.spyOn((usersManager as any)['logger'], 'warn').mockImplementation(() => undefined as any)
-    const updateSpy = vi.spyOn(adminUsersManager, 'updateUserOrGuest')
-    usersQueriesService.isGuestManager = vi.fn().mockResolvedValue(true)
-    usersQueriesService.groupsWhitelist = vi.fn().mockResolvedValue(['10', '11'])
-    updateSpy.mockResolvedValue({ managers: [{ id: userTest.id }], groups: [{ id: '10' }, { id: '11' }] } as any)
-
-    await expect(usersManager.updateGuest(userTest, '9', { groups: ['10', '11'] } as any)).resolves.toEqual({
-      managers: [{ id: userTest.id }],
-      groups: [{ id: '10' }, { id: '11' }]
-    })
-    expect(updateSpy).toHaveBeenLastCalledWith('9', { groups: ['10', '11'] }, USER_ROLE.GUEST)
-    expect(warnSpy).not.toHaveBeenCalled()
+    await expect(usersManager.updateGuest(userTest, '9', { groups: ['10', '11'] })).resolves.toEqual({ managers: [{ id: userTest.id }] })
+    expect(updateSpy).toHaveBeenCalledWith('9', { groups: ['10', '11'] }, USER_ROLE.GUEST, userTest.id)
   })
 
   it('deleteGuest checks ownership then deletes guest', async () => {
