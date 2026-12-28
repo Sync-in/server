@@ -46,7 +46,8 @@ export function canAccessToSpaceUrl(user: UserModel, urlSegments: string[]): boo
   } else if (urlSegments[0] === SPACE_REPOSITORY.SHARES) {
     return user.havePermission(USER_PERMISSION.SHARES)
   } else if (urlSegments[0] === SPACE_REPOSITORY.TRASH) {
-    return user.havePermission(USER_PERMISSION.SPACES) || user.havePermission(USER_PERMISSION.PERSONAL_SPACE)
+    // The WebDAV trash root lists both personal and collaborative trash bins.
+    return user.havePermission(USER_PERMISSION.SPACES) || (urlSegments.length === 1 && user.havePermission(USER_PERMISSION.PERSONAL_SPACE))
   }
   return false
 }
@@ -55,12 +56,10 @@ export function canAccessToSpace(user: UserModel, space: SpaceEnv): boolean {
   if (space.inTrashRepository && !user.isUser) return false
   if (space.inPersonalSpace) {
     return user.havePermission(USER_PERMISSION.PERSONAL_SPACE)
-  } else if (space.inFilesRepository) {
+  } else if (space.inFilesRepository || space.inTrashRepository) {
     return user.havePermission(USER_PERMISSION.SPACES)
   } else if (space.inSharesRepository) {
     return user.havePermission(USER_PERMISSION.SHARES)
-  } else if (space.inTrashRepository) {
-    return user.havePermission(USER_PERMISSION.SPACES) || user.havePermission(USER_PERMISSION.PERSONAL_SPACE)
   }
   return false
 }
