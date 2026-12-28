@@ -223,6 +223,9 @@ export class SharesManager {
           })
           throw new HttpException('You are not allowed to do this action', HttpStatus.FORBIDDEN)
         }
+        if (!space.enabled) {
+          throw new HttpException('Space is disabled', HttpStatus.FORBIDDEN)
+        }
         // intersect space permissions for members
         for (const m of createOrUpdateShareDto.members) {
           m.permissions = intersectPermissions(space.envPermissions, m.permissions ?? '')
