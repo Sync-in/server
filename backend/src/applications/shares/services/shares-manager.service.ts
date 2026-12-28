@@ -208,11 +208,8 @@ export class SharesManager {
         share.fileId = await this.spacesQueries.getOrCreateUserFile(user.id, fileProps)
       } else if (createOrUpdateShareDto.file!.space?.alias) {
         /* SPACE CASE */
-        const spacePermissions = await this.spacesQueries.permissions(
-          user.id,
-          createOrUpdateShareDto.file!.space.alias,
-          createOrUpdateShareDto.file!.space.root!.alias!
-        )
+        const rootAlias = createOrUpdateShareDto.file!.space.root?.alias || null
+        const spacePermissions = await this.spacesQueries.permissions(user.id, createOrUpdateShareDto.file!.space.alias, rootAlias)
         if (!spacePermissions) {
           throw new HttpException('Space not found', HttpStatus.NOT_FOUND)
         }
@@ -236,11 +233,7 @@ export class SharesManager {
         }
         // check file
         try {
-          space.setPaths(
-            user,
-            createOrUpdateShareDto.file!.space.root!.alias!,
-            createOrUpdateShareDto.file!.path.split('/').slice(space.getSpaceRootId() ? 1 : 0)
-          )
+          space.setPaths(user, rootAlias, createOrUpdateShareDto.file!.path.split('/').slice(space.getSpaceRootId() ? 1 : 0))
         } catch (e) {
           if (e instanceof FileError) {
             throw new HttpException(e.message, e.httpCode)

@@ -308,6 +308,9 @@ export class SpacesManager {
   async updateSpace(user: UserModel, spaceId: string, createOrUpdateSpaceDto: ValidatedCreateOrUpdateSpaceDto): Promise<SpaceProps | null> {
     /* only managers of the space can update it */
     const space: SpaceProps = await this.userCanAccessSpace(user, spaceId, true)
+    if (createOrUpdateSpaceDto.roots == null) {
+      throw new HttpException('Space roots are required', HttpStatus.BAD_REQUEST)
+    }
     await this.validateManagers(createOrUpdateSpaceDto.managers)
     // check and update space info
     let renamedSpaceAlias: string | undefined
@@ -370,19 +373,17 @@ export class SpacesManager {
       await this.sharesManager.deleteLinkMembers(removedLinks, LINK_TYPE.SPACE)
     } finally {
       // Apply root changes even if the linked account's disk cleanup needs to be retried.
-      if (createOrUpdateSpaceDto.roots != null) {
-        const currentRoots = space.roots.filter((root) => !removedRootIds.has(root.id))
-        const requestedRoots = createOrUpdateSpaceDto.roots.filter(
-          (root) => !removedRootIds.has(root.id) && (!root.owner || !usersWithoutAccess.has(root.owner.id))
-        )
-        await this.updateRoots(
-          user,
-          space,
-          currentRoots,
-          requestedRoots,
-          currentRoots.map((root) => root.alias)
-        )
-      }
+      const currentRoots = space.roots.filter((root) => !removedRootIds.has(root.id))
+      const requestedRoots = createOrUpdateSpaceDto.roots.filter(
+        (root) => !removedRootIds.has(root.id) && (!root.owner || !usersWithoutAccess.has(root.owner.id))
+      )
+      await this.updateRoots(
+        user,
+        space,
+        currentRoots,
+        requestedRoots,
+        currentRoots.map((root) => root.alias)
+      )
     }
     if (actingMemberRemoved) {
       // current manager was removed
