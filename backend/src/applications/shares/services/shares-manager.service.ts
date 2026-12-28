@@ -1228,7 +1228,7 @@ export class SharesManager {
       })
       this.logger.debug({
         tag: this.createLinkFromSpaceOrShare.name,
-        msg: `link (${linkId}) for guest link (${guestLink.id}) created : ${JSON.stringify(createOrUpdateLinkDto)}`
+        msg: `link (${linkId}) for guest link (${guestLink.id}) created : ${JSON.stringify(anonymizePassword(createOrUpdateLinkDto))}`
       })
     } catch (e) {
       this.logger.error({ tag: this.createLinkFromSpaceOrShare.name, msg: `unable to create link with uuid (${uuid}) : ${toErrorMessage(e)}` })
