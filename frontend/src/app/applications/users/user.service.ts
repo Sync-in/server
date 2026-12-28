@@ -83,6 +83,7 @@ export class UserService {
   private readonly store = inject(StoreService)
   private readonly webSocket = inject(Socket)
   private readonly notifications = inject(NotificationsService)
+  private sessionVersion: symbol | null = null
 
   constructor() {
     this.fromWebSocketEvent('connect').subscribe(() => this.notifications.checkUnreadNotifications())
@@ -102,15 +103,16 @@ export class UserService {
   }
 
   initUser(user: UserType, impersonate = false) {
+    if (impersonate || (this.store.user() && this.store.user().id !== user.id)) {
+      this.disconnectWebSocket()
+      this.store.clearSearch()
+    }
     this.refreshAvatar()
     this.layout.setLanguage(user.language).catch(console.error)
     if (!user.isLink) this.layout.setThemePreference(user.preferences.theme)
     this.store.userImpersonate.set(impersonate || user.impersonated)
     this.store.user.set(user)
     this.checkQuota(this.user)
-    if (impersonate) {
-      this.disconnectWebSocket()
-    }
     this.connectWebSocket()
   }
 
@@ -119,8 +121,14 @@ export class UserService {
   }
 
   refreshUser() {
+    const sessionVersion = this.sessionVersion
     this.loadUser().subscribe({
       next: (r: Omit<LoginResponseDto, 'token'>) => {
+        if (!sessionVersion || sessionVersion !== this.sessionVersion) return
+        if (r.user.id !== this.store.user()?.id) {
+          this.initUser(r.user)
+          return
+        }
         if (!r.user.isLink) this.layout.setThemePreference(r.user.preferences.theme)
         this.store.user.set(r.user)
       },
@@ -129,11 +137,14 @@ export class UserService {
   }
 
   connectWebSocket() {
+    this.sessionVersion ??= Symbol()
     this.webSocket.ioSocket.io.opts.query = { onlineStatus: this.user.onlineStatus }
     this.webSocket.connect()
   }
 
   disconnectWebSocket() {
+    this.sessionVersion = null
+    this.webSocket.ioSocket.sendBuffer.length = 0
     this.webSocket.disconnect()
   }
 
@@ -285,6 +296,7 @@ export class UserService {
   }
 
   changeOnlineStatus(status: USER_ONLINE_STATUS, store: boolean = true) {
+    if (!this.sessionVersion) return
     this.webSocket.emit(USERS_WS.EVENTS.ONLINE_STATUS, { status: status, store: store } satisfies EventChangeOnlineStatus)
   }
 

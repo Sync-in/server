@@ -73,7 +73,8 @@ export class SearchComponent implements OnDestroy {
 
     merge(
       this.activatedRoute.queryParamMap.pipe(map((params) => ({ search: this.searchFromParams(params), reuseCache: true }))),
-      this.navbarSearch.refreshGlobalSearch.pipe(map((search) => ({ search, reuseCache: false })))
+      this.navbarSearch.refreshGlobalSearch.pipe(map((search) => ({ search, reuseCache: false }))),
+      this.store.searchCleared.pipe(map(() => ({ search: null, reuseCache: false })))
     )
       .pipe(
         tap(({ search }) => {

@@ -50,6 +50,8 @@ export class StoreService {
   public readonly filesEndedTasks: WritableSignal<FileTask[]> = signal<FileTask[]>([], { equal: () => false })
   public readonly filesRecents: WritableSignal<FileRecentModel[]> = signal<FileRecentModel[]>([])
   // Search
+  private readonly searchClearedSubject = new Subject<void>()
+  public readonly searchCleared = this.searchClearedSubject.asObservable()
   public readonly currentSearch: WritableSignal<SearchFilesDto> = signal<SearchFilesDto>({ content: '', fullText: false })
   public readonly filesSearch: WritableSignal<FileContentModel[]> = signal<FileContentModel[]>([])
   public readonly filesSearchScrollTop: WritableSignal<number> = signal<number>(0)
@@ -80,6 +82,14 @@ export class StoreService {
   // App store
   public readonly appStoreManifest: WritableSignal<AppStoreManifest> = signal(null)
 
+  clearSearch() {
+    this.currentSearch.set({ content: '', fullText: false })
+    this.filesSearch.set([])
+    this.filesSearchScrollTop.set(0)
+    this.filesSearchSelectedIndex.set(null)
+    this.searchClearedSubject.next()
+  }
+
   clean() {
     this.user.set(null)
     this.userImpersonate.set(false)
@@ -89,10 +99,7 @@ export class StoreService {
     this.filesActiveTasks.set([])
     this.filesEndedTasks.set([])
     this.filesRecents.set([])
-    this.currentSearch.set({ content: '', fullText: false })
-    this.filesSearch.set([])
-    this.filesSearchScrollTop.set(0)
-    this.filesSearchSelectedIndex.set(null)
+    this.clearSearch()
     this.commentsRecents.set([])
     // Websocket
     this.onlineUsers.set([])
