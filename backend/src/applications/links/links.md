@@ -77,9 +77,11 @@ protection is not configured, the pseudo-user still receives an internal random 
 Link settings can update recipient metadata, language, active state, password, permissions, access limit, expiration, and the linked share's name or
 description where applicable. Changing a limit does not reset `nbAccess`.
 
-Removing a link first removes its lazy `links/<link-user-id>/` home and then deletes the pseudo-user. Foreign-key cascades remove the associated link
-and membership rows. If filesystem cleanup fails, the database record is preserved so deletion can be retried. Deleting a parent share or space also
-removes its link members.
+Removing an individual link first removes its lazy `links/<link-user-id>/` home and then deletes the pseudo-user. Foreign-key cascades remove the
+associated link and membership rows. If filesystem cleanup fails, the database record is preserved so deletion can be retried.
+
+Deleting a share revokes the links attached to it and its descendants. Cleanup of the link homes can finish separately. Permanently deleting a space
+also removes its links.
 
 ## Public request flow
 
@@ -156,12 +158,13 @@ WebSocket tokens keep the remaining session lifetime, while access and CSRF life
 access. Extending a link later does not extend an existing session; the link user must authenticate again to receive the new boundary. Shortening the
 link expiration does not retroactively shorten a session that was already issued.
 
-The public-link endpoints still re-read the link and enforce `isActive`, `limitAccess`, and the current `expiresAt` on every call. Authenticated file,
-share, and space operations use the issued token and membership; they do not re-read the `links` row. Consequently:
+The public-link endpoints still re-read the link and enforce `isActive`, `limitAccess`, and the current `expiresAt` on every call. Authenticated file
+requests require a valid session and access to the target. Downloading an archive prepared earlier requires a valid session and a link still attached
+to its share or space. The archive can remain downloadable after that share or space is disabled.
 
 - reaching `limitAccess` does not interrupt an existing session;
 - disabling the pseudo-user prevents new public access and token refresh, while an already-issued access token remains valid until its expiration;
-- deleting the link removes its membership and prevents further target resolution;
+- removing the link's membership ends access to the target and to already prepared task archives, even during an existing session;
 - sessions issued for an expiring link cannot refresh or issue new tokens beyond their original boundary;
 - an already-connected WebSocket is not actively disconnected when its token reaches that boundary and is handled separately.
 

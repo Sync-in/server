@@ -9,6 +9,6 @@ import { SharesController } from './shares.controller.js'
 @Module({
   controllers: [SharesController, LinksController],
   providers: [SharesManager, SharesQueries, LinksManager, LinksQueries],
-  exports: [SharesManager, SharesQueries]
+  exports: [SharesManager, SharesQueries, LinksQueries]
 })
 export class SharesModule {}

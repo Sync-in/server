@@ -6,6 +6,7 @@ import { FastifyAuthenticatedRequest } from '../../../../authentication/interfac
 import { toErrorMessage } from '../../../../common/errors.js'
 import { currentTimeStamp } from '../../../../common/shared.js'
 import { Cache } from '../../../../infrastructure/cache/cache.service.js'
+import { LinksQueries } from '../../../links/services/links-queries.service.js'
 import { SpaceEnv } from '../../../spaces/models/space-env.model.js'
 import { SpacesManager } from '../../../spaces/services/spaces-manager.service.js'
 import { trashRelativePathFromSpace, trashTargetFromSpace } from '../../../spaces/utils/paths.js'
@@ -35,7 +36,8 @@ export class FilesTasksManager implements OnModuleDestroy {
     private readonly filesMethods: FilesOperations,
     private readonly filesTasksQueue: FilesTasksQueue,
     private readonly filesTasksWatcher: FilesTasksWatcher,
-    private readonly spacesManager: SpacesManager
+    private readonly spacesManager: SpacesManager,
+    private readonly linksQueries: LinksQueries
   ) {}
 
   static getCacheKey(userId: string, taskId?: string): string {
@@ -135,6 +137,10 @@ export class FilesTasksManager implements OnModuleDestroy {
     const task: FileTask = await this.cache.get(cacheKey)
     if (!task || task.status !== FileTaskStatus.SUCCESS || task.props.compressInDirectory !== false) {
       throw new HttpException('Not applicable', HttpStatus.BAD_REQUEST)
+    }
+    // Deleting a source file can cascade to its share membership without deleting the link account.
+    if (user.isLink && !(await this.linksQueries.hasAttachedLink(user.id))) {
+      throw new HttpException('User not found', HttpStatus.UNAUTHORIZED)
     }
     const rPath = this.downloadableArchivePath(user, task)
     const sendFile = new SendFile(rPath, task.name)

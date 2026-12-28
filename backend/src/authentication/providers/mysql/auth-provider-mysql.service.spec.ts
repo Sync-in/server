@@ -6,6 +6,7 @@ import { NotificationsManager } from '../../../applications/notifications/servic
 import { UserModel } from '../../../applications/users/models/user.model.js'
 import { AdminUsersManager } from '../../../applications/users/services/admin-users-manager.service.js'
 import { AdminUsersQueries } from '../../../applications/users/services/admin-users-queries.service.js'
+import { GroupsManager } from '../../../applications/users/services/groups-manager.service.js'
 import { UsersManager } from '../../../applications/users/services/users-manager.service.js'
 import { UsersQueries } from '../../../applications/users/services/users-queries.service.js'
 import { generateUserTest } from '../../../applications/users/utils/test.js'
@@ -29,6 +30,7 @@ describe(AuthProviderMySQL.name, () => {
         { provide: SpacesQueries, useValue: {} },
         UsersQueries,
         AdminUsersQueries,
+        { provide: GroupsManager, useValue: {} },
         { provide: AdminUsersManager, useValue: {} },
         { provide: AuthManager, useValue: {} },
         { provide: DB_TOKEN_PROVIDER, useValue: {} },

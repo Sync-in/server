@@ -151,6 +151,16 @@ export async function isPathIsDir(rPath: string): Promise<boolean> {
   return (await fs.stat(rPath)).isDirectory()
 }
 
+export async function fileStats(filePath: string) {
+  // Reads metadata without following the final symlink and treats a missing entry as absent.
+  try {
+    return await fs.lstat(filePath, { bigint: true })
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined
+    throw error
+  }
+}
+
 export function fileName(fPath: string): string {
   return path.posix.basename(fPath)
 }
@@ -295,6 +305,16 @@ export function genEtag(file?: Pick<FileProps, 'size' | 'mtime'> | null, rPath?:
 
 export function genHash(str: string, algo = 'md5', encoding: crypto.BinaryToTextEncoding = 'hex'): string {
   return crypto.createHash(algo).update(str).digest(encoding)
+}
+
+export function fileStorageScope(dbFile: FileDBProps): Omit<FileDBProps, 'path'> {
+  return {
+    ownerId: dbFile.ownerId || null,
+    spaceId: dbFile.spaceId || null,
+    spaceExternalRootId: dbFile.spaceExternalRootId || null,
+    shareExternalId: dbFile.shareExternalId || null,
+    inTrash: dbFile.inTrash
+  }
 }
 
 export function genUniqHashFromFileDBProps(dbFile: FileDBProps) {

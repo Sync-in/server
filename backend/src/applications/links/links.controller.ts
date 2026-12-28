@@ -10,7 +10,7 @@ import { UserModel } from '../users/models/user.model.js'
 import { LINK_DOWNLOAD_RATE_LIMIT_OPTIONS } from './constants/links.js'
 import { PUBLIC_LINKS_ROUTE } from './constants/routes.js'
 import { SpaceLink } from './interfaces/link-space.interface.js'
-import { publicLinkUuidParameterSchema } from './links.schema.js'
+import { publicLinkUuidParameterSchema } from './schemas/links-validation.schema.js'
 import { LinksManager } from './services/links-manager.service.js'
 
 @Controller(PUBLIC_LINKS_ROUTE.BASE)

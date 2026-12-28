@@ -1,6 +1,7 @@
 import { ConflictException, HttpException } from '@nestjs/common'
 import { Test, TestingModule } from '@nestjs/testing'
 import { AuthManager } from '../../../authentication/auth.service.js'
+import type { DBTransaction } from '../../../infrastructure/database/interfaces/database.interface.js'
 import { USER_ERROR_CODE } from '../constants/errors.js'
 import { GROUP_TYPE } from '../constants/group.js'
 import { USER_GROUP_ROLE, USER_ROLE } from '../constants/user.js'
@@ -10,6 +11,7 @@ import { searchMembersSchema, type ValidatedSearchMembersDto } from '../dto/sear
 import { UserModel } from '../models/user.model.js'
 import { AdminUsersManager } from './admin-users-manager.service.js'
 import { AdminUsersQueries } from './admin-users-queries.service.js'
+import { GroupsManager } from './groups-manager.service.js'
 import { FilesQuotaManager } from '../../files/quota/services/files-quota-manager.service.js'
 import { Mock } from 'vitest'
 import * as _fs from '../../files/core/utils/files.js'
@@ -44,7 +46,9 @@ const expectHttp = async (p: Promise<any>) => expect(p).rejects.toBeInstanceOf(H
 const spyMakePaths = () => vi.spyOn(UserModel.prototype, 'makePaths').mockResolvedValueOnce(undefined)
 
 describe(AdminUsersManager.name, () => {
+  const groupTransaction = {} as DBTransaction
   let service: AdminUsersManager
+  let groupsManager: GroupsManager
 
   // deep mocks
   let authManagerMock: { setCookies: Mock }
@@ -65,6 +69,7 @@ describe(AdminUsersManager.name, () => {
       clearWebDAVAuthCache: Mock
       allUserIdsFromGroupsAndSubGroups: Mock
     }
+    demoteAdministrator: Mock
     updateUserGroups: Mock
     updateGuestManagers: Mock
     deleteUser: Mock
@@ -112,6 +117,7 @@ describe(AdminUsersManager.name, () => {
         clearWebDAVAuthCache: vi.fn(),
         allUserIdsFromGroupsAndSubGroups: vi.fn().mockResolvedValue([])
       },
+      demoteAdministrator: vi.fn(),
       updateUserGroups: vi.fn(),
       updateGuestManagers: vi.fn(),
       deleteUser: vi.fn(),
@@ -130,6 +136,12 @@ describe(AdminUsersManager.name, () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         AdminUsersManager,
+        {
+          provide: GroupsManager,
+          useValue: {
+            revokeMemberships: vi.fn<GroupsManager['revokeMemberships']>(async (_groupIds, _userIds, change) => change(groupTransaction))
+          }
+        },
         { provide: AuthManager, useValue: authManagerMock },
         {
           provide: FilesQuotaManager,
@@ -141,6 +153,7 @@ describe(AdminUsersManager.name, () => {
 
     module.useLogger(['fatal'])
     service = module.get<AdminUsersManager>(AdminUsersManager)
+    groupsManager = module.get(GroupsManager)
   })
 
   beforeEach(() => {
@@ -250,8 +263,25 @@ describe(AdminUsersManager.name, () => {
         expect.objectContaining({ login: 'johnny', email: 'j@new', isActive: true, passwordAttempts: 0, password: 'hashed:newpwd' }),
         undefined
       )
-      expect(adminQueriesMock.updateUserGroups).toHaveBeenCalledWith(current.id, { add: ['5'], delete: ['1'] })
+      expect(adminQueriesMock.updateUserGroups).toHaveBeenCalledWith(current.id, { add: ['5'], delete: ['1'] }, groupTransaction)
+      expect(adminQueriesMock.usersQueries.clearSpaceAndSharePermissions).toHaveBeenCalledExactlyOnceWith([current.id])
+      expect(adminQueriesMock.updateUserGroups).toHaveBeenCalledBefore(adminQueriesMock.usersQueries.clearSpaceAndSharePermissions)
       expect(res).toEqual(updated)
+    })
+
+    it('demotes an administrator in the same revocation transaction as the group changes', async () => {
+      const current = { ...baseUser, role: USER_ROLE.ADMINISTRATOR, groups: [{ id: '1' }] }
+      const updated = { ...current, role: USER_ROLE.USER, groups: [{ id: '5' }] }
+      setUser(current)
+      setUser(updated)
+
+      await expect(service.updateUserOrGuest(current.id, { role: USER_ROLE.USER, groups: ['5'] })).resolves.toEqual(updated)
+
+      expect(groupsManager.revokeMemberships).toHaveBeenCalledWith(['1'], [current.id], expect.any(Function), current.id)
+      expect(adminQueriesMock.usersQueries.updateUserOrGuest).not.toHaveBeenCalled()
+      expect(adminQueriesMock.demoteAdministrator).toHaveBeenCalledExactlyOnceWith(current.id, groupTransaction)
+      expect(adminQueriesMock.updateUserGroups).toHaveBeenCalledExactlyOnceWith(current.id, { add: ['5'], delete: ['1'] }, groupTransaction)
+      expect(adminQueriesMock.usersQueries.clearWebDAVAuthCache).toHaveBeenCalledExactlyOnceWith(current.id)
     })
 
     it('login/email conflict', async () => {
@@ -357,7 +387,7 @@ describe(AdminUsersManager.name, () => {
 
       const res = await service.updateUserOrGuest(guest.id, { groups: ['3', '5'] } as UpdateUserDto, USER_ROLE.GUEST)
       expect(adminQueriesMock.usersQueries.updateUserOrGuest).not.toHaveBeenCalled()
-      expect(adminQueriesMock.updateUserGroups).toHaveBeenCalledWith(guest.id, { add: ['5'], delete: ['1'] })
+      expect(adminQueriesMock.updateUserGroups).toHaveBeenCalledWith(guest.id, { add: ['5'], delete: ['1'] }, groupTransaction)
       expect(adminQueriesMock.updateGuestManagers).not.toHaveBeenCalled()
       expect(res).toEqual(updatedGuest)
     })

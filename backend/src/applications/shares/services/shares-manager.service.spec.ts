@@ -1,15 +1,18 @@
 import { HttpException, HttpStatus } from '@nestjs/common'
 import { Test, TestingModule } from '@nestjs/testing'
+import { ACTION } from '../../../common/constants.js'
 import * as commonFunctions from '../../../common/functions.js'
 import { intersectPermissions } from '../../../common/shared.js'
 import { DB_TOKEN_PROVIDER } from '../../../infrastructure/database/constants.js'
+import type { DBTransaction } from '../../../infrastructure/database/interfaces/database.interface.js'
 import { LINK_TYPE } from '../../links/constants/links.js'
 import { LinksQueries } from '../../links/services/links-queries.service.js'
 import { NotificationsManager } from '../../notifications/services/notifications-manager.service.js'
 import { SPACE_OPERATION } from '../../spaces/constants/spaces.js'
 import { SpacesQueries } from '../../spaces/services/spaces-queries.service.js'
 import * as permissionsUtils from '../../spaces/utils/permissions.js'
-import { GUEST_PERMISSION } from '../../users/constants/user.js'
+import { MEMBER_TYPE } from '../../users/constants/member.js'
+import { GUEST_PERMISSION, USER_ROLE } from '../../users/constants/user.js'
 import { UsersQueries } from '../../users/services/users-queries.service.js'
 import { SHARE_ALL_OPERATIONS } from '../constants/shares.js'
 import { createOrUpdateShareSchema } from '../dto/create-or-update-share.dto.js'
@@ -55,8 +58,10 @@ vi.mock('../../../common/shared.js', async (importOriginal) => {
 
 describe(SharesManager.name, () => {
   let service: SharesManager
+  const tx = {} as DBTransaction
 
   // Mocks
+  const databaseMock = { transaction: (work: (transaction: DBTransaction) => Promise<unknown>) => work(tx) }
   const notificationsManagerMock = {
     create: vi.fn().mockResolvedValue(undefined),
     sendEmailNotification: vi.fn().mockResolvedValue(undefined)
@@ -64,7 +69,8 @@ describe(SharesManager.name, () => {
 
   const spacesQueriesMock = {
     permissions: vi.fn(),
-    getOrCreateSpaceFile: vi.fn()
+    getOrCreateSpaceFile: vi.fn(),
+    clearSpaceMemberCaches: vi.fn().mockResolvedValue(undefined)
   }
 
   const usersQueriesMock = {
@@ -72,6 +78,8 @@ describe(SharesManager.name, () => {
     deleteGuestLink: vi.fn(),
     usersWhitelist: vi.fn().mockResolvedValue([]),
     groupsWhitelist: vi.fn().mockResolvedValue([]),
+    groupMemberships: vi.fn(),
+    adminUserIds: vi.fn(),
     allUserIdsFromGroupsAndSubGroups: vi.fn().mockResolvedValue([])
   }
 
@@ -94,14 +102,24 @@ describe(SharesManager.name, () => {
     createShare: vi.fn(),
     updateShare: vi.fn(),
     selectShares: vi.fn(),
+    selectShareGroupGrants: vi.fn(),
+    selectShareUserGrants: vi.fn(),
+    selectChildShareOwners: vi.fn(),
+    selectParentSharesFromSpaceId: vi.fn(),
+    childShareAliasesForInvalidation: vi.fn(),
+    sharesCascadingFromShares: vi.fn(),
+    sharesCascadingFromChildren: vi.fn(),
     deleteShare: vi.fn(),
+    membersFromChildSharesPermissions: vi.fn(),
+    membersFromSharesPermissions: vi.fn(),
     updateMember: vi.fn(),
     updateMembers: vi.fn(),
     shareExistsForOwner: vi.fn(),
     childExistsForShareOwner: vi.fn(),
     shareExistsForAlias: vi.fn(),
     clearCacheIdentities: vi.fn().mockResolvedValue(true),
-    clearCachePermissions: vi.fn().mockResolvedValue(true)
+    clearCachePermissions: vi.fn().mockResolvedValue(true),
+    clearCachePermissionEntries: vi.fn().mockResolvedValue(undefined)
   }
 
   const user = { id: '1', isAdmin: false } as any
@@ -109,7 +127,7 @@ describe(SharesManager.name, () => {
   beforeAll(async () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
-        { provide: DB_TOKEN_PROVIDER, useValue: {} },
+        { provide: DB_TOKEN_PROVIDER, useValue: databaseMock },
         {
           provide: FilesQuotaManager,
           useValue: { updateStorageQuota: vi.fn().mockResolvedValue(undefined) }
@@ -134,6 +152,35 @@ describe(SharesManager.name, () => {
 
   it('should be defined', () => {
     expect(service).toBeDefined()
+  })
+
+  it('only reads grants for affected reshare owners and clears the cache for every former member', async () => {
+    sharesQueriesMock.selectShareGroupGrants.mockResolvedValueOnce([
+      { shareId: '51', ownerId: '1', groupId: '21', permissions: 'm' },
+      { shareId: '52', ownerId: '1', groupId: '22', permissions: 'm' }
+    ])
+    sharesQueriesMock.selectChildShareOwners.mockResolvedValueOnce([
+      { parentId: '51', ownerId: '41' },
+      { parentId: '52', ownerId: '41' }
+    ])
+    sharesQueriesMock.selectShareUserGrants.mockResolvedValueOnce([{ id: '41', permissions: '' }])
+    sharesQueriesMock.membersFromChildSharesPermissions.mockResolvedValueOnce([])
+
+    await service.inPermissionTransaction(async (transaction) => {
+      const revoke = await service.captureShareGroupRevocation(
+        [
+          { groupId: '21', userId: '41' },
+          { groupId: '22', userId: '42' }
+        ],
+        transaction
+      )
+      await revoke()
+      expect(sharesQueriesMock.clearCachePermissions).not.toHaveBeenCalled()
+    })
+
+    expect(sharesQueriesMock.selectChildShareOwners).toHaveBeenCalledExactlyOnceWith(['51', '52'], ['41', '42'], tx)
+    expect(sharesQueriesMock.selectShareUserGrants).toHaveBeenCalledExactlyOnceWith('51', ['41'], tx)
+    expect(sharesQueriesMock.clearCachePermissions).toHaveBeenCalledExactlyOnceWith('*', ['41', '42'])
   })
 
   describe('setAllowedPermissions', () => {
@@ -235,6 +282,259 @@ describe(SharesManager.name, () => {
     })
   })
 
+  it('clears cached denials when adding a member to a share', async () => {
+    const member = { id: '2', type: MEMBER_TYPE.USER, permissions: SPACE_OPERATION.MODIFY }
+    const share = { id: '10', alias: 'share', name: 'Share', storageQuota: null, file: { ownerId: user.id }, members: [] }
+    sharesQueriesMock.getShareWithMembers.mockResolvedValueOnce(share).mockResolvedValueOnce(share)
+    sharesQueriesMock.updateShare.mockResolvedValueOnce(true)
+    usersQueriesMock.usersWhitelist.mockResolvedValueOnce([member.id])
+    vi.mocked(intersectPermissions).mockReturnValueOnce(member.permissions)
+    sharesQueriesMock.updateMembers.mockResolvedValueOnce({
+      status: {
+        [ACTION.ADD]: { userIds: [member.id], groupIds: [] },
+        [ACTION.UPDATE]: { userIds: [], groupIds: [] },
+        [ACTION.DELETE]: { userIds: [], groupIds: [] }
+      },
+      applied: [{ action: ACTION.ADD, member }]
+    })
+
+    await service.updateShare(user, share.id, createOrUpdateShareSchema.parse({ name: share.name, members: [member] }))
+
+    expect(sharesQueriesMock.clearCachePermissions).toHaveBeenCalledExactlyOnceWith(share.alias)
+    expect(sharesQueriesMock.updateMembers.mock.invocationCallOrder[0]).toBeLessThan(
+      sharesQueriesMock.clearCachePermissions.mock.invocationCallOrder[0]
+    )
+  })
+
+  describe('updateShare group removal', () => {
+    afterEach(() => {
+      usersQueriesMock.groupsWhitelist.mockReset().mockResolvedValue([])
+      vi.mocked(permissionsUtils.removePermissions).mockReset().mockReturnValue('trimmed')
+    })
+
+    it.each([
+      { outcome: 'removes MODIFY when the other group is only visible', remainingGroupMembership: false, insertedPermissions: undefined },
+      { outcome: 'keeps MODIFY when the other group still grants it', remainingGroupMembership: true, insertedPermissions: undefined },
+      {
+        outcome: 'removes MODIFY when only the first of two replacement group entries was inserted',
+        remainingGroupMembership: true,
+        insertedPermissions: SPACE_OPERATION.ADD
+      }
+    ])('$outcome', async ({ remainingGroupMembership, insertedPermissions }) => {
+      const alice = { id: '2', type: MEMBER_TYPE.USER, permissions: SPACE_OPERATION.SHARE_OUTSIDE }
+      const removedGroup = { id: '20', type: MEMBER_TYPE.GROUP, permissions: SPACE_OPERATION.MODIFY }
+      const remainingGroup = { id: '30', type: MEMBER_TYPE.GROUP, permissions: SPACE_OPERATION.MODIFY }
+      const insertedGroup = insertedPermissions ? { ...remainingGroup, permissions: insertedPermissions, linkSettings: null } : undefined
+      const requestedMembers = [alice, ...(insertedGroup ? [insertedGroup] : []), remainingGroup]
+      const share = {
+        id: '10',
+        alias: 'share',
+        name: 'Share',
+        storageQuota: null,
+        file: { ownerId: user.id },
+        members: [alice, removedGroup, ...(insertedGroup ? [] : [remainingGroup])]
+      }
+      const childMember = {
+        id: '61',
+        userId: '3',
+        userPermissions: `${SPACE_OPERATION.ADD}:${SPACE_OPERATION.MODIFY}`,
+        shareId: '51',
+        shareAlias: 'descendant',
+        shareName: 'Descendant share'
+      }
+      const childGroupMember = {
+        ...childMember,
+        id: '62',
+        userId: null,
+        shareId: '52',
+        shareAlias: 'group-descendant',
+        shareName: 'Group descendant share'
+      }
+      sharesQueriesMock.getShareWithMembers.mockResolvedValueOnce(share).mockResolvedValueOnce(share)
+      sharesQueriesMock.updateShare.mockResolvedValueOnce(true)
+      sharesQueriesMock.updateMembers.mockResolvedValueOnce({
+        status: {
+          [ACTION.ADD]: { userIds: [], groupIds: insertedGroup ? [insertedGroup.id] : [] },
+          [ACTION.UPDATE]: { userIds: [], groupIds: [] },
+          [ACTION.DELETE]: { userIds: [], groupIds: [removedGroup.id] }
+        },
+        applied: [
+          ...(insertedGroup ? [{ action: ACTION.ADD, member: insertedGroup }] : []),
+          { action: ACTION.DELETE, member: { id: removedGroup.id, type: removedGroup.type } }
+        ]
+      })
+      sharesQueriesMock.membersFromChildSharesPermissions.mockResolvedValue([childMember, childGroupMember])
+      sharesQueriesMock.updateMember.mockResolvedValue(true)
+      usersQueriesMock.groupsWhitelist.mockResolvedValue([remainingGroup.id])
+      usersQueriesMock.allUserIdsFromGroupsAndSubGroups.mockResolvedValueOnce([alice.id])
+      if (insertedGroup) usersQueriesMock.allUserIdsFromGroupsAndSubGroups.mockResolvedValueOnce([alice.id])
+      usersQueriesMock.groupMemberships
+        .mockResolvedValueOnce([{ userId: alice.id, groupId: removedGroup.id }])
+        .mockResolvedValueOnce(remainingGroupMembership ? [{ userId: alice.id, groupId: remainingGroup.id }] : [])
+      for (const member of requestedMembers) vi.mocked(intersectPermissions).mockReturnValueOnce(member.permissions)
+      vi.mocked(permissionsUtils.removePermissions).mockReturnValue(SPACE_OPERATION.ADD)
+      await service.updateShare(user, share.id, createOrUpdateShareSchema.parse({ name: share.name, members: requestedMembers }))
+
+      expect(sharesQueriesMock.clearCacheIdentities).toHaveBeenCalledExactlyOnceWith()
+      if (remainingGroupMembership && !insertedGroup) {
+        expect(sharesQueriesMock.updateMember).not.toHaveBeenCalled()
+        expect(sharesQueriesMock.clearCachePermissionEntries).toHaveBeenCalledExactlyOnceWith(new Set([share.alias]))
+      } else {
+        expect(sharesQueriesMock.membersFromChildSharesPermissions).toHaveBeenCalledWith(share.id, [alice.id], SPACE_OPERATION.MODIFY, tx)
+        expect(sharesQueriesMock.updateMember).toHaveBeenCalledWith({ permissions: SPACE_OPERATION.ADD }, { id: childMember.id }, tx)
+        expect(sharesQueriesMock.updateMember).toHaveBeenCalledWith({ permissions: SPACE_OPERATION.ADD }, { id: childGroupMember.id }, tx)
+        expect(sharesQueriesMock.clearCachePermissionEntries).toHaveBeenCalledExactlyOnceWith(
+          new Set([share.alias, childMember.shareAlias, childGroupMember.shareAlias])
+        )
+      }
+    })
+  })
+
+  it('keeps child shares when an administrator loses explicit membership in an external root', async () => {
+    const admin = new UserModel({ id: '1', role: USER_ROLE.ADMINISTRATOR })
+    const removedAdmin = { id: '2', type: MEMBER_TYPE.USER, permissions: SPACE_OPERATION.MODIFY }
+    const share = {
+      id: '10',
+      alias: 'archive',
+      name: 'Archive',
+      ownerId: null,
+      externalPath: '/mnt/archive',
+      storageQuota: null,
+      file: {},
+      members: [removedAdmin]
+    }
+    sharesQueriesMock.getShareWithMembers.mockResolvedValueOnce(share).mockResolvedValueOnce(share)
+    sharesQueriesMock.updateShare.mockResolvedValueOnce(true)
+    sharesQueriesMock.updateMembers.mockResolvedValueOnce({
+      status: {
+        [ACTION.ADD]: { userIds: [], groupIds: [] },
+        [ACTION.UPDATE]: { userIds: [], groupIds: [] },
+        [ACTION.DELETE]: { userIds: [removedAdmin.id], groupIds: [] }
+      },
+      applied: [{ action: ACTION.DELETE, member: { id: removedAdmin.id, type: removedAdmin.type } }]
+    })
+    usersQueriesMock.adminUserIds.mockResolvedValueOnce([removedAdmin.id])
+    await service.updateShare(admin, share.id, createOrUpdateShareSchema.parse({ name: share.name, externalPath: share.externalPath }))
+
+    expect(sharesQueriesMock.sharesCascadingFromChildren).not.toHaveBeenCalled()
+    expect(sharesQueriesMock.membersFromChildSharesPermissions).not.toHaveBeenCalled()
+  })
+
+  it('waits for invalidation of the revoked permissions before returning the updated share', async () => {
+    const member = { id: '2', type: MEMBER_TYPE.USER, permissions: `${SPACE_OPERATION.MODIFY}:${SPACE_OPERATION.SHARE_OUTSIDE}` }
+    const share = { id: '10', alias: 'share', name: 'Share', storageQuota: null, file: { ownerId: user.id }, members: [member] }
+    const updatedMember = { ...member, permissions: SPACE_OPERATION.SHARE_OUTSIDE }
+    const descendant = {
+      id: '61',
+      userId: null,
+      userPermissions: `${SPACE_OPERATION.ADD}:${SPACE_OPERATION.MODIFY}`,
+      shareId: '51',
+      shareAlias: 'descendant',
+      shareName: 'Descendant share'
+    }
+    sharesQueriesMock.getShareWithMembers.mockResolvedValueOnce(share).mockResolvedValueOnce({ ...share, members: [updatedMember] })
+    sharesQueriesMock.updateShare.mockResolvedValueOnce(true)
+    sharesQueriesMock.updateMembers.mockResolvedValueOnce({
+      status: {
+        [ACTION.ADD]: { userIds: [], groupIds: [] },
+        [ACTION.UPDATE]: { userIds: [member.id], groupIds: [] },
+        [ACTION.DELETE]: { userIds: [], groupIds: [] }
+      },
+      applied: [{ action: ACTION.UPDATE, member, changes: { permissions: updatedMember.permissions } }]
+    })
+    sharesQueriesMock.membersFromChildSharesPermissions.mockResolvedValueOnce([descendant])
+    vi.mocked(intersectPermissions).mockReturnValueOnce(updatedMember.permissions)
+    vi.mocked(permissionsUtils.removePermissions).mockReturnValueOnce(SPACE_OPERATION.ADD)
+
+    sharesQueriesMock.updateMember.mockResolvedValueOnce(true)
+    let finishInvalidation!: () => void
+    sharesQueriesMock.clearCachePermissionEntries.mockReturnValueOnce(new Promise<void>((resolve) => (finishInvalidation = resolve)))
+
+    let completed = false
+    const request = service
+      .updateShare(user, share.id, createOrUpdateShareSchema.parse({ name: share.name, members: [updatedMember] }))
+      .then((result) => {
+        completed = true
+        return result
+      })
+    try {
+      await new Promise<void>((resolve) => setImmediate(resolve))
+      expect(sharesQueriesMock.clearCachePermissionEntries).toHaveBeenCalledExactlyOnceWith(new Set([share.alias, descendant.shareAlias]))
+      expect(completed).toBe(false)
+    } finally {
+      finishInvalidation()
+      await request
+    }
+    expect(await request).toMatchObject({ members: [updatedMember] })
+  })
+
+  it('invalidates deleted and reduced space-share branches together after commit and before notifications', async () => {
+    const firstDeleted = { id: '30', ownerId: '2', alias: 'deleted-first', name: 'First deleted share', parentId: null, shareExternalId: null }
+    const secondDeleted = { id: '31', ownerId: '3', alias: 'deleted-second', name: 'Second deleted share', parentId: null, shareExternalId: null }
+    const deletedChild = { ...firstDeleted, id: '32', alias: 'deleted-child', name: 'Deleted reshare', parentId: firstDeleted.id }
+    const firstReduced = { id: '40', ownerId: '4', alias: 'reduced-first', name: 'First reduced share' }
+    const secondReduced = { id: '41', ownerId: '5', alias: 'reduced-second', name: 'Second reduced share' }
+    const reducedMembers = [firstReduced, secondReduced].map(({ id, alias, name }, index) => ({
+      id: `${61 + index}`,
+      userId: '7',
+      userPermissions: `${SPACE_OPERATION.ADD}:${SPACE_OPERATION.MODIFY}`,
+      shareId: id,
+      shareAlias: alias,
+      shareName: name
+    }))
+    sharesQueriesMock.selectParentSharesFromSpaceId.mockResolvedValueOnce([firstDeleted, firstReduced, secondDeleted, secondReduced])
+    sharesQueriesMock.sharesCascadingFromShares.mockResolvedValueOnce([
+      { ...firstDeleted, userId: '7' },
+      { ...deletedChild, userId: null },
+      { ...secondDeleted, userId: '8' }
+    ])
+    sharesQueriesMock.deleteShare.mockResolvedValueOnce(true).mockResolvedValueOnce(true).mockResolvedValueOnce(true)
+    sharesQueriesMock.membersFromSharesPermissions.mockResolvedValueOnce(reducedMembers)
+    sharesQueriesMock.updateMember.mockResolvedValueOnce(true).mockResolvedValueOnce(true)
+    vi.mocked(permissionsUtils.removePermissions).mockReturnValueOnce(SPACE_OPERATION.ADD).mockReturnValueOnce(SPACE_OPERATION.ADD)
+
+    vi.spyOn(databaseMock, 'transaction').mockImplementationOnce(async (work) => {
+      const result = await work(tx)
+      expect(sharesQueriesMock.clearCachePermissionEntries).not.toHaveBeenCalled()
+      expect(sharesQueriesMock.clearCacheIdentities).not.toHaveBeenCalled()
+      expect(notificationsManagerMock.create).not.toHaveBeenCalled()
+      return result
+    })
+
+    let finishInvalidation!: () => void
+    sharesQueriesMock.clearCachePermissionEntries.mockReturnValueOnce(new Promise<void>((resolve) => (finishInvalidation = resolve)))
+    const changes = service.inPermissionTransaction((transaction) =>
+      service.updateSharesFromSpace(
+        '99',
+        {
+          usersWithoutAccess: new Set([firstDeleted.ownerId, secondDeleted.ownerId]),
+          reducedPermissions: [{ ids: [firstReduced.ownerId, secondReduced.ownerId], rmPermissions: [SPACE_OPERATION.MODIFY] }]
+        },
+        transaction
+      )
+    )
+    try {
+      await Promise.race([changes, new Promise<void>((resolve) => setImmediate(resolve))])
+      expect(sharesQueriesMock.clearCachePermissionEntries).toHaveBeenCalledExactlyOnceWith(
+        new Set([firstDeleted.alias, secondDeleted.alias, deletedChild.alias, firstReduced.alias, secondReduced.alias])
+      )
+      expect(notificationsManagerMock.create).not.toHaveBeenCalled()
+    } finally {
+      finishInvalidation()
+      await changes
+    }
+
+    expect(sharesQueriesMock.clearCacheIdentities).toHaveBeenCalledExactlyOnceWith()
+    expect(notificationsManagerMock.create).toHaveBeenCalledWith(
+      ['7', firstDeleted.ownerId],
+      expect.objectContaining({ element: firstDeleted.name }),
+      { author: undefined, action: ACTION.DELETE }
+    )
+    expect(sharesQueriesMock.clearCacheIdentities.mock.invocationCallOrder[0]).toBeLessThan(
+      notificationsManagerMock.create.mock.invocationCallOrder[0]
+    )
+  })
+
   describe('generateLinkUUID', () => {
     it('loops until a unique UUID is found', async () => {
       vi.mocked(commonFunctions.generateShortUUID).mockReturnValueOnce('aaa').mockReturnValueOnce('bbb')
@@ -274,6 +574,7 @@ describe(SharesManager.name, () => {
     it('intersects permissions and returns updated link object', async () => {
       const baseLink: any = {
         id: '7',
+        userId: '42',
         name: 'old',
         email: 'x@x',
         requireAuth: false,
@@ -286,7 +587,11 @@ describe(SharesManager.name, () => {
       vi.spyOn(service, 'getLinkFromSpaceOrShare').mockResolvedValueOnce(baseLink)
       vi.spyOn(service, 'getShareLink').mockResolvedValueOnce({ file: { permissions: 'SHARE_PERMS' } } as any)
       vi.mocked(intersectPermissions).mockReturnValue('INTERSECTED')
-      linksQueriesMock.updateLinkFromSpaceOrShare.mockResolvedValueOnce(undefined)
+      const persistenceCompleted = vi.fn()
+      linksQueriesMock.updateLinkFromSpaceOrShare.mockImplementationOnce(async () => {
+        await Promise.resolve()
+        persistenceCompleted()
+      })
 
       const dto: any = {
         permissions: 'NEW_PERMS',
@@ -300,6 +605,34 @@ describe(SharesManager.name, () => {
       expect(result.permissions).toBe('INTERSECTED')
       expect(result.language).toBe('fr')
       expect(result.isActive).toBe(false)
+      expect(sharesQueriesMock.clearCachePermissions).toHaveBeenCalledExactlyOnceWith('*', [baseLink.userId])
+      expect(persistenceCompleted.mock.invocationCallOrder[0]).toBeLessThan(sharesQueriesMock.clearCachePermissions.mock.invocationCallOrder[0])
+    })
+
+    it('invalidates the old and new share aliases after saving the renamed link', async () => {
+      const link = { id: '7', userId: '42', permissions: SPACE_OPERATION.MODIFY }
+      const share = { id: '55', alias: 'old-share' }
+      linksQueriesMock.linkFromShare.mockResolvedValueOnce(link)
+      sharesQueriesMock.selectShares.mockResolvedValueOnce([share])
+      sharesQueriesMock.shareExistsForAlias.mockResolvedValueOnce(undefined)
+      const persistenceCompleted = vi.fn()
+      linksQueriesMock.updateLinkFromSpaceOrShare.mockImplementationOnce(async () => {
+        await Promise.resolve()
+        persistenceCompleted()
+      })
+
+      await service.updateLinkFromSpaceOrShare(user, link.id, share.id, LINK_TYPE.SHARE, { shareName: 'New share' }, true)
+
+      expect(linksQueriesMock.updateLinkFromSpaceOrShare).toHaveBeenCalledExactlyOnceWith(
+        link,
+        share.id,
+        {},
+        {},
+        { name: 'New share', alias: 'new-share' },
+        {}
+      )
+      expect(sharesQueriesMock.clearCachePermissions).toHaveBeenCalledExactlyOnceWith([share.alias, 'new-share'])
+      expect(persistenceCompleted.mock.invocationCallOrder[0]).toBeLessThan(sharesQueriesMock.clearCachePermissions.mock.invocationCallOrder[0])
     })
   })
 
@@ -521,14 +854,91 @@ describe(SharesManager.name, () => {
       )
     })
 
-    it('deletes links and removes shares when authorized (asAdmin)', async () => {
-      const deleteLinksSpy = vi.spyOn(service, 'deleteAllLinkMembers').mockResolvedValue(void 0)
-      const removeSpy = vi.spyOn<any, any>(service as any, 'removeShareFromOwners').mockResolvedValue(void 0)
+    it('revokes direct and descendant links before cleaning their homes, even if cleanup fails', async () => {
+      const share = { id: '456', ownerId: user.id, alias: 'share', name: 'Share', parentId: null, shareExternalId: null, userId: '42', linkId: '7' }
+      const child = { ...share, id: '457', alias: 'descendant', parentId: share.id, userId: '43', linkId: '8' }
+      const cleanupError = new Error('cleanup failed')
+      sharesQueriesMock.sharesCascadingFromShares.mockResolvedValueOnce([share, child])
+      sharesQueriesMock.deleteShare.mockResolvedValueOnce(true).mockResolvedValueOnce(true)
+      usersQueriesMock.deleteGuestLink.mockResolvedValueOnce(undefined).mockResolvedValueOnce(undefined)
+      vi.spyOn(UserModel, 'getLinkHomePath').mockImplementation((id) => `/data/links/${id}`)
+      const removeHome = vi.spyOn(filesUtils, 'removeFiles').mockResolvedValue(undefined).mockRejectedValueOnce(cleanupError)
+      const logError = vi.spyOn(service['logger'], 'error').mockImplementation(() => undefined)
+      const invalidationCompleted = vi.fn()
+      sharesQueriesMock.clearCachePermissions.mockImplementationOnce(async () => {
+        await new Promise<void>((resolve) => setImmediate(resolve))
+        invalidationCompleted()
+      })
 
-      await service.deleteShare(user, '456', true)
+      await expect(service.deleteShare(user, share.id, true)).resolves.toBeUndefined()
 
-      expect(deleteLinksSpy).toHaveBeenCalledWith('456', expect.anything())
-      expect(removeSpy).toHaveBeenCalledWith('456', 'all', false, user.id)
+      expect(usersQueriesMock.deleteGuestLink.mock.calls).toEqual([
+        ['42', tx],
+        ['43', tx]
+      ])
+      expect(sharesQueriesMock.clearCachePermissions).toHaveBeenCalledExactlyOnceWith('*', ['42', '43'])
+      expect(usersQueriesMock.deleteGuestLink).toHaveBeenCalledBefore(sharesQueriesMock.clearCachePermissions)
+      expect(invalidationCompleted).toHaveBeenCalledBefore(removeHome)
+      expect(removeHome.mock.calls).toEqual([['/data/links/42'], ['/data/links/43']])
+      expect(notificationsManagerMock.create).not.toHaveBeenCalled()
+      expect(logError).toHaveBeenCalledWith(expect.objectContaining({ msg: expect.stringContaining(cleanupError.message) }))
+    })
+
+    it('invalidates all branch permissions together and only notifies direct members after deletion', async () => {
+      const share = { id: '456', ownerId: user.id, alias: 'share', name: 'Share', parentId: null, shareExternalId: null, userId: null }
+      const child = {
+        id: '51',
+        ownerId: '2',
+        alias: 'descendant',
+        name: 'Descendant share',
+        parentId: share.id,
+        shareExternalId: share.id,
+        userId: null
+      }
+      const leaf = {
+        id: '52',
+        ownerId: '2',
+        alias: 'without-members',
+        name: 'Share without members',
+        parentId: child.id,
+        shareExternalId: share.id,
+        userId: null
+      }
+      sharesQueriesMock.sharesCascadingFromShares.mockResolvedValueOnce([share, child, { ...child, userId: '3' }, leaf])
+      sharesQueriesMock.deleteShare.mockResolvedValueOnce(true).mockResolvedValueOnce(true).mockResolvedValueOnce(true)
+
+      await service.deleteShare(user, share.id, true)
+
+      expect(sharesQueriesMock.clearCachePermissionEntries).toHaveBeenCalledExactlyOnceWith(new Set([share.alias, child.alias, leaf.alias]))
+      expect(notificationsManagerMock.create).toHaveBeenCalledExactlyOnceWith(['3'], expect.objectContaining({ element: child.name }), {
+        author: undefined,
+        action: ACTION.DELETE
+      })
+      expect(sharesQueriesMock.clearCachePermissionEntries.mock.invocationCallOrder[0]).toBeLessThan(
+        notificationsManagerMock.create.mock.invocationCallOrder[0]
+      )
+    })
+
+    it('keeps all link homes when a descendant guest account deletion fails', async () => {
+      const share = { id: '456', ownerId: user.id, alias: 'share', name: 'Share', parentId: null, shareExternalId: null, userId: '42', linkId: '7' }
+      const child = { ...share, id: '457', alias: 'descendant', parentId: share.id, userId: '43', linkId: '8' }
+      sharesQueriesMock.sharesCascadingFromShares.mockResolvedValueOnce([share, child])
+      sharesQueriesMock.deleteShare.mockResolvedValueOnce(true).mockResolvedValueOnce(true)
+      usersQueriesMock.deleteGuestLink.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('database deletion failed'))
+      const removeHome = vi.spyOn(filesUtils, 'removeFiles').mockResolvedValue(undefined)
+
+      await expect(service.deleteShare(user, share.id, true)).rejects.toEqual(
+        new HttpException('Unable to delete share', HttpStatus.INTERNAL_SERVER_ERROR)
+      )
+
+      expect(usersQueriesMock.deleteGuestLink.mock.calls).toEqual([
+        ['42', tx],
+        ['43', tx]
+      ])
+      expect(removeHome).not.toHaveBeenCalled()
+      expect(sharesQueriesMock.clearCachePermissions).not.toHaveBeenCalled()
+      expect(sharesQueriesMock.clearCachePermissionEntries).not.toHaveBeenCalled()
+      expect(sharesQueriesMock.clearCacheIdentities).not.toHaveBeenCalled()
     })
   })
 
@@ -538,22 +948,52 @@ describe(SharesManager.name, () => {
       vi.spyOn(UserModel, 'getLinkHomePath').mockReturnValue('/data/links/42')
       vi.spyOn(filesUtils, 'removeFiles').mockRejectedValueOnce(cleanupError)
 
-      await expect(service.deleteLinkMembers([{ id: '42', linkId: '7' }] as any)).rejects.toBe(cleanupError)
+      await expect(service.deleteLinkMembers([{ id: '42', linkId: '7' }], LINK_TYPE.SHARE)).rejects.toBe(cleanupError)
 
       expect(filesUtils.removeFiles).toHaveBeenCalledWith('/data/links/42')
       expect(usersQueriesMock.deleteGuestLink).not.toHaveBeenCalled()
+      expect(sharesQueriesMock.clearCachePermissions).not.toHaveBeenCalled()
     })
 
-    it('removes the link user only after its home was removed', async () => {
+    it('removes the link home before the user and waits for permission invalidation across all aliases', async () => {
       vi.spyOn(UserModel, 'getLinkHomePath').mockReturnValue('/data/links/42')
       const removeHome = vi.spyOn(filesUtils, 'removeFiles').mockResolvedValueOnce(undefined)
       usersQueriesMock.deleteGuestLink.mockResolvedValueOnce(undefined)
+      const invalidationCompleted = vi.fn()
+      sharesQueriesMock.clearCachePermissions.mockImplementationOnce(async () => {
+        await new Promise<void>((resolve) => setImmediate(resolve))
+        invalidationCompleted()
+      })
 
-      await service.deleteLinkMembers([{ id: '42', linkId: '7' }] as any)
+      await service.deleteLinkMembers([{ id: '42', linkId: '7' }], LINK_TYPE.SHARE)
 
       expect(removeHome).toHaveBeenCalledWith('/data/links/42')
-      expect(usersQueriesMock.deleteGuestLink).toHaveBeenCalledWith('42')
-      expect(removeHome.mock.invocationCallOrder[0]).toBeLessThan(usersQueriesMock.deleteGuestLink.mock.invocationCallOrder[0])
+      expect(removeHome).toHaveBeenCalledBefore(usersQueriesMock.deleteGuestLink)
+      expect(sharesQueriesMock.clearCachePermissions).toHaveBeenCalledExactlyOnceWith('*', ['42'])
+      expect(usersQueriesMock.deleteGuestLink).toHaveBeenCalledBefore(sharesQueriesMock.clearCachePermissions)
+      expect(invalidationCompleted).toHaveBeenCalledOnce()
+    })
+
+    it('invalidates the deleted space link before reporting a later deletion failure', async () => {
+      const deletionError = new Error('database deletion failed')
+      vi.spyOn(UserModel, 'getLinkHomePath').mockReturnValue('/data/links/guest')
+      vi.spyOn(filesUtils, 'removeFiles').mockResolvedValue(undefined)
+      linksQueriesMock.allLinksFromSpaceOrShare.mockResolvedValueOnce([
+        { id: '42', linkId: '7' },
+        { id: '43', linkId: '8' }
+      ])
+      usersQueriesMock.deleteGuestLink.mockResolvedValueOnce(undefined).mockRejectedValueOnce(deletionError)
+
+      const invalidationCompleted = vi.fn()
+      spacesQueriesMock.clearSpaceMemberCaches.mockImplementationOnce(async () => {
+        await new Promise<void>((resolve) => setImmediate(resolve))
+        invalidationCompleted()
+      })
+
+      await expect(service.deleteAllLinkMembers('10', LINK_TYPE.SPACE)).rejects.toBe(deletionError)
+
+      expect(spacesQueriesMock.clearSpaceMemberCaches).toHaveBeenCalledExactlyOnceWith('*', ['42'])
+      expect(invalidationCompleted).toHaveBeenCalledOnce()
     })
   })
 

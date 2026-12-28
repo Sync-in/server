@@ -9,7 +9,7 @@ import { CacheDecorator } from '../../../infrastructure/cache/cache.decorator.js
 import { Cache } from '../../../infrastructure/cache/cache.service.js'
 import { configuration } from '../../../configuration/config.environment.js'
 import { DB_SEARCH_COLLATION, DB_TOKEN_PROVIDER } from '../../../infrastructure/database/constants.js'
-import { type DBSchema } from '../../../infrastructure/database/interfaces/database.interface.js'
+import type { DBSchema, DBTransaction } from '../../../infrastructure/database/interfaces/database.interface.js'
 import {
   concatDistinctObjectsInArray,
   convertToSelect,
@@ -226,6 +226,15 @@ export class UsersQueries {
     return matchingUsers.length === uniqueUserIds.length
   }
 
+  async adminUserIds(userIds: string[], tx?: DBTransaction): Promise<string[]> {
+    if (!userIds.length) return []
+    const admins = await (tx ?? this.db)
+      .select({ id: users.id })
+      .from(users)
+      .where(and(inArray(users.id, userIds), eq(users.role, USER_ROLE.ADMINISTRATOR)))
+    return admins.map(({ id }) => id)
+  }
+
   async selectUserProperties<K extends keyof User>(userId: string, fields: readonly K[]): Promise<Pick<User, K> | undefined> {
     const select = convertToSelect(users, fields)
     const [user] = (await this.db.select(select).from(users).where(eq(users.id, userId)).limit(1)) as Pick<User, K>[]
@@ -398,8 +407,8 @@ export class UsersQueries {
     }
   }
 
-  async deleteGuestLink(userId: string): Promise<void> {
-    dbCheckAffectedRows(await this.db.delete(users).where(and(eq(users.id, userId), eq(users.role, USER_ROLE.LINK))), 1)
+  async deleteGuestLink(userId: string, tx?: DBTransaction): Promise<void> {
+    dbCheckAffectedRows(await (tx ?? this.db).delete(users).where(and(eq(users.id, userId), eq(users.role, USER_ROLE.LINK))), 1)
   }
 
   async searchUsersOrGroups(searchMembersDto: ValidatedSearchMembersDto, userId?: string): Promise<Member[]> {
@@ -557,18 +566,15 @@ export class UsersQueries {
     return group
   }
 
-  async deletePersonalGroup(groupId: string): Promise<boolean> {
-    const userIds = await this.allUserIdsFromGroupsAndSubGroups([groupId])
-    const deleted = dbCheckAffectedRows(
-      await this.db
+  async deletePersonalGroup(groupId: string, tx: DBTransaction): Promise<boolean> {
+    return dbCheckAffectedRows(
+      await tx
         .delete(groups)
         .where(and(eq(groups.id, groupId), eq(groups.type, GROUP_TYPE.PERSONAL)))
         .limit(1),
       1,
       false
     )
-    if (deleted) await this.clearSpaceAndSharePermissions(userIds)
-    return deleted
   }
 
   async createPersonalGroup(managerId: string, userCreateOrUpdateGroupDto: UserCreateOrUpdateGroupDto): Promise<Group['id']> {
@@ -599,7 +605,6 @@ export class UsersQueries {
     groupId: string,
     members: {
       add?: Pick<Member, 'id' | 'groupRole'>[]
-      remove?: UserGroup['userId'][]
     }
   ): Promise<void> {
     if (members?.add?.length) {
@@ -621,23 +626,21 @@ export class UsersQueries {
         throw new Error('Group members was not added', { cause: e })
       }
     }
-    if (members?.remove?.length) {
-      try {
-        await this.db
-          .delete(usersGroups)
-          .where(and(eq(usersGroups.groupId, groupId), inArray(usersGroups.userId, members.remove)))
-          .limit(members.remove.length)
-        // clear cache
-        void this.clearWhiteListCaches(members.remove)
-        await this.clearSpaceAndSharePermissions(members.remove)
-        this.logger.log({ tag: this.updateGroupMembers.name, msg: `users ${JSON.stringify(members.remove)} was removed from group (${groupId})` })
-      } catch (e) {
-        this.logger.error({
-          tag: this.updateGroupMembers.name,
-          msg: `users ${JSON.stringify(members.remove)} was not removed from group (${groupId}) : ${toErrorMessage(e)}`
-        })
-        throw new Error('Group members was not removed', { cause: e })
-      }
+  }
+
+  async removeGroupMembers(groupId: string, userIds: string[], tx: DBTransaction): Promise<void> {
+    try {
+      await tx
+        .delete(usersGroups)
+        .where(and(eq(usersGroups.groupId, groupId), inArray(usersGroups.userId, userIds)))
+        .limit(userIds.length)
+      this.logger.log({ tag: this.removeGroupMembers.name, msg: `users ${JSON.stringify(userIds)} was removed from group (${groupId})` })
+    } catch (e) {
+      this.logger.error({
+        tag: this.removeGroupMembers.name,
+        msg: `users ${JSON.stringify(userIds)} was not removed from group (${groupId}) : ${toErrorMessage(e)}`
+      })
+      throw new Error('Group members was not removed', { cause: e })
     }
   }
 
@@ -837,53 +840,71 @@ export class UsersQueries {
   }
 
   async clearWhiteListCaches(userIds: string[] | '*'): Promise<void> {
+    if (!userIds.length) return
+
     try {
-      // '*' -> Means all entries
-      const whitelists = [this.usersWhitelist.name, this.groupsWhitelist.name]
-      const keysToDelete: string[] = []
-      if (userIds === '*') {
-        const patterns = whitelists.map((whitelist) => this.cache.genSlugKey(this.constructor.name, whitelist, userIds))
-        for (const pattern of patterns) {
-          keysToDelete.push(...(await this.cache.keys(pattern)))
-        }
-      } else {
-        // exact keys for 1-arg cache calls
-        keysToDelete.push(...whitelists.flatMap((whitelist) => userIds.map((id) => this.cache.genSlugKey(this.constructor.name, whitelist, id))))
-        // dynamic keys for optional-args cache calls
-        const patterns = whitelists.flatMap((whitelist) => userIds.map((id) => this.cache.genSlugKey(this.constructor.name, whitelist, id, '*')))
-        for (const pattern of patterns) {
-          keysToDelete.push(...(await this.cache.keys(pattern)))
-        }
-      }
+      const keysToDelete = (
+        await Promise.all(
+          [this.usersWhitelist.name, this.groupsWhitelist.name].map((whitelist) =>
+            this.userCacheKeys(this.constructor.name, whitelist, userIds, true)
+          )
+        )
+      ).flat()
       this.logger.verbose({ tag: this.clearWhiteListCaches.name, msg: JSON.stringify(keysToDelete) })
-      await this.cache.mdel(keysToDelete)
+      await this.deleteCacheKeys(keysToDelete, this.clearWhiteListCaches.name)
     } catch (e) {
       this.logger.error({ tag: this.clearWhiteListCaches.name, msg: toErrorMessage(e) })
     }
   }
 
   async clearSpaceAndSharePermissions(userIds: readonly string[]): Promise<void> {
-    const affectedUsers = new Set(userIds)
-    if (!affectedUsers.size) return
+    if (!userIds.length) return
 
-    // Permission keys start with the service name, method name and user id.
-    const multipleUsers = affectedUsers.size > 1
-    const batchSize = 1000
-    const logError = (e: unknown) => this.logger.error({ tag: this.clearSpaceAndSharePermissions.name, msg: toErrorMessage(e) })
-    await Promise.all(
-      [SpacesQueries, SharesQueries].map(async (queries) => {
+    // A group grant can change the resources listed for its members as well as their permissions.
+    const tag = this.clearSpaceAndSharePermissions.name
+    const families = [
+      [SpacesQueries.name, SpacesQueries.prototype.permissions.name],
+      [SpacesQueries.name, SpacesQueries.prototype.spaces.name, true],
+      [SharesQueries.name, SharesQueries.prototype.permissions.name]
+    ] as const
+    await Promise.all([
+      ...families.map(async ([service, method, includesExactKey]) => {
         try {
-          const pattern = this.cache.genSlugKey(queries.name, queries.prototype.permissions.name, multipleUsers ? '*' : userIds[0], '*')
-          const keys = await this.cache.keys(pattern)
-          const matchingKeys = multipleUsers ? keys.filter((key) => affectedUsers.has(key.split(':', 3)[2])) : keys
-          for (let offset = 0; offset < matchingKeys.length; offset += batchSize) {
-            await this.cache.mdel(matchingKeys.slice(offset, offset + batchSize)).catch(logError)
-          }
+          await this.deleteCacheKeys(await this.userCacheKeys(service, method, userIds, includesExactKey), tag)
         } catch (e) {
-          logError(e)
+          this.logger.error({ tag, msg: toErrorMessage(e) })
         }
-      })
-    )
+      }),
+      this.deleteCacheKeys(
+        [
+          ...[...new Set(userIds)].map((id) => this.cache.genSlugKey(SpacesQueries.name, SpacesQueries.prototype.spaceIdentities.name, id)),
+          ...SharesQueries.shareIdentityCacheKeys(this.cache, userIds)
+        ],
+        tag
+      )
+    ])
+  }
+
+  private async userCacheKeys(service: string, method: string, userIds: readonly string[] | '*', includesExactKey = false): Promise<string[]> {
+    const affectedUsers = userIds === '*' ? undefined : new Set(userIds)
+    if (affectedUsers?.size === 1) {
+      const keys = await this.cache.keys(this.cache.genSlugKey(service, method, userIds[0], '*'))
+      return includesExactKey ? [this.cache.genSlugKey(service, method, userIds[0]), ...keys] : keys
+    }
+    // Each family has the user ID after the service and method names, even without optional arguments.
+    const keys = await this.cache.keys(this.cache.genSlugKey(service, method, '*'))
+    return affectedUsers ? keys.filter((key) => affectedUsers.has(key.split(':', 3)[2])) : keys
+  }
+
+  private async deleteCacheKeys(keys: string[], tag: string): Promise<void> {
+    const batchSize = 1000
+    for (let offset = 0; offset < keys.length; offset += batchSize) {
+      try {
+        await this.cache.mdel(keys.slice(offset, offset + batchSize))
+      } catch (e) {
+        this.logger.error({ tag, msg: toErrorMessage(e) })
+      }
+    }
   }
 
   async clearWebDAVAuthCache(userIds: string | string[]): Promise<void> {
@@ -906,6 +927,14 @@ export class UsersQueries {
     } catch (e) {
       this.logger.error({ tag: this.clearWebDAVAuthCache.name, msg: toErrorMessage(e) })
     }
+  }
+
+  async groupMemberships(groupIds: string[], userIds?: string[], tx?: DBTransaction): Promise<Pick<UserGroup, 'userId' | 'groupId'>[]> {
+    if (!groupIds.length || userIds?.length === 0) return []
+    return (tx ?? this.db)
+      .select({ userId: usersGroups.userId, groupId: usersGroups.groupId })
+      .from(usersGroups)
+      .where(and(inArray(usersGroups.groupId, groupIds), userIds ? inArray(usersGroups.userId, userIds) : undefined))
   }
 
   async allUserIdsFromGroupsAndSubGroups(groupIds: string[]): Promise<string[]> {

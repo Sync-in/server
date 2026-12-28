@@ -21,6 +21,7 @@ import { UserModel } from '../models/user.model.js'
 import type { User } from '../schemas/user.interface.js'
 import { isValidUserLogin } from '../utils/login.js'
 import { AdminUsersQueries } from './admin-users-queries.service.js'
+import { GroupsManager } from './groups-manager.service.js'
 import { FilesQuotaManager } from '../../files/quota/services/files-quota-manager.service.js'
 import { FILE_REPOSITORY } from '../../files/core/constants/operations.js'
 
@@ -31,7 +32,8 @@ export class AdminUsersManager {
   constructor(
     private readonly authManager: AuthManager,
     private readonly filesQuotaManager: FilesQuotaManager,
-    private readonly adminQueries: AdminUsersQueries
+    private readonly adminQueries: AdminUsersQueries,
+    private readonly groupsManager: GroupsManager
   ) {}
 
   listUsers(): Promise<AdminUser[]> {
@@ -152,6 +154,9 @@ export class AdminUsersManager {
       }
     }
 
+    const demotesAdministrator = user.role === USER_ROLE.ADMINISTRATOR && updateUser.role === USER_ROLE.USER
+    if (demotesAdministrator) delete updateUser.role
+
     if (Object.keys(updateUser).length) {
       // force the type for security reason
       const forceRole = userRole === USER_ROLE.GUEST ? USER_ROLE.GUEST : undefined
@@ -165,10 +170,30 @@ export class AdminUsersManager {
       }
     }
 
-    if (updateUserGroups.add.length || updateUserGroups.delete.length) {
+    if (demotesAdministrator || updateUserGroups.add.length || updateUserGroups.delete.length) {
       try {
-        await this.adminQueries.updateUserGroups(user.id, updateUserGroups)
+        if (demotesAdministrator || updateUserGroups.delete.length) {
+          await this.groupsManager.revokeMemberships(
+            updateUserGroups.delete,
+            [user.id],
+            async (tx) => {
+              if (demotesAdministrator) await this.adminQueries.demoteAdministrator(user.id, tx)
+              if (updateUserGroups.add.length || updateUserGroups.delete.length) {
+                await this.adminQueries.updateUserGroups(user.id, updateUserGroups, tx)
+              }
+            },
+            demotesAdministrator ? user.id : undefined
+          )
+          if (updateUserGroups.add.length) {
+            await this.adminQueries.usersQueries.clearSpaceAndSharePermissions([user.id])
+            if (!updateUserGroups.delete.length) await this.adminQueries.usersQueries.clearWhiteListCaches([user.id])
+          }
+          await this.adminQueries.usersQueries.clearWebDAVAuthCache(user.id)
+        } else {
+          await this.adminQueries.updateUserGroups(user.id, updateUserGroups)
+        }
       } catch {
+        if (demotesAdministrator) throw new HttpException('Unable to update user', HttpStatus.INTERNAL_SERVER_ERROR)
         throw new HttpException('Unable to update user groups', HttpStatus.INTERNAL_SERVER_ERROR)
       }
     }
@@ -316,9 +341,8 @@ export class AdminUsersManager {
 
   async deleteGroup(groupId: string): Promise<void> {
     const affectedUserIds = await this.adminQueries.usersQueries.allUserIdsFromGroupsAndSubGroups([groupId])
-    if (await this.adminQueries.deleteGroup(groupId)) {
+    if (await this.groupsManager.revokeMemberships([groupId], undefined, (tx) => this.adminQueries.deleteGroup(groupId, tx))) {
       if (affectedUserIds.length) {
-        await this.adminQueries.usersQueries.clearSpaceAndSharePermissions(affectedUserIds)
         await this.adminQueries.usersQueries.clearWebDAVAuthCache(affectedUserIds)
       }
       this.logger.log({ tag: this.deleteGroup.name, msg: `group (${groupId}) was deleted` })
@@ -350,7 +374,8 @@ export class AdminUsersManager {
 
   async removeUserFromGroup(groupId: string, userId: string): Promise<void> {
     try {
-      await this.adminQueries.removeUserFromGroup(groupId, userId)
+      await this.groupsManager.revokeMemberships([groupId], [userId], (tx) => this.adminQueries.removeUserFromGroup(groupId, userId, tx))
+      await this.adminQueries.usersQueries.clearWebDAVAuthCache(userId)
     } catch (e) {
       throw new HttpException(toErrorMessage(e), HttpStatus.BAD_REQUEST)
     }

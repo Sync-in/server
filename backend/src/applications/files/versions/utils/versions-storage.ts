@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
-import { existingParentPath, filePathIdentity, isPathInside, isPathIsDir } from '../../core/utils/files.js'
+import { existingParentPath, filePathIdentity, fileStats, isPathInside, isPathIsDir } from '../../core/utils/files.js'
 import { FILE_VERSION_MOVE_DIRECTORY, FILE_VERSION_MOVE_NAME } from '../constants/versions.js'
 import type {
   FileVersionHistoryIdentity,
@@ -132,16 +132,6 @@ export async function checkDirectory(anchor: string, directory: string, create =
     await fs.mkdir(directory, { recursive: true, mode: 0o700 })
   }
   return directory
-}
-
-export async function fileStats(filePath: string) {
-  // Reads metadata without following the final symlink and treats a missing entry as absent.
-  try {
-    return await fs.lstat(filePath, { bigint: true })
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined
-    throw error
-  }
 }
 
 export async function reconcileFileStats(filePath: string) {

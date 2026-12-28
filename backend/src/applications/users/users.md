@@ -197,8 +197,10 @@ For HTTP requests authenticated with an access token, role and application-permi
 issued before a role change or permission revocation retains those values until it expires. A token issued on refresh or a new sign-in uses the current
 role and permissions.
 
-Existing space roots, shares, desktop clients, and synchronization paths persist after a permission is revoked. They remain in place until an
-authorized actor explicitly changes or removes them.
+Existing space roots, shares, desktop clients, and synchronization paths persist after an application permission is revoked. They remain in place
+until an authorized actor explicitly changes or removes them.
+
+Changes to space and share memberships and permissions apply to content access during existing sessions.
 
 File detail badges report that existing state independently from the current action permissions. A regular user can still see that one of their files
 belongs to a space, is shared, or has a synchronization path after the corresponding permission is revoked. Queries must keep those details scoped to

@@ -16,7 +16,16 @@ import { CACHE_QUOTA_TTL } from '../../core/constants/cache.js'
 import { FILE_REPOSITORY } from '../../core/constants/operations.js'
 import type { FileDBProps } from '../../core/interfaces/file-db-props.interface.js'
 import { FileError } from '../../core/models/file-error.js'
-import { copyFiles, dirHasChildren, filePathIdentity, fileSize, isPathInside, removeFiles, writeFromStream } from '../../core/utils/files.js'
+import {
+  copyFiles,
+  dirHasChildren,
+  filePathIdentity,
+  fileSize,
+  fileStats,
+  isPathInside,
+  removeFiles,
+  writeFromStream
+} from '../../core/utils/files.js'
 import { genQuotaCacheKey, quotaCacheKeyFromSpace } from '../../quota/utils/quota.js'
 import {
   FILE_VERSION_ABANDONED_GRACE_MS,
@@ -54,7 +63,6 @@ import { expiredRevisionIds, mayExpireRevisions } from '../utils/versions-retent
 import {
   checkDirectory,
   createMoveIntent,
-  fileStats,
   isSameRepository,
   matchesMoveIdentity,
   pathsOverlap,

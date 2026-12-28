@@ -230,7 +230,7 @@ export class SpacesBrowser {
   private async deleteDBFile(user: UserModel, space: SpaceEnv, dbFile: FileProps) {
     const spaceEnv = await this.spacesManager.spaceEnv(user, path.join(space.url, dbFile.name).split('/'))
     this.filesQueries
-      .deleteFiles(spaceEnv!.dbFile, dbFile.isDir, true)
+      .deleteFiles(spaceEnv!.dbFile, dbFile.isDir)
       .catch((e: Error) => this.logger.error({ tag: this.deleteDBFile.name, msg: toErrorMessage(e) }))
   }
 

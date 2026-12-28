@@ -1,15 +1,15 @@
 import { toErrorMessage } from '../../../common/errors.js'
 import { Inject, Injectable, Logger } from '@nestjs/common'
-import { and, countDistinct, eq, isNotNull, isNull, max, ne, or, SQL, sql } from 'drizzle-orm'
+import { and, countDistinct, eq, inArray, isNotNull, isNull, max, ne, or, SQL, sql } from 'drizzle-orm'
 import { alias, type SelectedFields, union } from 'drizzle-orm/mysql-core'
 import { MySql2PreparedQuery, MySqlQueryResult } from 'drizzle-orm/mysql2'
 import { ACTION } from '../../../common/constants.js'
-import type { ConvertedDiffUpdate } from '../../../common/functions.js'
 import { popFromObject } from '../../../common/shared.js'
 import { CacheDecorator } from '../../../infrastructure/cache/cache.decorator.js'
 import { Cache } from '../../../infrastructure/cache/cache.service.js'
 import { DB_TOKEN_PROVIDER } from '../../../infrastructure/database/constants.js'
-import { type DBSchema } from '../../../infrastructure/database/interfaces/database.interface.js'
+import { getMysqlError } from '../../../infrastructure/database/errors.js'
+import type { DBSchema, DBTransaction } from '../../../infrastructure/database/interfaces/database.interface.js'
 import {
   concatDistinctObjectsInArray,
   convertToSelect,
@@ -27,6 +27,7 @@ import type { File } from '../../files/core/schemas/file.interface.js'
 import { filePathSQL, files } from '../../files/core/schemas/files.schema.js'
 import { FilesQueries } from '../../files/core/services/files-queries.service.js'
 import { links } from '../../links/schemas/links.schema.js'
+import type { UpdateMembersResult } from '../../shares/interfaces/share-permissions.interface.js'
 import { shares } from '../../shares/schemas/shares.schema.js'
 import { syncClients } from '../../sync/schemas/sync-clients.schema.js'
 import { syncPaths } from '../../sync/schemas/sync-paths.schema.js'
@@ -226,21 +227,16 @@ export class SpacesQueries {
     return new SpaceProps(space, user.id)
   }
 
-  async createSpace(space: SpaceProps): Promise<string> {
-    return dbGetInsertedUnsignedId(await this.db.insert(spaces).values(space))
+  async createSpace(space: SpaceProps, tx: DBTransaction): Promise<string> {
+    return dbGetInsertedUnsignedId(await tx.insert(spaces).values(space))
   }
 
-  async deleteSpace(spaceId: string, deleteNow = false): Promise<boolean> {
-    let r: MySqlQueryResult
-    if (deleteNow) {
-      r = await this.db.delete(spaces).where(eq(spaces.id, spaceId))
-    } else {
-      r = await this.db
-        .update(spaces)
-        .set({ enabled: false, disabledAt: new Date() } as Space)
-        .where(eq(spaces.id, spaceId))
-    }
-    return dbCheckAffectedRows(r, 1)
+  async deleteSpace(spaceId: string, deleteNow = false, tx?: DBTransaction): Promise<boolean> {
+    const db = tx ?? this.db
+    const result = deleteNow
+      ? await db.delete(spaces).where(eq(spaces.id, spaceId))
+      : await db.update(spaces).set({ enabled: false, disabledAt: new Date() }).where(eq(spaces.id, spaceId))
+    return dbCheckAffectedRows(result, 1)
   }
 
   async updateSpace(id: string, set: Partial<Record<keyof Space, any>>): Promise<boolean> {
@@ -352,12 +348,12 @@ export class SpacesQueries {
     }))
   }
 
-  async getSpaceRoots(spaceId: string, userId?: string): Promise<SpaceRootProps[]> {
+  async getSpaceRoots(spaceId: string, userId?: string, tx?: DBTransaction): Promise<SpaceRootProps[]> {
     const where: SQL<any>[] = [eq(spacesRoots.spaceId, spaceId)]
     if (userId) {
       where.push(eq(files.ownerId, userId))
     }
-    return (await this.db
+    return (await (tx ?? this.db)
       .select({
         id: spacesRoots.id,
         alias: spacesRoots.alias,
@@ -394,23 +390,54 @@ export class SpacesQueries {
     return members
   }
 
+  spaceGroupGrants(groupIds: string[], tx: DBTransaction) {
+    return tx
+      .select({ space: { id: spaces.id, alias: spaces.alias, name: spaces.name }, groupId: groups.id, permissions: spacesMembers.permissions })
+      .from(spacesMembers)
+      .innerJoin(spaces, eq(spaces.id, spacesMembers.spaceId))
+      .innerJoin(groups, eq(groups.id, spacesMembers.groupId))
+      .where(inArray(spacesMembers.groupId, groupIds))
+  }
+
+  async spaceUserGrants(spaceId: string, userIds: string[], tx: DBTransaction): Promise<SpaceMemberDto[]> {
+    const direct = tx
+      .select({ id: users.id, permissions: spacesMembers.permissions, spaceRole: spacesMembers.role })
+      .from(spacesMembers)
+      .innerJoin(users, eq(users.id, spacesMembers.userId))
+      .where(and(eq(spacesMembers.spaceId, spaceId), inArray(users.id, userIds)))
+    const inherited = tx
+      .select({ id: usersGroups.userId, permissions: spacesMembers.permissions, spaceRole: spacesMembers.role })
+      .from(spacesMembers)
+      .innerJoin(usersGroups, eq(usersGroups.groupId, spacesMembers.groupId))
+      .where(and(eq(spacesMembers.spaceId, spaceId), inArray(usersGroups.userId, userIds)))
+    // Both queries have already resolved each grant to a user.
+    return (await union(direct, inherited)).map(({ id, permissions, spaceRole }) => ({
+      id,
+      type: MEMBER_TYPE.USER,
+      permissions,
+      spaceRole: spaceRole as SPACE_ROLE,
+      linkSettings: null
+    }))
+  }
+
   async updateMembers(
     spaceId: string,
     add: SpaceMemberDto[],
     update: SpaceMemberUpdate[],
-    remove: SpaceMemberDto[]
-  ): Promise<Record<Exclude<ACTION, ACTION.DELETE_PERMANENTLY>, { userIds: string[]; groupIds: string[] }>> {
-    // store status
-    const status: Record<Exclude<ACTION, ACTION.DELETE_PERMANENTLY>, { userIds: string[]; groupIds: string[] }> = {
+    remove: SpaceMemberDto[],
+    tx?: DBTransaction
+  ): Promise<UpdateMembersResult<SpaceMemberDto>> {
+    const status: UpdateMembersResult<SpaceMemberDto>['status'] = {
       [ACTION.ADD]: { userIds: [], groupIds: [] },
       [ACTION.UPDATE]: { userIds: [], groupIds: [] },
       [ACTION.DELETE]: { userIds: [], groupIds: [] }
     }
+    const applied: UpdateMembersResult<SpaceMemberDto>['applied'] = []
     // add
     for (const m of add) {
       try {
         dbCheckAffectedRows(
-          await this.db.insert(spacesMembers).values({
+          await (tx ?? this.db).insert(spacesMembers).values({
             spaceId: spaceId,
             ...(m.type === MEMBER_TYPE.USER || m.type === MEMBER_TYPE.GUEST ? { userId: m.id } : { groupId: m.id }),
             role: m.spaceRole,
@@ -419,12 +446,14 @@ export class SpacesQueries {
           1
         )
         status[ACTION.ADD][`${m.type === MEMBER_TYPE.USER || m.type === MEMBER_TYPE.GUEST ? 'userIds' : 'groupIds'}`].push(m.id)
+        applied.push({ action: ACTION.ADD, member: m })
         this.logger.debug({ tag: this.updateMembers.name, msg: `${m.type} (${m.id}) added to the space (${spaceId})` })
       } catch (e) {
         this.logger.error({
           tag: this.updateMembers.name,
           msg: `${m.type} (${m.id}) was not added to the space ${spaceId} ->  : ${toErrorMessage(e)}`
         })
+        if (tx && getMysqlError(e)?.code !== 'ER_DUP_ENTRY') throw e
       }
     }
     // update
@@ -434,84 +463,82 @@ export class SpacesQueries {
       if (Number.isInteger(spaceRole)) {
         props.role = spaceRole
       }
+      const where = [
+        eq(spacesMembers.spaceId, spaceId),
+        eq(m.type === MEMBER_TYPE.USER || m.type === MEMBER_TYPE.GUEST ? spacesMembers.userId : spacesMembers.groupId, m.id)
+      ]
       try {
-        dbCheckAffectedRows(
-          await this.db
-            .update(spacesMembers)
-            .set(props)
-            .where(
-              and(
-                eq(spacesMembers.spaceId, spaceId),
-                eq(m.type === MEMBER_TYPE.USER || m.type === MEMBER_TYPE.GUEST ? spacesMembers.userId : spacesMembers.groupId, m.id)
-              )
-            )
-            .limit(1),
-          1
-        )
+        const result = await (tx ?? this.db)
+          .update(spacesMembers)
+          .set(props)
+          .where(and(...where))
+          .limit(1)
+        // A MySQL connection can report zero affected rows for an existing row whose values are unchanged.
+        const matchesExistingRow =
+          tx &&
+          dbCheckAffectedRows(result, 0, false) &&
+          (
+            await tx
+              .select({ id: spacesMembers.id })
+              .from(spacesMembers)
+              .where(and(...where, ...convertToWhere(spacesMembers, props)))
+              .limit(1)
+          ).length > 0
+        if (!matchesExistingRow) dbCheckAffectedRows(result, 1)
         status[ACTION.UPDATE][`${m.type === MEMBER_TYPE.USER || m.type === MEMBER_TYPE.GUEST ? 'userIds' : 'groupIds'}`].push(m.id)
+        applied.push({
+          action: ACTION.UPDATE,
+          member: m,
+          changes: {
+            ...(props.permissions === undefined ? {} : { permissions: props.permissions }),
+            ...(props.role === undefined ? {} : { spaceRole: props.role as SPACE_ROLE })
+          }
+        })
         this.logger.debug({ tag: this.updateMembers.name, msg: `${m.type} (${m.id}) was updated on space (${spaceId}) : ${JSON.stringify(props)}` })
       } catch (e) {
         this.logger.error({
           tag: this.updateMembers.name,
           msg: `${m.type} (${m.id}) was not updated on space (${spaceId}) : ${JSON.stringify(props)} : ${toErrorMessage(e)}`
         })
+        if (tx) throw e
       }
     }
     // remove
     for (const m of remove) {
+      const where = and(
+        eq(spacesMembers.spaceId, spaceId),
+        eq(m.type === MEMBER_TYPE.USER || m.type === MEMBER_TYPE.GUEST ? spacesMembers.userId : spacesMembers.groupId, m.id)
+      )
       try {
-        dbCheckAffectedRows(
-          await this.db
-            .delete(spacesMembers)
-            .where(
-              and(
-                eq(spacesMembers.spaceId, spaceId),
-                eq(m.type === MEMBER_TYPE.USER || m.type === MEMBER_TYPE.GUEST ? spacesMembers.userId : spacesMembers.groupId, m.id)
-              )
-            ),
-          1
-        )
-        status[ACTION.DELETE][`${m.type === MEMBER_TYPE.USER || m.type === MEMBER_TYPE.GUEST ? 'userIds' : 'groupIds'}`].push(m.id)
-        this.logger.debug({ tag: this.updateMembers.name, msg: `${m.type} (${m.id}) removed from space (${spaceId})` })
+        const result = await (tx ?? this.db).delete(spacesMembers).where(where)
+        const alreadyAbsent =
+          tx &&
+          dbCheckAffectedRows(result, 0, false) &&
+          (await tx.select({ id: spacesMembers.id }).from(spacesMembers).where(where).limit(1).for('update')).length === 0
+        if (!alreadyAbsent) {
+          dbCheckAffectedRows(result, 1)
+          status[ACTION.DELETE][`${m.type === MEMBER_TYPE.USER || m.type === MEMBER_TYPE.GUEST ? 'userIds' : 'groupIds'}`].push(m.id)
+          this.logger.debug({ tag: this.updateMembers.name, msg: `${m.type} (${m.id}) removed from space (${spaceId})` })
+        }
+        // Propagation must remove a confirmed missing member from its initial snapshot.
+        applied.push({ action: ACTION.DELETE, member: m })
       } catch (e) {
         this.logger.error({
           tag: this.updateMembers.name,
           msg: `${m.type} (${m.id}) was not removed from space (${spaceId}) : ${toErrorMessage(e)}`
         })
+        if (tx) throw e
       }
     }
-    return status
+    return { status, applied }
   }
 
-  async updateSpaceRoots(
-    userId: string,
-    spaceId: string,
-    add: SpaceRootProps[],
-    update: ConvertedDiffUpdate<SpaceRootProps, 'name' | 'alias' | 'permissions'>[],
-    remove: SpaceRootProps[]
-  ): Promise<Record<Exclude<ACTION, ACTION.DELETE_PERMANENTLY>, SpaceRootProps[]>> {
-    // store status
-    const status = {} as Record<Exclude<ACTION, ACTION.DELETE_PERMANENTLY>, SpaceRootProps[]>
-    // add
-    for (const r of add) {
-      if (await this.addRoot(userId, spaceId, r)) {
-        ;(status[ACTION.ADD] ||= []).push(r)
-      }
+  async addSpaceRoots(userId: string, spaceId: string, roots: SpaceRootProps[]): Promise<SpaceRootProps[]> {
+    const addedRoots: SpaceRootProps[] = []
+    for (const root of roots) {
+      if (await this.addRoot(userId, spaceId, root)) addedRoots.push(root)
     }
-    // update
-    for (const props of update) {
-      const r: SpaceRootProps = popFromObject('object', props)
-      if (await this.updateRoot(props, { id: r.id })) {
-        ;(status[ACTION.UPDATE] ||= []).push(r)
-      }
-    }
-    // delete
-    for (const r of remove) {
-      if (await this.removeRoot(r.id)) {
-        ;(status[ACTION.DELETE] ||= []).push(r)
-      }
-    }
-    return status
+    return addedRoots
   }
 
   @CacheDecorator()
@@ -726,11 +753,11 @@ export class SpacesQueries {
     }
   }
 
-  async updateRoot(set: Partial<Record<keyof SpaceRoot, any>>, filters: Partial<Record<keyof SpaceRoot, any>>): Promise<boolean> {
+  async updateRoot(set: Partial<Record<keyof SpaceRoot, any>>, filters: Partial<Record<keyof SpaceRoot, any>>, tx?: DBTransaction): Promise<boolean> {
     const where: SQL[] = convertToWhere(spacesRoots, filters)
     try {
       dbCheckAffectedRows(
-        await this.db
+        await (tx ?? this.db)
           .update(spacesRoots)
           .set(set)
           .where(and(...where))
@@ -744,6 +771,7 @@ export class SpacesQueries {
         tag: this.updateRoot.name,
         msg: `${JSON.stringify(filters)} was not updated : ${JSON.stringify(set)} : ${toErrorMessage(e)}`
       })
+      if (tx) throw e
       return false
     }
   }
@@ -775,46 +803,64 @@ export class SpacesQueries {
     return this.clearCachePattern(this.cache.genSlugKey(this.constructor.name, this.permissions.name, '*', spaceAlias, '*'))
   }
 
-  async clearCachePermissions(spaceAlias: string, rootAliases?: string[], userIds?: string[]) {
-    const uIds = userIds ?? ['*']
-    for (const uid of uIds) {
-      const basePattern = [uid, spaceAlias] as const
-      const patterns: string[] = []
-      if (rootAliases?.length) {
-        // clear cache on space root
-        rootAliases.forEach((rAlias: string) =>
-          patterns.push(this.cache.genSlugKey(this.constructor.name, this.permissions.name, ...basePattern, rAlias))
-        )
-      } else {
-        // clear cache on accessible space identities
-        patterns.push(this.cache.genSlugKey(this.constructor.name, this.spaceIdentities.name, uid))
-        // clear cache on spaces list
-        patterns.push(this.cache.genSlugKey(this.constructor.name, this.spaces.name, uid))
-        patterns.push(this.cache.genSlugKey(this.constructor.name, this.spaces.name, uid, '*'))
-        // clear cache on spaces and roots
-        patterns.push(this.cache.genSlugKey(this.constructor.name, this.permissions.name, ...basePattern, '*'))
-      }
-      for (const p of patterns) {
-        await this.clearCachePattern(p)
-      }
-    }
+  async clearSpaceMemberCaches(spaceAlias: string, userIds: readonly string[], allSpacePermissions = false): Promise<void> {
+    const members = new Set(userIds.map((id) => this.cache.genSlugKey(id)))
+    if (!members.size && !allSpacePermissions) return
+
+    const memberPattern = members.size === 1 ? userIds[0] : '*'
+    // Both permission and list keys store the user ID after the service and method names.
+    const matchesMember = (key: string) => members.has(key.split(':', 3)[2])
+    const listKeys = [...new Set(userIds)].flatMap((id) => [
+      this.cache.genSlugKey(this.constructor.name, this.spaceIdentities.name, id),
+      this.cache.genSlugKey(this.constructor.name, this.spaces.name, id)
+    ])
+    // Scan each key family once. For targeted removal, a wildcard alias spans spaces for the selected users.
+    await Promise.all([
+      this.clearCachePattern(
+        this.cache.genSlugKey(this.constructor.name, this.permissions.name, allSpacePermissions ? '*' : memberPattern, spaceAlias, '*'),
+        allSpacePermissions ? undefined : matchesMember
+      ),
+      members.size && this.clearCachePattern(this.cache.genSlugKey(this.constructor.name, this.spaces.name, memberPattern, '*'), matchesMember),
+      this.clearCacheKeys(listKeys)
+    ])
   }
 
-  private async clearCachePattern(pattern: string): Promise<void> {
+  async clearCachePermissions(spaceAlias: string, rootAliases?: string[]): Promise<void> {
+    if (rootAliases?.length) {
+      for (const rootAlias of rootAliases) {
+        await this.clearCachePattern(this.cache.genSlugKey(this.constructor.name, this.permissions.name, '*', spaceAlias, rootAlias))
+      }
+      return
+    }
+
+    await this.clearCachePattern(this.cache.genSlugKey(this.constructor.name, this.spaceIdentities.name, '*'))
+    await this.clearCachePattern(this.cache.genSlugKey(this.constructor.name, this.spaces.name, '*'))
+    await this.clearCachePermissionEntries(spaceAlias)
+  }
+
+  private async clearCachePattern(pattern: string, matches?: (key: string) => boolean): Promise<void> {
     try {
       const keys = await this.cache.keys(pattern)
-      if (keys.length) {
-        this.logger.verbose({ tag: this.clearCachePattern.name, msg: JSON.stringify(keys) })
-        await this.cache.mdel(keys)
-      }
+      await this.clearCacheKeys(matches ? keys.filter(matches) : keys)
     } catch (e) {
       this.logger.error({ tag: this.clearCachePattern.name, msg: toErrorMessage(e) })
     }
   }
 
-  private async removeRoot(id: string): Promise<boolean> {
+  private async clearCacheKeys(keys: string[]): Promise<void> {
+    const batchSize = 1000
+    for (let offset = 0; offset < keys.length; offset += batchSize) {
+      try {
+        await this.cache.mdel(keys.slice(offset, offset + batchSize))
+      } catch (e) {
+        this.logger.error({ tag: this.clearCacheKeys.name, msg: toErrorMessage(e) })
+      }
+    }
+  }
+
+  async removeRoot(spaceId: string, id: string, tx?: DBTransaction): Promise<boolean> {
     try {
-      dbCheckAffectedRows(await this.db.delete(spacesRoots).where(eq(spacesRoots.id, id)), 1)
+      dbCheckAffectedRows(await (tx ?? this.db).delete(spacesRoots).where(and(eq(spacesRoots.id, id), eq(spacesRoots.spaceId, spaceId))), 1)
       this.logger.debug({ tag: this.removeRoot.name, msg: `root (${id}) removed` })
       return true
     } catch (e) {
