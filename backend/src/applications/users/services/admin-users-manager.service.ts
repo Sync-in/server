@@ -4,6 +4,7 @@ import { AuthManager } from '../../../authentication/auth.service.js'
 import { LoginResponseDto } from '../../../authentication/dto/login-response.dto.js'
 import { toErrorMessage } from '../../../common/errors.js'
 import { anonymizePassword, hashPassword } from '../../../common/functions.js'
+import type { DBTransaction } from '../../../infrastructure/database/interfaces/database.interface.js'
 import { isPathExists, moveFiles, removeFiles } from '../../files/core/utils/files.js'
 import { USER_ERROR } from '../constants/errors.js'
 import { GROUP_TYPE } from '../constants/group.js'
@@ -52,13 +53,19 @@ export class AdminUsersManager {
     return user
   }
 
-  async createUserOrGuest(createUserDto: CreateUserDto, userRole: USER_ROLE.GUEST, asAdmin: boolean): Promise<GuestUser>
+  async createUserOrGuest(
+    createUserDto: CreateUserDto,
+    userRole: USER_ROLE.GUEST,
+    asAdmin: boolean,
+    guestGroupOperatorId?: string
+  ): Promise<GuestUser>
   async createUserOrGuest(createUserDto: CreateUserDto, userRole: USER_ROLE, asAdmin: true): Promise<AdminUser | GuestUser>
   async createUserOrGuest(createUserDto: CreateUserDto, userRole: USER_ROLE, asAdmin?: false): Promise<UserModel>
   async createUserOrGuest(
     createUserDto: CreateUserDto,
     userRole: USER_ROLE = USER_ROLE.USER,
-    asAdmin = false
+    asAdmin = false,
+    guestGroupOperatorId?: string
   ): Promise<UserModel | AdminUser | GuestUser> {
     this.validateUserLogin(createUserDto.login)
     await this.loginOrEmailAlreadyUsed(createUserDto.login, createUserDto.email)
@@ -67,7 +74,7 @@ export class AdminUsersManager {
     }
     try {
       createUserDto.password = await hashPassword(createUserDto.password)
-      const userId = await this.adminQueries.usersQueries.createUserOrGuest(createUserDto, userRole)
+      const userId = await this.adminQueries.usersQueries.createUserOrGuest(createUserDto, userRole, guestGroupOperatorId)
       const { groups: _groups, managers: _managers, ...userProperties } = createUserDto
       const user = new UserModel({
         ...userProperties,
@@ -95,15 +102,25 @@ export class AdminUsersManager {
   }
 
   async updateUserOrGuest(userId: string, updateUserDto: UpdateUserDto): Promise<AdminUser>
-  async updateUserOrGuest(userId: string, updateUserDto: UpdateUserDto, userRole: USER_ROLE.GUEST): Promise<GuestUser>
+  async updateUserOrGuest(userId: string, updateUserDto: UpdateUserDto, userRole: USER_ROLE.GUEST, guestGroupOperatorId?: string): Promise<GuestUser>
   async updateUserOrGuest(
     userId: string,
     updateUserDto: UpdateUserDto,
-    userRole: USER_ROLE.USER | USER_ROLE.GUEST = USER_ROLE.USER
+    userRole: USER_ROLE.USER | USER_ROLE.GUEST = USER_ROLE.USER,
+    guestGroupOperatorId?: string
   ): Promise<AdminUser | GuestUser> {
     const user: AdminUser & GuestUser = userRole === USER_ROLE.USER ? await this.getUser(userId) : await this.getGuest(userId)
     const updateUser: Partial<User> = {}
-    const updateUserGroups: { add: string[]; delete: string[] } = { add: [], delete: [] }
+    let updateUserGroups: { add: string[]; delete: string[] } = { add: [], delete: [] }
+    const currentGroupIds = user.groups?.map(({ id }) => id) ?? []
+    const delegatedGroupUpdate =
+      guestGroupOperatorId !== undefined && Array.isArray(updateUserDto.groups)
+        ? { operatorId: guestGroupOperatorId, requestedIds: updateUserDto.groups }
+        : undefined
+    const groupChanges = (requestedGroupIds: string[], managedGroupIds?: ReadonlySet<string>) => ({
+      add: requestedGroupIds.filter((id) => !currentGroupIds.includes(id) && (managedGroupIds?.has(id) ?? true)),
+      delete: currentGroupIds.filter((id) => !requestedGroupIds.includes(id) && (managedGroupIds?.has(id) ?? true))
+    })
 
     for (const [k, v] of Object.entries(updateUserDto) as { [K in keyof UpdateUserDto]-?: [K, UpdateUserDto[K]] }[keyof UpdateUserDto][]) {
       switch (k) {
@@ -140,13 +157,9 @@ export class AdminUsersManager {
         case 'password':
           updateUser.password = await hashPassword(updateUserDto.password!)
           break
-        case 'groups': {
-          // allowed for users and guests
-          const currentGroups: string[] = user.groups?.length ? user.groups.map((g) => g.id) : []
-          updateUserGroups.add = (v as string[]).filter((id: string) => currentGroups.indexOf(id) === -1)
-          updateUserGroups.delete = currentGroups.filter((id: string) => (v as string[]).indexOf(id) === -1)
+        case 'groups':
+          if (guestGroupOperatorId === undefined) updateUserGroups = groupChanges(v as string[])
           break
-        }
         case 'managers':
           break
         default:
@@ -170,11 +183,19 @@ export class AdminUsersManager {
       }
     }
 
-    if (demotesAdministrator || updateUserGroups.add.length || updateUserGroups.delete.length) {
+    if (demotesAdministrator || delegatedGroupUpdate || updateUserGroups.add.length || updateUserGroups.delete.length) {
       try {
-        if (demotesAdministrator || updateUserGroups.delete.length) {
+        if (demotesAdministrator || delegatedGroupUpdate || updateUserGroups.delete.length) {
           await this.groupsManager.revokeMemberships(
-            updateUserGroups.delete,
+            delegatedGroupUpdate
+              ? async (tx: DBTransaction) => {
+                  const managedGroupIds = await this.adminQueries.usersQueries.lockManagedPersonalGroups(tx, delegatedGroupUpdate.operatorId, [
+                    ...new Set([...currentGroupIds, ...delegatedGroupUpdate.requestedIds])
+                  ])
+                  updateUserGroups = groupChanges(delegatedGroupUpdate.requestedIds, managedGroupIds)
+                  return updateUserGroups.delete
+                }
+              : updateUserGroups.delete,
             [user.id],
             async (tx) => {
               if (demotesAdministrator) await this.adminQueries.demoteAdministrator(user.id, tx)
@@ -188,7 +209,9 @@ export class AdminUsersManager {
             await this.adminQueries.usersQueries.clearSpaceAndSharePermissions([user.id])
             if (!updateUserGroups.delete.length) await this.adminQueries.usersQueries.clearWhiteListCaches([user.id])
           }
-          await this.adminQueries.usersQueries.clearWebDAVAuthCache(user.id)
+          if (demotesAdministrator || updateUserGroups.add.length || updateUserGroups.delete.length) {
+            await this.adminQueries.usersQueries.clearWebDAVAuthCache(user.id)
+          }
         } else {
           await this.adminQueries.updateUserGroups(user.id, updateUserGroups)
         }

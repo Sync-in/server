@@ -210,7 +210,8 @@ describe(AdminUsersManager.name, () => {
       }
       expect(adminQueriesMock.usersQueries.createUserOrGuest).toHaveBeenCalledWith(
         expect.objectContaining({ login: 'alice', email: 'a@x', password: 'hashed:pwd' }),
-        role
+        role,
+        undefined
       )
     })
 
@@ -711,7 +712,8 @@ describe(AdminUsersManager.name, () => {
       expect(await service.createGuest(creator, dto)).toEqual(expectedGuest)
       expect(adminQueriesMock.usersQueries.createUserOrGuest).toHaveBeenCalledWith(
         expect.objectContaining({ login: 'gg', email: 'g@x', managers: ['88'] }),
-        USER_ROLE.GUEST
+        USER_ROLE.GUEST,
+        undefined
       )
     })
   })
