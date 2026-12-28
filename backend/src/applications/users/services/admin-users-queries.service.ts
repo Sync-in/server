@@ -3,7 +3,7 @@ import { BadRequestException, ConflictException, Inject, Injectable, Logger, Not
 import { and, count, countDistinct, eq, inArray, isNotNull, isNull, lte, ne, notExists, SQL, sql } from 'drizzle-orm'
 import { alias, union } from 'drizzle-orm/mysql-core'
 import { DB_TOKEN_PROVIDER } from '../../../infrastructure/database/constants.js'
-import { type DBSchema } from '../../../infrastructure/database/interfaces/database.interface.js'
+import type { DBSchema, DBTransaction } from '../../../infrastructure/database/interfaces/database.interface.js'
 import { concatDistinctObjectsInArray, dateTimeUTC, dbCheckAffectedRows, dbGetInsertedUnsignedId } from '../../../infrastructure/database/utils.js'
 import { UserMailNotification } from '../../notifications/interfaces/user-mail-notification.interface.js'
 import { USER_ERROR_CODE } from '../constants/errors.js'
@@ -248,11 +248,23 @@ export class AdminUsersQueries {
     return union(userMembers, groupMembers) as Promise<Member[]>
   }
 
-  async updateUserGroups(userId: string, groups: { add: string[]; delete: string[] }): Promise<void> {
+  async demoteAdministrator(userId: string, tx: DBTransaction): Promise<void> {
+    dbCheckAffectedRows(
+      await tx
+        .update(users)
+        .set({ role: USER_ROLE.USER })
+        .where(and(eq(users.id, userId), eq(users.role, USER_ROLE.ADMINISTRATOR)))
+        .limit(1),
+      1
+    )
+  }
+
+  async updateUserGroups(userId: string, groups: { add: string[]; delete: string[] }, tx?: DBTransaction): Promise<void> {
+    const db = tx ?? this.db
     if (groups.add.length) {
       try {
         dbCheckAffectedRows(
-          await this.db.insert(usersGroups).values(
+          await db.insert(usersGroups).values(
             groups.add.map((gid: string) => ({
               userId: userId,
               groupId: gid
@@ -261,9 +273,11 @@ export class AdminUsersQueries {
           groups.add.length
         )
         this.logger.log({ tag: this.updateUserGroups.name, msg: `user (${userId}) groups ${JSON.stringify(groups.add)} was added` })
-        void this.usersQueries.clearWhiteListCaches([userId])
-        await this.usersQueries.clearSpaceAndSharePermissions([userId])
-        await this.usersQueries.clearWebDAVAuthCache(userId)
+        if (!tx) {
+          void this.usersQueries.clearWhiteListCaches([userId])
+          await this.usersQueries.clearSpaceAndSharePermissions([userId])
+          await this.usersQueries.clearWebDAVAuthCache(userId)
+        }
       } catch (e) {
         this.logger.error({
           tag: this.updateUserGroups.name,
@@ -275,13 +289,10 @@ export class AdminUsersQueries {
     if (groups.delete.length) {
       try {
         dbCheckAffectedRows(
-          await this.db.delete(usersGroups).where(and(eq(usersGroups.userId, userId), inArray(usersGroups.groupId, groups.delete))),
+          await db.delete(usersGroups).where(and(eq(usersGroups.userId, userId), inArray(usersGroups.groupId, groups.delete))),
           groups.delete.length
         )
         this.logger.log({ tag: this.updateUserGroups.name, msg: `user (${userId}) groups ${JSON.stringify(groups.delete)} was deleted` })
-        void this.usersQueries.clearWhiteListCaches([userId])
-        await this.usersQueries.clearSpaceAndSharePermissions([userId])
-        await this.usersQueries.clearWebDAVAuthCache(userId)
       } catch (e) {
         this.logger.error({
           tag: this.updateUserGroups.name,
@@ -307,17 +318,17 @@ export class AdminUsersQueries {
     }
   }
 
-  async deleteGroup(groupId: string): Promise<boolean> {
-    const [parent] = await this.db.select({ id: groups.parentId }).from(groups).where(eq(groups.id, groupId)).limit(1)
+  async deleteGroup(groupId: string, tx: DBTransaction): Promise<boolean> {
+    const [parent] = await tx.select({ id: groups.parentId }).from(groups).where(eq(groups.id, groupId)).limit(1)
     const parentId = parent?.id
     if (parentId) {
       // attach child groups to current parent
-      await this.db
+      await tx
         .update(groups)
         .set({ parentId: parentId } as Partial<Group>)
         .where(eq(groups.parentId, groupId))
     }
-    return dbCheckAffectedRows(await this.db.delete(groups).where(eq(groups.id, groupId)).limit(1), 1, false)
+    return dbCheckAffectedRows(await tx.delete(groups).where(eq(groups.id, groupId)).limit(1), 1, false)
   }
 
   async addUsersToGroup(groupId: string, userIds: string[], lowerOrEqualUserRole: USER_ROLE = USER_ROLE.GUEST): Promise<void> {
@@ -369,19 +380,16 @@ export class AdminUsersQueries {
     }
   }
 
-  async removeUserFromGroup(groupId: string, userId: string): Promise<void> {
+  async removeUserFromGroup(groupId: string, userId: string, tx: DBTransaction): Promise<void> {
     try {
       dbCheckAffectedRows(
-        await this.db
+        await tx
           .delete(usersGroups)
           .where(and(eq(usersGroups.groupId, groupId), eq(usersGroups.userId, userId)))
           .limit(1),
         1
       )
       this.logger.log({ tag: this.removeUserFromGroup.name, msg: `user (${userId}) was removed from group (${groupId})` })
-      void this.usersQueries.clearWhiteListCaches([userId])
-      await this.usersQueries.clearSpaceAndSharePermissions([userId])
-      await this.usersQueries.clearWebDAVAuthCache(userId)
     } catch (e) {
       this.logger.error({ tag: this.removeUserFromGroup.name, msg: `user (${userId}) or group (${groupId}) does not exist : ${toErrorMessage(e)}` })
       throw new Error('Unable to remove user from group', { cause: e })

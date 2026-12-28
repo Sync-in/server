@@ -4,7 +4,7 @@ import { and, desc, eq, getTableColumns, inArray, isNotNull, isNull, notLike, or
 import { isProvisionalId } from '../../../../common/shared.js'
 import { DB_TOKEN_PROVIDER } from '../../../../infrastructure/database/constants.js'
 import { isValidUnsignedBigIntId } from '../../../../infrastructure/database/identifiers.js'
-import { type DBSchema } from '../../../../infrastructure/database/interfaces/database.interface.js'
+import type { DBSchema, DBTransaction } from '../../../../infrastructure/database/interfaces/database.interface.js'
 import {
   concatDistinctObjectsInArray,
   convertToWhere,
@@ -26,7 +26,8 @@ import type { File } from '../schemas/file.interface.js'
 import { filesFavorites } from '../../favorites/schemas/files-favorites.schema.js'
 import { filesRecents } from '../../recents/schemas/files-recents.schema.js'
 import { childFilesMatch, childFilesReplacePath, childPathMatch, filePathSQL, files } from '../schemas/files.schema.js'
-import { assertValidFileReferenceId, dirName, fileName, isPathInside } from '../utils/files.js'
+import { fileLocationFilters } from '../schemas/file-location.sql.js'
+import { assertValidFileReferenceId, dirName, fileName, fileStorageScope, isPathInside } from '../utils/files.js'
 
 @Injectable()
 export class FilesQueries {
@@ -188,63 +189,17 @@ export class FilesQueries {
     }
   }
 
-  async deleteFiles(props: FileDBProps, isDir: boolean, force = false): Promise<void> {
-    const commonProps: Omit<FileDBProps, 'path'> = {
-      ownerId: props.ownerId || null,
-      spaceId: props.spaceId || null,
-      spaceExternalRootId: props.spaceExternalRootId || null,
-      shareExternalId: props.shareExternalId || null,
-      inTrash: props.inTrash
-    }
+  selectFileLocations(source: FileDBProps, isDir?: boolean): Promise<Pick<File, 'id' | 'path' | 'name'>[]> {
+    return this.db.select({ id: files.id, path: files.path, name: files.name }).from(files).where(fileLocationFilters(source, isDir))
+  }
 
-    // prepare file update/delete
-    const fileProps: FileDBProps & { name: string; isDir: boolean } = {
-      ...commonProps,
-      path: dirName(props.path),
-      name: fileName(props.path),
-      isDir: isDir
-    }
-
-    // prepare (or not) the child files update/delete
-    const childFiles = isDir ? childFilesMatch(props.path) : null
-    if (fileProps.inTrash || force) {
-      // delete file
-      await this.db.delete(files).where(and(...convertToWhere(files, fileProps)))
-      if (childFiles) {
-        // delete child files
-        await this.db.delete(files).where(and(...[...convertToWhere(files, commonProps), childFiles]))
-      }
-    } else {
-      // move file to trash
-      await this.db
-        .update(files)
-        .set({ inTrash: true } as File)
-        .where(and(...convertToWhere(files, fileProps)))
-      if (childFiles) {
-        // move child files to trash
-        await this.db
-          .update(files)
-          .set({ inTrash: true } as File)
-          .where(and(...convertToWhere(files, commonProps), childFiles))
-      }
-    }
+  async deleteFiles(props: FileDBProps, isDir: boolean | undefined, tx?: DBTransaction, fileIds?: string[]): Promise<void> {
+    await (tx ?? this.db).delete(files).where(fileLocationFilters(props, isDir, fileIds))
   }
 
   async moveFiles(srcProps: FileDBProps, dstProps: FileDBProps, isDir: boolean): Promise<void> {
-    const srcCommonProps: Omit<FileDBProps, 'path'> = {
-      ownerId: srcProps.ownerId || null,
-      spaceId: srcProps.spaceId || null,
-      spaceExternalRootId: srcProps.spaceExternalRootId || null,
-      shareExternalId: srcProps.shareExternalId || null,
-      inTrash: srcProps.inTrash
-    }
-    const dstCommonProps: Omit<FileDBProps, 'path'> = {
-      ownerId: dstProps.ownerId || null,
-      spaceId: dstProps.spaceId || null,
-      spaceExternalRootId: dstProps.spaceExternalRootId || null,
-      shareExternalId: dstProps.shareExternalId || null,
-      inTrash: dstProps.inTrash
-    }
+    const srcCommonProps = fileStorageScope(srcProps)
+    const dstCommonProps = fileStorageScope(dstProps)
 
     // prepare file props update
     const srcFileDB: FileDBProps & { name: string; isDir: boolean } = {

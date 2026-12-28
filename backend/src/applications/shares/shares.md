@@ -97,6 +97,10 @@ repository routing must all use the same canonical `files.shareExternalId`. A co
 If the highest external ancestor cannot be resolved, the operation must fail before modifying the filesystem. It must not fall back to the immediate
 parent, the current descendant, or the authenticated actor.
 
+A file-backed child share keeps its configured external directory when the file moves to another repository. It resolves the file record's current
+relative path within that external directory. Restoring content at the resolved path makes it available again through the existing share. The share's
+permissions also apply to any other file already present at that path or placed there later.
+
 ## Quota routing
 
 Quota enforcement follows the storage provenance rather than the actor or the share currently being browsed:
@@ -115,14 +119,18 @@ the external path for resolution, but operations reuse the highest external ance
 
 Creating a child share requires the effective `SHARE_OUTSIDE` permission on its immediate parent. Requested member and link permissions are
 intersected with the creator's effective permissions on that parent, so a child cannot delegate rights that its creator does not hold.
+The permissions of an external space root limit effective access and the grants that can be saved on shares that serve content from that root. This
+limit applies when a file is moved there, both in the list of accessible shares and when opening a share. Reducing the root's permissions also updates
+stored grants, including for shares that reference files through an anchor. A child share that keeps its configured external directory continues to use
+the permissions delegated through its parent.
 
-Member and link permissions are stored on each share. Permission removals on a parent are propagated through the descendant branches created from that
-delegation. New permissions on a parent do not automatically expand existing descendant grants. Removing a member from a parent can also remove child
-shares owned through that delegation unless another effective membership still grants the required share permission.
+Member and link permissions are stored on each share. When permissions change on the parent or a member is removed directly or from a group with
+access, propagation compares the branch owner's effective access before and after the change. If the owner loses access to the parent, the branch is
+removed. If access remains, propagation removes only the permissions the owner lost from the branch and its descendants. New permissions on a parent
+do not automatically expand existing descendant grants.
 
-The owner of an ancestor share retains management visibility over descendant shares. Removing a member who created child shares removes the branches
-owned through that delegation. Losing `SHARE_OUTSIDE` only blocks future delegation; existing child shares remain until explicitly removed or until
-their parent membership or permission propagation invalidates them.
+A member who loses `SHARE_OUTSIDE` but retains access keeps their existing child shares and can no longer create new ones from that parent. The owner
+of an ancestor share retains management visibility over descendant shares.
 
 ## Share links
 
@@ -158,12 +166,9 @@ Selecting permanent deletion does not bypass the effective `DELETE` permission o
 The permanent-deletion rule is selected when the resolved space is in the shares repository and its root has an `externalPath`, unless its provenance
 points to a native space. It applies regardless of whether the actor is a regular user, guest, or link pseudo-user.
 
-For an external share, deleting shared content:
-
-1. removes the resource directly from the external filesystem;
-2. permanently removes the corresponding file records from the database;
-3. removes associated locks;
-4. emits a `DELETE_PERMANENTLY` event.
+Permanent deletion removes the file records and dependent shares in a database transaction. Sync-in removes the resource directly from the external
+filesystem before committing the transaction. If the filesystem removal fails, the database references are preserved. After a successful deletion,
+Sync-in emits a `DELETE_PERMANENTLY` event and releases the associated locks.
 
 The operation never uses the actor's home, a share-record owner's home, or an
 `<external-root>/.trash/` directory. There is no fallback destination and no migration from an existing `.trash` directory.

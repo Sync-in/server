@@ -3,6 +3,7 @@ import type { Pool } from 'mysql2'
 import * as schema from '../schema.js'
 
 export type DBSchema = MySql2Database<typeof schema> & { $client: Pool }
+export type DBTransaction = Parameters<Parameters<DBSchema['transaction']>[0]>[0]
 
 export interface MySqlBigIntStringConfig<TName extends string> {
   name: TName

@@ -6,6 +6,9 @@ import path from 'node:path'
 import { escapePath } from '../../../../common/functions.js'
 import { DB_CHARSET, DB_PATH_COLLATION, DB_TOKEN_PROVIDER } from '../../../../infrastructure/database/constants.js'
 import { FILE_REPOSITORY } from '../../core/constants/operations.js'
+import { FilesManager } from '../../core/services/files-manager.service.js'
+import { FilesQueries } from '../../core/services/files-queries.service.js'
+import * as filesUtils from '../../core/utils/files.js'
 import { FilesVersions } from '../../versions/services/files-versions.service.js'
 import { FileTrash } from '../schemas/file-trash.interface.js'
 import { createTableFilesTrash } from '../schemas/files-trash.schema.js'
@@ -17,6 +20,8 @@ describe(FilesTrashRetention.name, () => {
   let service: FilesTrashRetention
   let db: { execute: Mock }
   let filesVersions: { removeWithHistory: Mock<FilesVersions['removeWithHistory']> }
+  let filesManager: { deletePermanentFileRecords: Mock<FilesManager['deletePermanentFileRecords']> }
+  let filesQueries: { selectFileLocations: Mock<FilesQueries['selectFileLocations']> }
   const dialect = new MySqlDialect()
 
   const asyncGen = <T>(items: T[]) =>
@@ -56,9 +61,19 @@ describe(FilesTrashRetention.name, () => {
   beforeEach(async () => {
     db = { execute: vi.fn() }
     filesVersions = { removeWithHistory: vi.fn<FilesVersions['removeWithHistory']>(async (_target, remove) => remove()) }
+    filesManager = {
+      deletePermanentFileRecords: vi.fn<FilesManager['deletePermanentFileRecords']>(async (_dbFile, _isDir, removeFile) => removeFile?.())
+    }
+    filesQueries = { selectFileLocations: vi.fn<FilesQueries['selectFileLocations']>().mockResolvedValue([]) }
 
     module = await Test.createTestingModule({
-      providers: [FilesTrashRetention, { provide: DB_TOKEN_PROVIDER, useValue: db }, { provide: FilesVersions, useValue: filesVersions }]
+      providers: [
+        FilesTrashRetention,
+        { provide: DB_TOKEN_PROVIDER, useValue: db },
+        { provide: FilesVersions, useValue: filesVersions },
+        { provide: FilesManager, useValue: filesManager },
+        { provide: FilesQueries, useValue: filesQueries }
+      ]
     }).compile()
 
     module.useLogger(['fatal'])
@@ -240,12 +255,13 @@ describe(FilesTrashRetention.name, () => {
   it.each([
     { type: FILE_REPOSITORY.USER, id: '9', scope: { ownerId: '9' } },
     { type: FILE_REPOSITORY.SPACE, id: '9007199254740993', scope: { spaceId: '9007199254740993' } }
-  ])('should remove an expired $type trash file with its history', async ({ type, id, scope }) => {
+  ])('should remove an expired $type trash file within database cleanup and history handling', async ({ type, id, scope }) => {
     const trashPath = await fs.mkdtemp(path.join(os.tmpdir(), 'trash-retention-'))
     const record = fileTrash('1')
     const filePath = path.join(trashPath, record.path)
     try {
       await fs.writeFile(filePath, 'content')
+      filesQueries.selectFileLocations.mockResolvedValueOnce([{ id: '42', path: '.', name: record.path }])
       filesVersions.removeWithHistory.mockImplementation(async (_target, remove) => {
         await expect(fs.stat(filePath)).resolves.toBeDefined()
         await remove()
@@ -253,10 +269,82 @@ describe(FilesTrashRetention.name, () => {
 
       await expect((service as any).deleteTrashRecordFile({ id, type, realPath: trashPath, retentionDays: 30 }, record)).resolves.toBe(true)
       await expect(fs.stat(filePath)).rejects.toHaveProperty('code', 'ENOENT')
+      expect(filesManager.deletePermanentFileRecords).toHaveBeenCalledWith(
+        { ...scope, path: record.path, inTrash: true },
+        false,
+        expect.any(Function),
+        ['42']
+      )
       expect(filesVersions.removeWithHistory).toHaveBeenCalledWith(
         { dbFile: { ...scope, path: record.path, inTrash: true }, realPath: filePath },
         expect.any(Function)
       )
+    } finally {
+      await fs.rm(trashPath, { recursive: true, force: true })
+    }
+  })
+
+  it.each([
+    { entry: 'alternate spelling of the same file', isDir: false, otherInode: 7n, nlink: 1n, fileIds: ['42', '43'] },
+    { entry: 'distinct hard link', isDir: false, otherInode: 7n, nlink: 2n, fileIds: ['42'] },
+    { entry: 'distinct directory', isDir: true, otherInode: 8n, nlink: 2n, fileIds: ['42'] },
+    { entry: 'alternate spelling of the same directory', isDir: true, otherInode: 7n, nlink: 2n, fileIds: ['42', '43'] }
+  ])('should purge the exact entry and handle a $entry whose name differs in case', async ({ isDir, otherInode, nlink, fileIds }) => {
+    const repository = { id: '9', type: FILE_REPOSITORY.USER, realPath: '/trash', retentionDays: 30 }
+    const record = fileTrash('7', { path: isDir ? 'reports' : 'report.txt', isDir })
+    const otherPath = record.path.toUpperCase()
+    const expiredPath = path.join(repository.realPath, record.path)
+    const stats = { dev: 1n, ino: 7n, nlink, isDirectory: () => isDir } as NonNullable<Awaited<ReturnType<typeof filesUtils.fileStats>>>
+    vi.spyOn(filesUtils, 'fileStats').mockImplementation(async (filePath) => {
+      if (filePath === expiredPath) return stats
+      if (filePath === path.join(repository.realPath, otherPath)) return { ...stats, ino: otherInode }
+      return undefined
+    })
+    filesQueries.selectFileLocations.mockResolvedValueOnce([
+      { id: '42', path: isDir ? record.path : '.', name: isDir ? 'file.txt' : record.path },
+      { id: '43', path: isDir ? otherPath : '.', name: isDir ? 'file.txt' : otherPath }
+    ])
+    const removeFiles = vi.spyOn(filesUtils, 'removeFiles').mockResolvedValue(undefined)
+
+    await expect((service as any).deleteTrashRecordFile(repository, record)).resolves.toBe(true)
+
+    expect(filesManager.deletePermanentFileRecords).toHaveBeenCalledExactlyOnceWith(
+      { ownerId: repository.id, path: record.path, inTrash: true },
+      isDir,
+      expect.any(Function),
+      fileIds
+    )
+    expect(removeFiles).toHaveBeenCalledExactlyOnceWith(expiredPath)
+  })
+
+  it('should remove an expired file and its history without database cleanup when no file records match', async () => {
+    const repository = { id: '9', type: FILE_REPOSITORY.USER, realPath: '/trash', retentionDays: 30 }
+    const record = fileTrash('1')
+    const realPath = path.join(repository.realPath, record.path)
+    const removeFiles = vi.spyOn(filesUtils, 'removeFiles').mockResolvedValue(undefined)
+
+    await expect((service as any).deleteTrashRecordFile(repository, record)).resolves.toBe(true)
+
+    expect(filesManager.deletePermanentFileRecords).not.toHaveBeenCalled()
+    expect(filesVersions.removeWithHistory).toHaveBeenCalledExactlyOnceWith(
+      { dbFile: { ownerId: repository.id, path: record.path, inTrash: true }, realPath },
+      expect.any(Function)
+    )
+    expect(removeFiles).toHaveBeenCalledExactlyOnceWith(realPath)
+  })
+
+  it('should keep a trash file when automatic database cleanup fails', async () => {
+    const trashPath = await fs.mkdtemp(path.join(os.tmpdir(), 'trash-retention-'))
+    const repository = { id: '9', type: FILE_REPOSITORY.USER, realPath: trashPath, retentionDays: 30 }
+    const record = fileTrash('1')
+    const filePath = path.join(trashPath, record.path)
+    try {
+      await fs.writeFile(filePath, 'content')
+      filesQueries.selectFileLocations.mockResolvedValueOnce([{ id: '42', path: '.', name: record.path }])
+      filesManager.deletePermanentFileRecords.mockRejectedValueOnce(new Error('database unavailable'))
+
+      await expect((service as any).deleteTrashRecordFile(repository, record)).resolves.toBe(false)
+      await expect(fs.readFile(filePath, 'utf8')).resolves.toBe('content')
     } finally {
       await fs.rm(trashPath, { recursive: true, force: true })
     }

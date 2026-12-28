@@ -11,6 +11,7 @@ import { Cache } from '../../../infrastructure/cache/cache.service.js'
 import { DB_TOKEN_PROVIDER } from '../../../infrastructure/database/constants.js'
 import { type DBSchema } from '../../../infrastructure/database/interfaces/database.interface.js'
 import { getTablesWithFileIdColumn } from '../../../infrastructure/database/utils.js'
+import { listLinkHomeIds, removeOrphanLinkHome } from '../../links/utils/link-homes.js'
 import { SharesQueries } from '../../shares/services/shares-queries.service.js'
 import { SpaceModel } from '../../spaces/models/space.model.js'
 import { SpacesQueries } from '../../spaces/services/spaces-queries.service.js'
@@ -123,6 +124,14 @@ export class FilesScheduler {
       const temporaryDirectories: TemporaryDirectoriesByUser = new Map()
       const temporaryRoots = new Set<string>()
       try {
+        const linksPath = configuration.applications.files.linksPath
+        const linkHomeIds = await listLinkHomeIds(linksPath).catch((error: unknown) => {
+          if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+            this.logger.error({ tag: this.cleanupUserTmpFiles.name, msg: `unable to list link homes at ${linksPath} : ${toErrorMessage(error)}` })
+          }
+          return []
+        })
+        // Read accounts after discovery so newly created link homes stay protected.
         const appUsers = await this.db
           .select({
             id: users.id,
@@ -131,6 +140,20 @@ export class FilesScheduler {
           })
           .from(users)
 
+        if (linkHomeIds.length) {
+          const existingUserIds = new Set(appUsers.map(({ id }) => id))
+          for (const id of linkHomeIds) {
+            if (existingUserIds.has(id)) continue
+            await removeOrphanLinkHome(linksPath, id).catch((error: unknown) => {
+              if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+                this.logger.error({
+                  tag: this.cleanupUserTmpFiles.name,
+                  msg: `unable to remove orphan link home ${path.join(linksPath, id)} : ${toErrorMessage(error)}`
+                })
+              }
+            })
+          }
+        }
         for (const user of appUsers) {
           const homeTmpPath = user.role === USER_ROLE.LINK ? UserModel.getLinkTmpPath(user.id) : UserModel.getTmpPath(user.login)
           temporaryRoots.add(homeTmpPath)

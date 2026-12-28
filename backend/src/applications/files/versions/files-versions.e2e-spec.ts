@@ -8,6 +8,8 @@ import os from 'node:os'
 import path from 'node:path'
 import { configuration } from '../../../configuration/config.environment.js'
 import { Cache } from '../../../infrastructure/cache/cache.service.js'
+import type { SharePermissionTransaction } from '../../shares/interfaces/share-permissions.interface.js'
+import type { SharesManager } from '../../shares/services/shares-manager.service.js'
 import type { SharesQueries } from '../../shares/services/shares-queries.service.js'
 import { SPACE_ALIAS, SPACE_OPERATION, SPACE_PERSONAL, SPACE_REPOSITORY, SPACE_ROLE } from '../../spaces/constants/spaces.js'
 import type { FastifySpaceRequest } from '../../spaces/interfaces/space-request.interface.js'
@@ -92,16 +94,30 @@ describe('File versioning (e2e)', () => {
         FilesOperations,
         {
           provide: FilesManager,
-          inject: [SpacesManager, FilesLockManager, FilesVersions],
-          useFactory: (spacesManager: SpacesManager, locks: FilesLockManager, versions: FilesVersions) =>
+          inject: [SpacesManager, FilesLockManager, FilesVersions, SpacesQueries],
+          useFactory: (spacesManager: SpacesManager, locks: FilesLockManager, versions: FilesVersions, spacesQueries: SpacesQueries) =>
             new FilesManager(
               {} as ConstructorParameters<typeof FilesManager>[0],
-              { moveFiles: vi.fn().mockResolvedValue(undefined) } as unknown as ConstructorParameters<typeof FilesManager>[1],
+              {
+                moveFiles: vi.fn().mockResolvedValue(undefined),
+                deleteFiles: vi.fn().mockResolvedValue(undefined),
+                selectFileLocations: vi.fn().mockResolvedValue([])
+              } as unknown as ConstructorParameters<typeof FilesManager>[1],
               spacesManager,
               {} as ConstructorParameters<typeof FilesManager>[3],
               locks,
               {} as ConstructorParameters<typeof FilesManager>[5],
-              versions
+              versions,
+              createMock<SharesQueries>({
+                permissionAliasesForFile: vi.fn().mockResolvedValue({ shareAliases: [], spaceAliases: [] }),
+                clearCachePermissionEntries: vi.fn().mockResolvedValue(undefined)
+              }),
+              spacesQueries,
+              createMock<SharesManager>({
+                inPermissionTransaction: <T>(work: (transaction: SharePermissionTransaction) => Promise<T>) =>
+                  work({ tx: createMock(), shareCache: { aliases: new Set(), identities: false }, afterCommit: [] }),
+                removeSharesFromFile: vi.fn().mockResolvedValue([])
+              })
             )
         },
         { provide: FilesTasksManager, useValue: {} },

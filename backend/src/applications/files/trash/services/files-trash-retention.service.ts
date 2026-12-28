@@ -7,8 +7,11 @@ import { users } from '../../../users/schemas/users.schema.js'
 import { and, eq, inArray, lte, SQL, sql } from 'drizzle-orm'
 import { USER_ROLE } from '../../../users/constants/user.js'
 import { UserModel } from '../../../users/models/user.model.js'
+import { FilesManager } from '../../core/services/files-manager.service.js'
+import { FilesQueries } from '../../core/services/files-queries.service.js'
+import type { FileDBProps } from '../../core/interfaces/file-db-props.interface.js'
 import type { FileStats } from '../../core/interfaces/file-stats.interface.js'
-import { getFileStats, isPathExists, isPathInside, removeFiles } from '../../core/utils/files.js'
+import { fileStats, getFileStats, isPathExists, isPathInside, removeFiles } from '../../core/utils/files.js'
 import { spaces } from '../../../spaces/schemas/spaces.schema.js'
 import { SpaceModel } from '../../../spaces/models/space.model.js'
 import { configuration } from '../../../../configuration/config.environment.js'
@@ -31,7 +34,9 @@ export class FilesTrashRetention {
 
   constructor(
     @Inject(DB_TOKEN_PROVIDER) private readonly db: DBSchema,
-    private readonly filesVersions: FilesVersions
+    private readonly filesVersions: FilesVersions,
+    private readonly filesManager: FilesManager,
+    private readonly filesQueries: FilesQueries
   ) {}
 
   async indexAndCleanTrash(userIds?: string[], spaceIds?: string[]): Promise<void> {
@@ -394,25 +399,48 @@ export class FilesTrashRetention {
   }
 
   private async deleteTrashRecordFile(repository: FileParseTrashRetentionPath, ft: FileTrash): Promise<boolean> {
-    // `removeFiles` is recursive and tolerant of missing paths; success means the DB row can go.
     try {
       const realPath = this.resolveTrashRecordPath(repository.realPath, ft)
-      await this.filesVersions.removeWithHistory(
-        {
-          dbFile: {
-            ...(repository.type === FILE_REPOSITORY.USER ? { ownerId: repository.id } : { spaceId: repository.id }),
-            inTrash: true,
-            path: ft.path
-          },
-          realPath
-        },
-        () => removeFiles(realPath)
-      )
+      const dbFile = {
+        ...(repository.type === FILE_REPOSITORY.USER ? { ownerId: repository.id } : { spaceId: repository.id }),
+        inTrash: true,
+        path: ft.path
+      }
+      const fileIds = await this.fileIdsForTrashRecord(dbFile, ft.isDir, repository.realPath, realPath)
+      await this.filesVersions.removeWithHistory({ dbFile, realPath }, () => {
+        if (!fileIds.length) return removeFiles(realPath)
+        return this.filesManager.deletePermanentFileRecords(dbFile, ft.isDir, () => removeFiles(realPath), fileIds)
+      })
       return true
     } catch (e) {
       this.logger.error({ tag: this.deleteTrashRecordFile.name, msg: `${repository.realPath}/${ft.path} : ${toErrorMessage(e)}` })
     }
     return false
+  }
+
+  private async fileIdsForTrashRecord(dbFile: FileDBProps, isDir: boolean, trashRoot: string, realPath: string): Promise<string[]> {
+    const candidates = await this.filesQueries.selectFileLocations(dbFile, isDir)
+    if (!candidates.length) return []
+
+    const targetStats = await fileStats(realPath)
+    const depth = path.relative(trashRoot, realPath).split(path.sep).length
+    const fileIds: string[] = []
+    for (const file of candidates) {
+      const candidatePath = path.resolve(trashRoot, file.path, file.name)
+      if (!isPathInside(trashRoot, candidatePath)) continue
+      // Compare the subtree root so missing descendants can be removed with the expired directory.
+      const candidateRoot = isDir
+        ? path.resolve(trashRoot, ...path.relative(trashRoot, candidatePath).split(path.sep).slice(0, depth))
+        : candidatePath
+      if (candidateRoot === realPath) {
+        fileIds.push(file.id)
+      } else if (targetStats?.ino && (isDir || targetStats.nlink === 1n)) {
+        // Alternate spellings may address the same entry. Keep distinct hard links.
+        const stats = await fileStats(candidateRoot)
+        if (stats?.ino === targetStats.ino && stats.dev === targetStats.dev) fileIds.push(file.id)
+      }
+    }
+    return fileIds
   }
 
   private resolveTrashRecordPath(realBasePath: string, ft: Pick<FileTrash, 'path'>): string {

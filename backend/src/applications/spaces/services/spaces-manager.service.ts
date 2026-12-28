@@ -23,13 +23,17 @@ import { NOTIFICATION_APP, NOTIFICATION_APP_EVENT } from '../../notifications/co
 import { NotificationContent } from '../../notifications/interfaces/notification-properties.interface.js'
 import { NotificationsManager } from '../../notifications/services/notifications-manager.service.js'
 import type { ValidatedCreateOrUpdateShareDto } from '../../shares/dto/create-or-update-share.dto.js'
+import type { ShareDeletionNotifications } from '../../shares/interfaces/share-child.interface.js'
 import type { ShareLink } from '../../shares/interfaces/share-link.interface.js'
+import type { SharePermissionTransaction } from '../../shares/interfaces/share-permissions.interface.js'
 import type { ShareProps } from '../../shares/interfaces/share-props.interface.js'
 import type { ShareChild } from '../../shares/models/share-child.model.js'
 import { SharesManager } from '../../shares/services/shares-manager.service.js'
+import { savedMembersForPropagation } from '../../shares/utils/share-members.js'
 import { MEMBER_TYPE } from '../../users/constants/member.js'
 import { USER_PERMISSION, USER_ROLE } from '../../users/constants/user.js'
 import { UserModel } from '../../users/models/user.model.js'
+import type { UserGroup } from '../../users/schemas/user-group.interface.js'
 import { UsersQueries } from '../../users/services/users-queries.service.js'
 import {
   SPACE_ALIAS,
@@ -269,18 +273,29 @@ export class SpacesManager {
       versionsEnabled: createOrUpdateSpaceDto.versionsEnabled,
       disabledAt: createOrUpdateSpaceDto.enabled ? null : new Date()
     })
-    try {
-      space.id = await this.spacesQueries.createSpace(space)
-    } catch (e) {
-      this.logger.error({ tag: this.createSpace.name, msg: `unable to create space *${space.alias}* : ${toErrorMessage(e)}` })
-      throw new HttpException('Unable to create space', HttpStatus.INTERNAL_SERVER_ERROR)
+    const initialMembers = await this.allowedSpaceMembers(
+      user.id,
+      space.alias,
+      createOrUpdateSpaceDto.members.concat(createOrUpdateSpaceDto.managers)
+    )
+    const finishMemberChanges = await this.sharesManager
+      .inPermissionTransaction(async (transaction) => {
+        space.id = await this.spacesQueries.createSpace(space, transaction.tx)
+        const { finishMemberChanges } = await this.updateMembers(user, space, initialMembers, transaction)
+        await SpaceModel.makePaths(space.alias)
+        return finishMemberChanges
+      })
+      .catch((e: unknown) => {
+        this.logger.error({ tag: this.createSpace.name, msg: `unable to create space *${space.alias}* : ${toErrorMessage(e)}` })
+        throw new HttpException('Unable to create space', HttpStatus.INTERNAL_SERVER_ERROR)
+      })
+    if (createOrUpdateSpaceDto.roots?.length) {
+      const roots = await this.validateNewRoots(user, space, space.roots, createOrUpdateSpaceDto.roots, [], [])
+      const addedRoots = await this.spacesQueries.addSpaceRoots(user.id, space.id, roots)
+      // Initial roots are part of the new space and do not produce separate notifications.
+      if (addedRoots.length) await this.spacesQueries.clearCachePermissionEntries(space.alias)
     }
-    // create space paths
-    await SpaceModel.makePaths(space.alias)
-    // add roots
-    await this.updateRoots(user, space, space.roots, createOrUpdateSpaceDto.roots as SpaceRootProps[], [], [])
-    // add members
-    await this.updateMembers(user, space, createOrUpdateSpaceDto.members.concat(createOrUpdateSpaceDto.managers))
+    await finishMemberChanges?.()
     // create links after members, user must be a space manager to create links
     await this.sharesManager.createOrUpdateLinksAsMembers(user, space, LINK_TYPE.SPACE, createOrUpdateSpaceDto.links)
     const createdSpace = await this.spacesQueries.getSpaceAsAdminOrManager(user, space.id)
@@ -323,15 +338,16 @@ export class SpacesManager {
     if (!(await this.spacesQueries.updateSpace(spaceId, spaceDiffProps))) {
       throw new HttpException('Unable to update space', HttpStatus.INTERNAL_SERVER_ERROR)
     }
-    if (renamedSpaceAlias) {
-      void this.spacesQueries.clearCachePermissions(renamedSpaceAlias)
-    }
-    if ('enabled' in spaceDiffProps) {
-      await this.spacesQueries.clearCachePermissions(space.alias)
+    const previousStorageAlias = renamedSpaceAlias !== space.alias ? renamedSpaceAlias : undefined
+    if (renamedSpaceAlias || 'enabled' in spaceDiffProps) {
+      await Promise.all([
+        this.spacesQueries.clearCachePermissions(space.alias),
+        previousStorageAlias && this.spacesQueries.clearCachePermissionEntries(previousStorageAlias)
+      ])
     } else if ('versionsEnabled' in spaceDiffProps) {
       await this.spacesQueries.clearCachePermissionEntries(space.alias)
     }
-    if (spaceDiffProps.versionsEnabled !== undefined) {
+    if (previousStorageAlias || spaceDiffProps.versionsEnabled !== undefined) {
       await this.sharesManager.clearSpaceSharePermissions(spaceId)
     }
     // update quota in cache
@@ -345,20 +361,30 @@ export class SpacesManager {
       LINK_TYPE.SPACE,
       createOrUpdateSpaceDto.links
     )
-    const rootOwnerIds: string[] = (await this.updateMembers(user, space, [
+    const { usersWithoutAccess, removedRootIds, removedLinks, actingMemberRemoved } = await this.updateMembers(user, space, [
       ...createOrUpdateSpaceDto.members,
       ...createOrUpdateSpaceDto.managers,
       ...linkMembers
-    ]))!
-    if (rootOwnerIds.length) {
-      // removes the roots of removed members or those no longer having the `share inside` permission
-      createOrUpdateSpaceDto.roots = createOrUpdateSpaceDto.roots!.filter((r) => rootOwnerIds.indexOf(r.owner.id) === -1)
+    ])
+    try {
+      await this.sharesManager.deleteLinkMembers(removedLinks, LINK_TYPE.SPACE)
+    } finally {
+      // Apply root changes even if the linked account's disk cleanup needs to be retried.
+      if (createOrUpdateSpaceDto.roots != null) {
+        const currentRoots = space.roots.filter((root) => !removedRootIds.has(root.id))
+        const requestedRoots = createOrUpdateSpaceDto.roots.filter(
+          (root) => !removedRootIds.has(root.id) && (!root.owner || !usersWithoutAccess.has(root.owner.id))
+        )
+        await this.updateRoots(
+          user,
+          space,
+          currentRoots,
+          requestedRoots,
+          currentRoots.map((root) => root.alias)
+        )
+      }
     }
-    // checks & updates roots
-    const aliases: string[] = space.roots.map((r) => r.alias)
-    const names: string[] = [...(await dirListFileNames(SpaceModel.getFilesPath(space.alias))), ...space.roots.map((r) => r.name)]
-    await this.updateRoots(user, space, space.roots, createOrUpdateSpaceDto.roots as SpaceRootProps[], aliases, names)
-    if (rootOwnerIds.indexOf(user.id) > -1) {
+    if (actingMemberRemoved) {
       // current manager was removed
       return null
     } else {
@@ -407,17 +433,9 @@ export class SpacesManager {
       // short circuit the `updateRoots` function
       // we need to provide all space roots to avoid collisions on aliases and names for new user roots
       const toAdd: SpaceRootProps[] = await this.validateNewRoots(user, space, spaceRoots, userRoots, aliases, names)
-      const status: Record<Exclude<ACTION, ACTION.DELETE_PERMANENTLY>, SpaceRootProps[]> = await this.spacesQueries.updateSpaceRoots(
-        user.id,
-        space.id,
-        toAdd,
-        [],
-        []
-      )
-      ;(Object.entries(status) as [Exclude<ACTION, ACTION.DELETE_PERMANENTLY>, SpaceRootProps[]][]).forEach(([action, roots]) =>
-        this.clearCachePermissionsAndOrNotify(space, action, user, null, roots).catch((e: Error) =>
-          this.logger.error({ tag: this.updateUserRoots.name, msg: toErrorMessage(e) })
-        )
+      const addedRoots = await this.spacesQueries.addSpaceRoots(user.id, space.id, toAdd)
+      await this.onSpaceRootChanges(space, ACTION.ADD, addedRoots, user).catch((e: Error) =>
+        this.logger.error({ tag: this.updateUserRoots.name, msg: toErrorMessage(e) })
       )
       return this.getUserRoots(user, spaceId)
     } else {
@@ -532,108 +550,181 @@ export class SpacesManager {
     return this.sharesManager.getShareLink(user, shareId, true)
   }
 
-  private async updateMembers(user: UserModel, space: SpaceProps, currentMembers: SpaceMemberDto[]): Promise<string[] | undefined> {
+  async captureSpaceGroupRevocation(
+    memberships: Pick<UserGroup, 'userId' | 'groupId'>[],
+    transaction: SharePermissionTransaction
+  ): Promise<() => Promise<void>> {
+    const userIdsByGroup = new Map<string, Set<string>>()
+    for (const { groupId, userId } of memberships) {
+      if (!userIdsByGroup.has(groupId)) userIdsByGroup.set(groupId, new Set())
+      userIdsByGroup.get(groupId)!.add(userId)
+    }
+
+    // Capture group grants before deleting the group or its memberships. Only these users lose each grant.
+    const affectedSpaces = new Map<string, { space: SpaceIdentity; removedGrants: SpaceMemberDto[] }>()
+    const grants = userIdsByGroup.size ? await this.spacesQueries.spaceGroupGrants([...userIdsByGroup.keys()], transaction.tx) : []
+    for (const { space, groupId, permissions } of grants) {
+      if (!affectedSpaces.has(space.id)) affectedSpaces.set(space.id, { space, removedGrants: [] })
+      for (const id of userIdsByGroup.get(groupId)!) {
+        affectedSpaces.get(space.id)!.removedGrants.push({
+          id,
+          type: MEMBER_TYPE.USER,
+          spaceRole: SPACE_ROLE.IS_MEMBER,
+          permissions,
+          linkSettings: null
+        })
+      }
+    }
+
+    return async () => {
+      if (affectedSpaces.size) {
+        const userIds = [...new Set(memberships.map(({ userId }) => userId))]
+        transaction.afterCommit.push(() => this.spacesQueries.clearSpaceMemberCaches('*', userIds))
+      }
+      for (const { space, removedGrants } of affectedSpaces.values()) {
+        const remainingGrants = await this.spacesQueries.spaceUserGrants(space.id, [...new Set(removedGrants.map(({ id }) => id))], transaction.tx)
+        const changes = await this.sharesManager.diffSpaceMemberPermissions(remainingGrants, removedGrants, [], transaction, new Map())
+        if (changes.usersWithoutAccess.size) {
+          const roots = await this.spacesQueries.getSpaceRoots(space.id, undefined, transaction.tx)
+          const removedRoots = await this.removeMemberRoots(space.id, roots, changes.usersWithoutAccess, transaction)
+          if (removedRoots.length) {
+            transaction.afterCommit.push(async () => {
+              await this.spacesQueries.clearCachePermissionEntries(space.alias)
+              await this.onSpaceRootChanges(space, ACTION.DELETE, removedRoots).catch((e: Error) =>
+                this.logger.error({ tag: this.captureSpaceGroupRevocation.name, msg: toErrorMessage(e) })
+              )
+            })
+          }
+        }
+        await this.sharesManager.updateSharesFromSpace(space.id, changes, transaction)
+      }
+    }
+  }
+
+  private async updateMembers(
+    user: UserModel,
+    space: SpaceProps,
+    currentMembers: SpaceMemberDto[],
+    creationTransaction?: SharePermissionTransaction
+  ) {
     if (space.members.length === 0 && currentMembers.length === 0) {
-      return
+      return {
+        usersWithoutAccess: new Set<string>(),
+        removedRootIds: new Set<string>(),
+        removedLinks: [],
+        actingMemberRemoved: false,
+        finishMemberChanges: undefined
+      }
     }
     const previousMembers: SpaceMemberDto[] = spaceMemberSchema.array().parse(space.members)
     // diff
     const [add, update, remove] = diffCollection(previousMembers, currentMembers, ['permissions', 'spaceRole'], ['id', 'type'])
 
-    // check members whitelists
-    let toAdd: SpaceMemberDto[] = []
-    if (add.length) {
-      const [userIdsWhitelist, groupIdsWhitelist] = await Promise.all([
-        this.usersQueries.usersWhitelist(user.id),
-        this.usersQueries.groupsWhitelist(user.id)
-      ])
-      toAdd = add.filter((m) => {
-        if (
-          ((m.type === MEMBER_TYPE.USER || m.type === MEMBER_TYPE.GUEST) && !m.linkId && userIdsWhitelist.indexOf(m.id) === -1) ||
-          ((m.type === MEMBER_TYPE.GROUP || m.type === MEMBER_TYPE.PGROUP) && groupIdsWhitelist.indexOf(m.id) === -1)
-        ) {
-          this.logger.warn({
-            tag: this.updateMembers.name,
-            msg: `cannot add ${m.type} (${m.id}) to space *${space.alias}* (${space.id}) : not in the members whitelist`
-          })
-          return false
-        }
-        return true
-      })
-    }
-
-    // filter links
+    const toAdd = creationTransaction ? add : await this.allowedSpaceMembers(user.id, space.alias, add)
     const toRemove: SpaceMemberDto[] = remove.filter((m) => !m.linkId)
-    // do remove links
-    this.sharesManager
-      .deleteLinkMembers(remove.filter((m) => !!m.linkId))
-      .catch((e: Error) => this.logger.error({ tag: this.updateMembers.name, msg: toErrorMessage(e) }))
-    // do update members
-    const status: Record<
-      Exclude<ACTION, ACTION.DELETE_PERMANENTLY>,
-      {
-        groupIds: string[]
-        userIds: string[]
-      }
-    > = await this.spacesQueries.updateMembers(space.id, toAdd, convertDiffUpdate(update), toRemove)
-
-    // lists deleted and updated members as potential share or space roots owners
-    const [rmShareOwners, upShareOwners, rmRootOwners]: [
-      SpaceMemberDto[],
-      {
-        object: SpaceMemberDto
-        rmPermissions: SPACE_OPERATION[]
-      }[],
-      string[]
-    ] = [[], [], []]
-
-    for (const [action, members] of Object.entries(status) as Entries<typeof status>) {
-      if (!members.userIds.length && !members.groupIds.length) continue
-      if (action === ACTION.DELETE) {
-        // stores the removed members who might own shares created from the current space
-        rmShareOwners.push(
-          ...toRemove.filter(
-            (m) =>
-              ((m.type === MEMBER_TYPE.USER || m.type === MEMBER_TYPE.GUEST) && members.userIds.indexOf(m.id) > -1) ||
-              ((m.type === MEMBER_TYPE.GROUP || m.type === MEMBER_TYPE.PGROUP) && members.groupIds.indexOf(m.id) > -1)
-          )
-        )
-        // stores ids of removed members that might have space roots
-        rmRootOwners.push(...members.userIds)
-      } else if (action === ACTION.UPDATE) {
-        // stores permissions updates and members who might own shares created from the current space
-        // ignore space managers (they have all permissions)
-        for (const m of update) {
-          if (
-            ((m.object.type === MEMBER_TYPE.USER || m.object.type === MEMBER_TYPE.GUEST) &&
-              m.object.spaceRole !== SPACE_ROLE.IS_MANAGER &&
-              members.userIds.indexOf(m.object.id) > -1) ||
-            ((m.object.type === MEMBER_TYPE.GROUP || m.object.type === MEMBER_TYPE.PGROUP) && members.groupIds.indexOf(m.object.id) > -1)
-          ) {
-            // special case, the manager was moved to members without permissions change
-            if (!m.permissions && m.spaceRole!.new === SPACE_ROLE.IS_MEMBER) {
-              m.permissions = { old: SPACE_ALL_OPERATIONS, new: m.object.permissions ?? '' }
-            }
-            // `share inside` permission is only used for spaces
-            const diffPermissions = differencePermissions(m.permissions!.old!, m.permissions!.new!).filter((p) => p !== SPACE_OPERATION.SHARE_INSIDE)
-            if (diffPermissions.length) {
-              upShareOwners.push({ object: m.object, rmPermissions: diffPermissions as SPACE_OPERATION[] })
-            }
-          }
+    const shouldPropagate = update.length > 0 || toRemove.length > 0
+    const addsGroup = toAdd.some((member) => member.type === MEMBER_TYPE.GROUP || member.type === MEMBER_TYPE.PGROUP)
+    const saveMembers = async (transaction?: SharePermissionTransaction) => {
+      const { status, applied } = await this.spacesQueries.updateMembers(space.id, toAdd, convertDiffUpdate(update), toRemove, transaction?.tx)
+      const usersByGroup = new Map<string, string[]>()
+      const userIds = new Set<string>()
+      for (const { member } of applied) {
+        if (member.type === MEMBER_TYPE.GROUP || member.type === MEMBER_TYPE.PGROUP) {
+          usersByGroup.set(member.id, [])
+        } else {
+          userIds.add(member.id)
         }
       }
-      // clear cache &|| notify
-      this.onSpaceActionForMembers(space, action, members, user).catch((e: Error) =>
-        this.logger.error({ tag: this.updateMembers.name, msg: toErrorMessage(e) })
-      )
+      const groupsChanged = usersByGroup.size > 0
+      if (groupsChanged) {
+        // Use the same group membership snapshot for propagation and post-commit invalidation.
+        for (const { groupId, userId } of await this.usersQueries.groupMemberships([...usersByGroup.keys()], undefined, transaction?.tx)) {
+          usersByGroup.get(groupId)!.push(userId)
+          userIds.add(userId)
+        }
+      }
+
+      let removedRoots: SpaceRootProps[] = []
+      let usersWithoutAccess = new Set<string>()
+      if (transaction && shouldPropagate) {
+        const savedMembers = savedMembersForPropagation(previousMembers, applied)
+        const [, updatedMembers, removedMembers] = diffCollection(previousMembers, savedMembers, ['permissions', 'spaceRole'], ['id', 'type'])
+        const reducedMembers = updatedMembers.flatMap(({ object, permissions, spaceRole }) => {
+          if (object.spaceRole === SPACE_ROLE.IS_MANAGER) return []
+          const previousPermissions = spaceRole?.old === SPACE_ROLE.IS_MANAGER ? SPACE_ALL_OPERATIONS : (permissions?.old ?? '')
+          const rmPermissions = differencePermissions(previousPermissions, object.permissions ?? '').filter(
+            (permission) => permission !== SPACE_OPERATION.SHARE_INSIDE
+          ) as SPACE_OPERATION[]
+          return rmPermissions.length ? [{ object, rmPermissions }] : []
+        })
+        const permissionChanges = await this.sharesManager.diffSpaceMemberPermissions(
+          savedMembers,
+          removedMembers,
+          reducedMembers,
+          transaction,
+          usersByGroup
+        )
+        usersWithoutAccess = permissionChanges.usersWithoutAccess
+        if (usersWithoutAccess.size) {
+          removedRoots = await this.removeMemberRoots(space.id, space.roots, usersWithoutAccess, transaction)
+        }
+        await this.sharesManager.updateSharesFromSpace(space.id, permissionChanges, transaction)
+      }
+
+      return { status, usersWithoutAccess, removedRoots, userIds, groupsChanged }
     }
-    // do updates
-    // remove or update potential shares
-    this.sharesManager
-      .updateSharesFromSpace(space.id, currentMembers, rmShareOwners, upShareOwners)
-      .catch((e: Error) => this.logger.error({ tag: this.updateMembers.name, msg: toErrorMessage(e) }))
-    // return potential root owner ids
-    return rmRootOwners
+    const { status, usersWithoutAccess, removedRoots, userIds, groupsChanged } =
+      !creationTransaction && (shouldPropagate || addsGroup)
+        ? await this.sharesManager.inPermissionTransaction(saveMembers)
+        : await saveMembers(creationTransaction)
+
+    const finishMemberChanges = async () => {
+      // Group changes and removed roots clear the space ACL once, while lists stay scoped to affected users.
+      await this.spacesQueries.clearSpaceMemberCaches(space.alias, [...userIds], groupsChanged || removedRoots.length > 0)
+
+      if (removedRoots.length) {
+        await this.onSpaceRootChanges(space, ACTION.DELETE, removedRoots, user).catch((e: Error) =>
+          this.logger.error({ tag: this.updateMembers.name, msg: toErrorMessage(e) })
+        )
+      }
+
+      for (const [action, members] of Object.entries(status) as Entries<typeof status>) {
+        if (!members.userIds.length && !members.groupIds.length) continue
+        await this.onSpaceActionForMembers(space, action, members, user).catch((e: Error) =>
+          this.logger.error({ tag: this.updateMembers.name, msg: toErrorMessage(e) })
+        )
+      }
+    }
+    if (!creationTransaction) await finishMemberChanges()
+
+    return {
+      usersWithoutAccess,
+      removedRootIds: new Set(removedRoots.map(({ id }) => id)),
+      removedLinks: remove.filter((member) => !!member.linkId),
+      actingMemberRemoved: status[ACTION.DELETE].userIds.includes(user.id),
+      finishMemberChanges
+    }
+  }
+
+  private async allowedSpaceMembers(userId: string, spaceAlias: string, members: SpaceMemberDto[]): Promise<SpaceMemberDto[]> {
+    if (!members.length) return members
+    const [userIdsWhitelist, groupIdsWhitelist] = await Promise.all([
+      this.usersQueries.usersWhitelist(userId),
+      this.usersQueries.groupsWhitelist(userId)
+    ])
+    return members.filter((member) => {
+      if (
+        ((member.type === MEMBER_TYPE.USER || member.type === MEMBER_TYPE.GUEST) && !member.linkId && !userIdsWhitelist.includes(member.id)) ||
+        ((member.type === MEMBER_TYPE.GROUP || member.type === MEMBER_TYPE.PGROUP) && !groupIdsWhitelist.includes(member.id))
+      ) {
+        this.logger.warn({
+          tag: this.allowedSpaceMembers.name,
+          msg: `cannot add ${member.type} (${member.id}) to space *${spaceAlias}* : not in the members whitelist`
+        })
+        return false
+      }
+      return true
+    })
   }
 
   private async validateManagers(managers: SpaceMemberDto[]): Promise<void> {
@@ -652,10 +743,14 @@ export class SpacesManager {
     curRoots: SpaceRootProps[],
     newRoots: SpaceRootProps[],
     aliases: string[],
-    names: string[]
+    names?: string[]
   ) {
     // diff
     const [add, toUpdate, toRemove] = diffCollection(curRoots, newRoots, ['name', 'alias', 'permissions'])
+    names ??=
+      add.length || toUpdate.some(({ alias, name }) => alias || name)
+        ? [...(await dirListFileNames(SpaceModel.getFilesPath(space.alias))), ...curRoots.map((root) => root.name)]
+        : []
 
     // update
     for (const props of toUpdate) {
@@ -670,10 +765,6 @@ export class SpacesManager {
           }
         }
         props.alias.new = (await this.uniqueRootAlias(space.id, props.alias.new, aliasesAndNames, true, root.id, true)) || props.alias.new
-        // remove from space cache permissions
-        this.spacesQueries
-          .clearCachePermissions(space.alias, [props.alias.old, props.alias.new])
-          .catch((e: Error) => this.logger.error({ tag: this.updateRoots.name, msg: toErrorMessage(e) }))
         // update aliases list for next roots
         const currentAliasIndex = aliases.indexOf(props.alias.old)
         if (currentAliasIndex > -1) {
@@ -697,35 +788,80 @@ export class SpacesManager {
     // format actions
     const toAdd = await this.validateNewRoots(user, space, curRoots, add, aliases, names)
 
-    // remove a root implies that all shares with a reference to root.id will be deleted in cascade
-    // however, it is "cleaner" to warn users about the deletion of these shares and to clear the permission caches before the cascade deletion
-    // it must be assumed that the deletion and modifications of space roots will be successful
-    const rmRoots = toRemove.map((r) => r.id)
-    const rmRootPermissions = toUpdate.reduce<SpaceRootPermissionUpdate[]>((acc, r) => {
-      if (r.permissions !== undefined) {
-        const diffPermissions = differencePermissions(r.permissions.old, r.permissions.new) as SPACE_OPERATION[]
-        if (diffPermissions.length) {
-          acc.push({ id: r.object.id, rmPermissions: diffPermissions })
-        }
-      }
-      return acc
-    }, [])
-    // do share updates
-    await this.sharesManager.updateSharesFromSpaceRoots(space.id, rmRoots, rmRootPermissions)
-
-    // do root updates
-    const status: Record<Exclude<ACTION, ACTION.DELETE_PERMANENTLY>, SpaceRootProps[]> = await this.spacesQueries.updateSpaceRoots(
-      user.id,
-      space.id,
-      toAdd,
-      convertDiffUpdate(toUpdate),
-      toRemove
-    )
-    ;(Object.entries(status) as [Exclude<ACTION, ACTION.DELETE_PERMANENTLY>, SpaceRootProps[]][]).forEach(([action, roots]) =>
-      this.clearCachePermissionsAndOrNotify(space, action, user, null, roots).catch((e: Error) =>
+    if (toAdd.length) {
+      const addedRoots = await this.spacesQueries.addSpaceRoots(user.id, space.id, toAdd)
+      await this.onSpaceRootChanges(space, ACTION.ADD, addedRoots, user).catch((e: Error) =>
         this.logger.error({ tag: this.updateRoots.name, msg: toErrorMessage(e) })
       )
-    )
+    }
+
+    if (toUpdate.length) {
+      await this.sharesManager.inPermissionTransaction(async (transaction) => {
+        const savedRoots = new Map<string, SpaceRootProps>()
+        for (const { object, ...changes } of convertDiffUpdate(toUpdate)) {
+          if (!(await this.spacesQueries.updateRoot(changes, { id: object.id, spaceId: space.id }, transaction.tx))) {
+            throw new HttpException('Unable to update space root', HttpStatus.INTERNAL_SERVER_ERROR)
+          }
+          const previous = savedRoots.get(object.id) ?? curRoots.find(({ id }) => id === object.id)!
+          savedRoots.set(object.id, { ...previous, ...changes })
+        }
+
+        // Compare the final saved state with the original grants, even for repeated updates to one root.
+        const rmRootPermissions: SpaceRootPermissionUpdate[] = []
+        let externalRootPermissionsIncreased = false
+        for (const previous of curRoots) {
+          const saved = savedRoots.get(previous.id)
+          if (!saved) continue
+          const rmPermissions = differencePermissions(previous.permissions, saved.permissions) as SPACE_OPERATION[]
+          if (rmPermissions.length) rmRootPermissions.push({ id: saved.id, rmPermissions })
+          if (saved.externalPath) externalRootPermissionsIncreased ||= differencePermissions(saved.permissions, previous.permissions).length > 0
+        }
+        await this.sharesManager.updateSharesFromSpaceRoots(space.id, rmRootPermissions, transaction)
+        transaction.afterCommit.push(() => this.spacesQueries.clearCachePermissionEntries(space.alias))
+        if (externalRootPermissionsIncreased) {
+          // A higher cap can make stored permissions effective again on shares of files moved into the root.
+          transaction.afterCommit.push(() => this.sharesManager.clearSpaceSharePermissions(space.id))
+        }
+      })
+    }
+
+    if (toRemove.length) {
+      // Removing an external root can cascade to anchors whose files were moved there.
+      toRemove.sort((a, b) => Number(!!a.externalPath) - Number(!!b.externalPath))
+      await this.sharesManager.inPermissionTransaction(async (transaction) => {
+        for (const root of toRemove) {
+          await this.removeSpaceRoot(space.id, root.id, transaction)
+        }
+        transaction.afterCommit.push(() => this.spacesQueries.clearCachePermissionEntries(space.alias))
+      })
+      await this.onSpaceRootChanges(space, ACTION.DELETE, toRemove, user).catch((e: Error) =>
+        this.logger.error({ tag: this.removeSpaceRoot.name, msg: toErrorMessage(e) })
+      )
+    }
+  }
+
+  private async removeMemberRoots(
+    spaceId: string,
+    roots: SpaceRootProps[],
+    usersWithoutAccess: ReadonlySet<string>,
+    transaction: SharePermissionTransaction
+  ): Promise<SpaceRootProps[]> {
+    const removedRoots = roots.filter((root) => root.owner && usersWithoutAccess.has(root.owner.id))
+    // Remove anchored branches first so deep branches are handled by the root deletion.
+    for (const root of removedRoots) await this.removeSpaceRoot(spaceId, root.id, transaction, { branchOwnerAction: ACTION.DELETE })
+    return removedRoots
+  }
+
+  private async removeSpaceRoot(
+    spaceId: string,
+    rootId: string,
+    transaction: SharePermissionTransaction,
+    notifications?: ShareDeletionNotifications
+  ): Promise<void> {
+    await this.sharesManager.removeSharesFromSpaceRoot(spaceId, rootId, transaction, notifications)
+    if (!(await this.spacesQueries.removeRoot(spaceId, rootId, transaction.tx))) {
+      throw new HttpException('Unable to delete space root', HttpStatus.INTERNAL_SERVER_ERROR)
+    }
   }
 
   private async validateNewRoots(
@@ -747,7 +883,7 @@ export class SpacesManager {
       }
       const rPath = r.externalPath || path.join(user.filesPath, r.file.path)
       if (!(await isPathExists(rPath))) {
-        this.logger.warn({ tag: this.validateNewRoots.name, msg: `ignore new root *${r.alias}* (${r.file.path}) : *${rPath}* does not exist` })
+        this.logger.warn({ tag: this.validateNewRoots.name, msg: `ignore new root *${r.alias}* : *${rPath}* does not exist` })
         continue
       }
       // check if a parent exists for an externalPath or if the file (or parent) is already anchored
@@ -786,24 +922,26 @@ export class SpacesManager {
   }
 
   private async deleteOrDisableSpace(space: SpaceIdentity, deleteNow: boolean = false) {
-    if (deleteNow) {
-      // clear cache &|| notify
-      const memberIds: { groupIds: string[]; userIds: string[] } = await this.spacesQueries.getSpaceMemberIds(space.id)
-      this.onSpaceActionForMembers(space, ACTION.DELETE_PERMANENTLY, memberIds).catch((e: Error) =>
-        this.logger.error({ tag: this.deleteOrDisableSpace.name, msg: toErrorMessage(e) })
-      )
-      // remove all shares related to the space
-      await this.sharesManager.removeSharesFromSpace(space.id)
-    }
-    await this.spacesQueries.deleteSpace(space.id, deleteNow)
-    if (deleteNow) {
-      this.spacesQueries.cache
-        .del(genQuotaCacheKey(space.id, FILE_REPOSITORY.SPACE))
-        .catch((e: Error) => this.logger.error({ tag: this.deleteOrDisableSpace.name, msg: toErrorMessage(e) }))
-      await this.deleteSpaceLocation(space.alias)
-    } else {
+    if (!deleteNow) {
+      await this.spacesQueries.deleteSpace(space.id)
       await this.spacesQueries.clearCachePermissions(space.alias)
+      return
     }
+
+    const memberIds = await this.spacesQueries.getSpaceMemberIds(space.id)
+    await this.sharesManager.inPermissionTransaction(async (transaction) => {
+      // Capture and delete affected shares before the space's foreign-key cascades run.
+      await this.sharesManager.removeSharesFromSpace(space.id, transaction)
+      await this.spacesQueries.deleteSpace(space.id, true, transaction.tx)
+      transaction.afterCommit.push(() => this.spacesQueries.clearCachePermissions(space.alias))
+    })
+    this.onSpaceActionForMembers(space, ACTION.DELETE_PERMANENTLY, memberIds).catch((e: Error) =>
+      this.logger.error({ tag: this.deleteOrDisableSpace.name, msg: toErrorMessage(e) })
+    )
+    this.spacesQueries.cache
+      .del(genQuotaCacheKey(space.id, FILE_REPOSITORY.SPACE))
+      .catch((e: Error) => this.logger.error({ tag: this.deleteOrDisableSpace.name, msg: toErrorMessage(e) }))
+    await this.deleteSpaceLocation(space.alias)
   }
 
   private async deleteSpaceLocation(spaceAlias: string) {
@@ -860,7 +998,10 @@ export class SpacesManager {
       // Truncation can leave no letters or numbers; keep a usable base in that case.
       prefix = prefix.replace(/-+$/g, '')
       const alias = `${regExpLetterOrNumber.test(prefix) ? prefix : 'space'}${suffix}`
-      if (alias !== SPACE_ALIAS.PERSONAL && !(await this.spacesQueries.spaceExistsForAlias(alias, excludedSpaceId))) return alias
+      if (alias === SPACE_ALIAS.PERSONAL || (await this.spacesQueries.spaceExistsForAlias(alias, excludedSpaceId))) continue
+      // A deleted space may still have files if its directory removal failed.
+      if (excludedSpaceId === undefined && (await isPathExists(SpaceModel.getHomePath(alias)))) continue
+      return alias
     }
   }
 
@@ -912,94 +1053,47 @@ export class SpacesManager {
     },
     user?: UserModel
   ) {
-    this.clearCachePermissionsAndOrNotify(
-      space,
-      action,
-      user,
-      Array.from(new Set([...(await this.usersQueries.allUserIdsFromGroupsAndSubGroups(members.groupIds)), ...members.userIds]))
-    ).catch((e: Error) => this.logger.error({ tag: this.onSpaceActionForMembers.name, msg: toErrorMessage(e) }))
+    if (action === ACTION.UPDATE) return
+    const memberIds = new Set([...(await this.usersQueries.allUserIdsFromGroupsAndSubGroups(members.groupIds)), ...members.userIds])
+    if (user) memberIds.delete(user.id)
+    if (!memberIds.size) return
+
+    const notification: NotificationContent = {
+      app: NOTIFICATION_APP.SPACES,
+      event: NOTIFICATION_APP_EVENT.SPACES[action],
+      element: space.name,
+      url: ''
+    }
+    this.notificationsManager
+      .create([...memberIds], notification, { action })
+      .catch((e: Error) => this.logger.error({ tag: this.onSpaceActionForMembers.name, msg: toErrorMessage(e) }))
   }
 
-  private async clearCachePermissionsAndOrNotify(
+  private async onSpaceRootChanges(
     space: SpaceIdentity,
-    action: ACTION,
-    user?: UserModel,
-    memberIds?: string[] | null,
-    roots?: SpaceRootProps[]
+    action: ACTION.ADD | ACTION.DELETE,
+    roots: SpaceRootProps[],
+    user?: UserModel
   ): Promise<void> {
-    if (memberIds?.length) {
-      // clear permissions for space members
-      if (action === ACTION.DELETE_PERMANENTLY) {
-        this.logger.verbose({ tag: this.clearCachePermissionsAndOrNotify.name, msg: `space:${space.alias} ${action}` })
-        this.spacesQueries
-          .clearCachePermissions(space.alias)
-          .catch((e: Error) => this.logger.error({ tag: this.clearCachePermissionsAndOrNotify.name, msg: toErrorMessage(e) }))
-      } else {
-        // update space members cache
-        this.logger.verbose({
-          tag: this.clearCachePermissionsAndOrNotify.name,
-          msg: `space:${space.alias} ${action} members:${JSON.stringify(memberIds)}`
-        })
-        this.spacesQueries
-          .clearCachePermissions(space.alias, undefined, memberIds)
-          .catch((e: Error) => this.logger.error({ tag: this.clearCachePermissionsAndOrNotify.name, msg: toErrorMessage(e) }))
+    if (!roots.length) return
+    if (action === ACTION.ADD) await this.spacesQueries.clearCachePermissionEntries(space.alias)
+
+    const { groupIds, userIds } = await this.spacesQueries.getSpaceMemberIds(space.id)
+    const groupMembers = await this.usersQueries.groupMemberships(groupIds)
+    const memberIds = new Set([...groupMembers.map(({ userId }) => userId), ...userIds])
+    if (user) memberIds.delete(user.id)
+    if (!memberIds.size) return
+
+    for (const root of roots) {
+      const notification: NotificationContent = {
+        app: NOTIFICATION_APP.SPACE_ROOTS,
+        event: NOTIFICATION_APP_EVENT.SPACE_ROOTS[action],
+        element: root.name,
+        url: `${SPACE_REPOSITORY.FILES}/${space.name}`
       }
-      // notify
-      const notificationMemberIds = memberIds.filter((uid) => uid !== user?.id)
-      if (action !== ACTION.UPDATE && notificationMemberIds.length) {
-        // notify the members who have joined or left the space
-        const notification: NotificationContent = {
-          app: NOTIFICATION_APP.SPACES,
-          event: NOTIFICATION_APP_EVENT.SPACES[action],
-          element: space.name,
-          url: ''
-        }
-        this.notificationsManager
-          .create(notificationMemberIds, notification, {
-            action: action
-          })
-          .catch((e: Error) => this.logger.error({ tag: this.clearCachePermissionsAndOrNotify.name, msg: toErrorMessage(e) }))
-      }
-    } else if (roots?.length) {
-      // clear permissions for space roots
-      const rootAliases: string[] = roots.map((r) => r.alias)
-      this.logger.verbose({
-        tag: this.clearCachePermissionsAndOrNotify.name,
-        msg: `space:${space.alias} ${action} roots:${JSON.stringify(rootAliases)}`
-      })
-      if (action !== ACTION.ADD) {
-        this.spacesQueries
-          .clearCachePermissions(space.alias, rootAliases)
-          .catch((e: Error) => this.logger.error({ tag: this.clearCachePermissionsAndOrNotify.name, msg: toErrorMessage(e) }))
-      }
-      // notify
-      if (action !== ACTION.UPDATE) {
-        if (action !== ACTION.ADD && action !== ACTION.DELETE) {
-          return
-        }
-        // notify the space members that a new root was anchored / unanchored
-        const spaceMembers = await this.spacesQueries.getSpaceMemberIds(space.id)
-        const spaceUserIds = Array.from(
-          new Set([...(await this.usersQueries.allUserIdsFromGroupsAndSubGroups(spaceMembers.groupIds)), ...spaceMembers.userIds])
-        ).filter((uid) => uid !== user?.id)
-        if (!spaceUserIds.length) {
-          return
-        }
-        for (const r of roots) {
-          const notification: NotificationContent = {
-            app: NOTIFICATION_APP.SPACE_ROOTS,
-            event: NOTIFICATION_APP_EVENT.SPACE_ROOTS[action],
-            element: r.name,
-            url: `${SPACE_REPOSITORY.FILES}/${space.name}`
-          }
-          this.notificationsManager
-            .create(spaceUserIds, notification, {
-              author: user!,
-              action: action
-            })
-            .catch((e: Error) => this.logger.error({ tag: this.clearCachePermissionsAndOrNotify.name, msg: toErrorMessage(e) }))
-        }
-      }
+      this.notificationsManager
+        .create([...memberIds], notification, { author: user, action })
+        .catch((e: Error) => this.logger.error({ tag: this.onSpaceRootChanges.name, msg: toErrorMessage(e) }))
     }
   }
 }

@@ -37,13 +37,11 @@ type NotificationOptionsFor<App extends NOTIFICATION_APP> = NotificationOptions 
     ? { author: UserModel; content: string }
     : App extends NOTIFICATION_APP.UNLOCK_REQUEST
       ? { author: UserModel }
-      : App extends NOTIFICATION_APP.SPACE_ROOTS
-        ? { author: UserModel; action: ACTION }
-        : App extends NOTIFICATION_APP.LINKS
-          ? { action: ACTION; linkUUID: string }
-          : App extends NOTIFICATION_APP.SPACES | NOTIFICATION_APP.SHARES | NOTIFICATION_APP.SYNC
-            ? { action: ACTION }
-            : unknown)
+      : App extends NOTIFICATION_APP.LINKS
+        ? { action: ACTION; linkUUID: string }
+        : App extends NOTIFICATION_APP.SPACES | NOTIFICATION_APP.SPACE_ROOTS | NOTIFICATION_APP.SHARES | NOTIFICATION_APP.SYNC
+          ? { action: ACTION }
+          : unknown)
 
 export type NotificationArguments = {
   [App in NOTIFICATION_APP]: App extends NotificationAppWithoutOptions

@@ -1,5 +1,5 @@
 import { Test, TestingModule } from '@nestjs/testing'
-import { eq, inArray } from 'drizzle-orm'
+import { and, eq, inArray } from 'drizzle-orm'
 import { randomUUID } from 'node:crypto'
 import { AvailabilityModule } from '../../infrastructure/availability/availability.module.js'
 import type { Cache } from '../../infrastructure/cache/cache.service.js'
@@ -13,8 +13,17 @@ import { filesFavorites } from '../files/favorites/schemas/files-favorites.schem
 import { files } from '../files/core/schemas/files.schema.js'
 import { FilesFavoritesQueries } from '../files/favorites/services/files-favorites-queries.service.js'
 import { FilesQueries } from '../files/core/services/files-queries.service.js'
+import type { FilesQuotaManager } from '../files/quota/services/files-quota-manager.service.js'
+import { LinksQueries } from '../links/services/links-queries.service.js'
+import type { NotificationsManager } from '../notifications/services/notifications-manager.service.js'
 import { SpacesQueries } from '../spaces/services/spaces-queries.service.js'
+import { MEMBER_TYPE } from '../users/constants/member.js'
+import { USER_ROLE } from '../users/constants/user.js'
+import { UserModel } from '../users/models/user.model.js'
 import { users } from '../users/schemas/users.schema.js'
+import { UsersQueries } from '../users/services/users-queries.service.js'
+import { createOrUpdateShareSchema } from './dto/create-or-update-share.dto.js'
+import { SharesManager } from './services/shares-manager.service.js'
 import { SharesQueries } from './services/shares-queries.service.js'
 import { sharesMembers } from './schemas/shares-members.schema.js'
 import { shares } from './schemas/shares.schema.js'
@@ -25,6 +34,7 @@ describe('Shares (e2e)', () => {
   let sharesQueries: SharesQueries
   let childActorId: string
   let ownerId: string
+  let admin: UserModel
   let externalRootId: string
   let childId: string
   let grandchildId: string
@@ -63,6 +73,15 @@ describe('Shares (e2e)', () => {
         password: 'password'
       })
     )
+    const adminId = dbGetInsertedUnsignedId(
+      await db.insert(users).values({
+        login: `e2e-share-admin-${suffix}`,
+        email: `e2e-share-admin-${suffix}@example.test`,
+        password: 'password',
+        role: USER_ROLE.ADMINISTRATOR
+      })
+    )
+    admin = new UserModel({ id: adminId, role: USER_ROLE.ADMINISTRATOR })
 
     externalRootId = dbGetInsertedUnsignedId(
       await db.insert(shares).values({ alias: aliases.root, name: 'External root', ownerId: null, externalPath })
@@ -100,7 +119,7 @@ describe('Shares (e2e)', () => {
   afterAll(async () => {
     try {
       if (externalRootId) await db.delete(shares).where(eq(shares.id, externalRootId))
-      const userIds = [childActorId, ownerId].filter(Boolean)
+      const userIds = [childActorId, ownerId, admin?.id ?? ''].filter(Boolean)
       if (userIds.length) await db.delete(users).where(inArray(users.id, userIds))
     } finally {
       await module?.close()
@@ -125,5 +144,55 @@ describe('Shares (e2e)', () => {
     expect(recentComments).toEqual([
       expect.objectContaining({ file: expect.objectContaining({ path: `shares/${aliases.child}`, displayRootName: 'External child' }) })
     ])
+  })
+
+  it('rolls back the parent and descendant permissions when a descendant write fails', async () => {
+    await db.insert(sharesMembers).values({ shareId: externalRootId, userId: ownerId, permissions: 'm:so' })
+    const sharesManager = new SharesManager(
+      {} as NotificationsManager,
+      {} as FilesQuotaManager,
+      sharesQueries,
+      new SpacesQueries(db, noCache, new FilesQueries(db)),
+      new UsersQueries(db, noCache),
+      new LinksQueries(db, noCache),
+      db
+    )
+    const descendantFailure = new Error('Interrupted descendant permission update')
+    const updateMember = sharesQueries.updateMember.bind(sharesQueries)
+    const interruptedUpdate = vi.spyOn(sharesQueries, 'updateMember').mockImplementationOnce(async (set, filters, tx) => {
+      if (!tx) throw new Error('Missing permission transaction')
+      const [parentMember] = await tx
+        .select({ permissions: sharesMembers.permissions })
+        .from(sharesMembers)
+        .where(and(eq(sharesMembers.shareId, externalRootId), eq(sharesMembers.userId, ownerId)))
+      expect(parentMember?.permissions).toBe('so')
+      expect(await updateMember(set, filters, tx)).toBe(true)
+      throw descendantFailure
+    })
+
+    try {
+      const update = createOrUpdateShareSchema.parse({
+        name: 'External root',
+        description: null,
+        externalPath,
+        enabled: true,
+        storageIndexing: true,
+        members: [{ id: ownerId, type: MEMBER_TYPE.USER, permissions: 'so' }]
+      })
+      await expect(sharesManager.updateShare(admin, externalRootId, update)).rejects.toThrow(descendantFailure.message)
+
+      const permissionsAfterFailure = await db
+        .select({ shareId: sharesMembers.shareId, userId: sharesMembers.userId, permissions: sharesMembers.permissions })
+        .from(sharesMembers)
+        .where(inArray(sharesMembers.shareId, [externalRootId, childId, grandchildId]))
+        .orderBy(sharesMembers.shareId)
+      expect(permissionsAfterFailure).toEqual([
+        { shareId: externalRootId, userId: ownerId, permissions: 'm:so' },
+        { shareId: childId, userId: childActorId, permissions: 'd:m' },
+        { shareId: grandchildId, userId: childActorId, permissions: 'm' }
+      ])
+    } finally {
+      interruptedUpdate.mockRestore()
+    }
   })
 })

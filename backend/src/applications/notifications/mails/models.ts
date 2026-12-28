@@ -68,7 +68,7 @@ export function spaceRootMail(
   notification: NotificationContentFor<NOTIFICATION_APP.SPACE_ROOTS>,
   options: {
     publicUrl?: string
-    author: UserModel
+    author?: UserModel
     action: ACTION
   }
 ): [string, string] {
@@ -87,7 +87,8 @@ export function spaceRootMail(
       : urlFromSpace(options.publicUrl, spaceName)
     : undefined
 
-  const content = `${mailAuthor(options.author)}${mailEventOnElement(tr.event, notification.element)}&nbsp;${tr.originEvent}&nbsp;<b>${escapeUTF8(spaceName)}</b>`
+  const author = options.author ? mailAuthor(options.author) : ''
+  const content = `${author}${mailEventOnElement(tr.event, notification.element)}&nbsp;${tr.originEvent}&nbsp;<b>${escapeUTF8(spaceName)}</b>`
 
   const footer = `${mailActionLink(tr.urlText, spaceRootUrl)}<br>${tr.defaultFooter}`
 

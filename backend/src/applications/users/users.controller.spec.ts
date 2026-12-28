@@ -10,6 +10,7 @@ import { SpacesQueries } from '../spaces/services/spaces-queries.service.js'
 import { UserModel } from './models/user.model.js'
 import { AdminUsersManager } from './services/admin-users-manager.service.js'
 import { AdminUsersQueries } from './services/admin-users-queries.service.js'
+import { GroupsManager } from './services/groups-manager.service.js'
 import { UsersManager } from './services/users-manager.service.js'
 import { UsersQueries } from './services/users-queries.service.js'
 import { UsersController } from './users.controller.js'
@@ -42,6 +43,7 @@ describe(UsersController.name, () => {
         UsersQueries,
         AdminUsersManager,
         AdminUsersQueries,
+        { provide: GroupsManager, useValue: {} },
         AuthManager,
         JwtService,
         AuthProvider2FA,

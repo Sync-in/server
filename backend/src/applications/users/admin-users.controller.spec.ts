@@ -11,6 +11,7 @@ import { NotificationsManager } from '../notifications/services/notifications-ma
 import { AdminUsersController } from './admin-users.controller.js'
 import { AdminUsersManager } from './services/admin-users-manager.service.js'
 import { AdminUsersQueries } from './services/admin-users-queries.service.js'
+import { GroupsManager } from './services/groups-manager.service.js'
 import { UsersManager } from './services/users-manager.service.js'
 import { UsersQueries } from './services/users-queries.service.js'
 import { FilesQuotaManager } from '../files/quota/services/files-quota-manager.service.js'
@@ -39,6 +40,7 @@ describe(AdminUsersController.name, () => {
         AdminUsersManager,
         AdminUsersQueries,
         UsersManager,
+        { provide: GroupsManager, useValue: {} },
         { provide: SharesQueries, useValue: {} },
         { provide: SpacesQueries, useValue: {} },
         UsersQueries

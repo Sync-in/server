@@ -19,6 +19,7 @@ import { pngMimeType, svgMimeType } from '../../../common/image.js'
 import { configuration } from '../../../configuration/config.environment.js'
 import { Cache } from '../../../infrastructure/cache/cache.service.js'
 import { DB_TOKEN_PROVIDER } from '../../../infrastructure/database/constants.js'
+import type { DBTransaction } from '../../../infrastructure/database/interfaces/database.interface.js'
 import { fileName, isPathExists } from '../../files/core/utils/files.js'
 import { NotificationsManager } from '../../notifications/services/notifications-manager.service.js'
 import { GROUP_TYPE } from '../constants/group.js'
@@ -37,6 +38,7 @@ import { UserModel } from '../models/user.model.js'
 import { generateUserTest } from '../utils/test.js'
 import { AdminUsersManager } from './admin-users-manager.service.js'
 import { AdminUsersQueries } from './admin-users-queries.service.js'
+import { GroupsManager } from './groups-manager.service.js'
 import { UsersManager } from './users-manager.service.js'
 import { UsersQueries } from './users-queries.service.js'
 import { FilesQuotaManager } from '../../files/quota/services/files-quota-manager.service.js'
@@ -57,6 +59,7 @@ vi.mock('../../../common/image.js', async (importOriginal) => {
 })
 
 describe(UsersManager.name, () => {
+  const groupTransaction = {} as DBTransaction
   let usersManager: UsersManager
   let adminUsersManager: AdminUsersManager
   let adminUsersQueries: AdminUsersQueries
@@ -116,6 +119,12 @@ describe(UsersManager.name, () => {
         AdminUsersManager,
         AdminUsersQueries,
         UsersManager,
+        {
+          provide: GroupsManager,
+          useValue: {
+            revokeMemberships: vi.fn<GroupsManager['revokeMemberships']>(async (_groupIds, _userIds, change) => change(groupTransaction))
+          }
+        },
         { provide: SharesQueries, useValue: {} },
         { provide: SpacesQueries, useValue: {} },
         UsersQueries,
@@ -1078,7 +1087,7 @@ describe(UsersManager.name, () => {
       .fn()
       .mockResolvedValue({ id: '1', type: MEMBER_TYPE.PGROUP, members: [{ id: '9', groupRole: USER_GROUP_ROLE.MANAGER }] })
     await expect(usersManager.removeUserFromGroup(userTest, '1', '9')).rejects.toThrow('Group must have at least one manager')
-    usersQueriesService.updateGroupMembers = vi.fn().mockResolvedValue(undefined)
+    usersQueriesService.removeGroupMembers = vi.fn().mockResolvedValue(undefined)
     usersManager.getGroup = vi.fn().mockResolvedValue({
       id: '1',
       type: MEMBER_TYPE.PGROUP,
@@ -1088,8 +1097,8 @@ describe(UsersManager.name, () => {
       ]
     })
     await expect(usersManager.removeUserFromGroup(userTest, '1', '9')).resolves.toBeUndefined()
-    expect(usersQueriesService.updateGroupMembers).toHaveBeenCalledWith('1', { remove: ['9'] })
-    usersQueriesService.updateGroupMembers = vi.fn().mockResolvedValue(undefined)
+    expect(usersQueriesService.removeGroupMembers).toHaveBeenCalledWith('1', ['9'], groupTransaction)
+    usersQueriesService.removeGroupMembers = vi.fn().mockResolvedValue(undefined)
     usersManager.getGroup = vi.fn().mockResolvedValue({
       id: '1',
       type: MEMBER_TYPE.PGROUP,
@@ -1099,7 +1108,7 @@ describe(UsersManager.name, () => {
       ]
     })
     await expect(usersManager.removeUserFromGroup(userTest, '1', '9')).resolves.toBeUndefined()
-    expect(usersQueriesService.updateGroupMembers).toHaveBeenCalledWith('1', { remove: ['9'] })
+    expect(usersQueriesService.removeGroupMembers).toHaveBeenCalledWith('1', ['9'], groupTransaction)
   })
 
   it('leave/delete personal group', async () => {
@@ -1124,10 +1133,10 @@ describe(UsersManager.name, () => {
       ]
     })
     const lSpy = vi.spyOn((usersManager as any)['logger'], 'log').mockImplementation(() => undefined as any)
-    usersQueriesService.updateGroupMembers = vi.fn().mockResolvedValue(undefined)
+    usersQueriesService.removeGroupMembers = vi.fn().mockResolvedValue(undefined)
     await expect(usersManager.leavePersonalGroup(userTest, '1')).resolves.toBeUndefined()
     expect(lSpy).toHaveBeenCalledWith(expect.objectContaining({ msg: expect.stringMatching(/has left group/) }))
-    usersQueriesService.updateGroupMembers = vi.fn().mockRejectedValue(new Error('DB'))
+    usersQueriesService.removeGroupMembers = vi.fn().mockRejectedValue(new Error('DB'))
     await expect(usersManager.leavePersonalGroup(userTest, '1')).rejects.toThrow('DB')
     usersQueriesService.getGroupWithMembers = vi.fn().mockResolvedValue({
       id: '1',
@@ -1137,7 +1146,7 @@ describe(UsersManager.name, () => {
         { id: '9', groupRole: USER_GROUP_ROLE.MANAGER }
       ]
     })
-    usersQueriesService.updateGroupMembers = vi.fn().mockResolvedValue(undefined)
+    usersQueriesService.removeGroupMembers = vi.fn().mockResolvedValue(undefined)
     await expect(usersManager.leavePersonalGroup(userTest, '1')).resolves.toBeUndefined()
 
     usersQueriesService.canDeletePersonalGroup = vi.fn().mockResolvedValue(false)

@@ -3,6 +3,7 @@ import { Test, TestingModule } from '@nestjs/testing'
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
+import { ACTION } from '../../../common/constants.js'
 import { createCacheKeySlug } from '../../../common/shared.js'
 import { Cache } from '../../../infrastructure/cache/cache.service.js'
 import { DB_TOKEN_PROVIDER } from '../../../infrastructure/database/constants.js'
@@ -11,17 +12,27 @@ import { FilesQueries } from '../../files/core/services/files-queries.service.js
 import { removeFiles } from '../../files/core/utils/files.js'
 import { LinksQueries } from '../../links/services/links-queries.service.js'
 import { NotificationsManager } from '../../notifications/services/notifications-manager.service.js'
+import type { SharePermissionTransaction } from '../../shares/interfaces/share-permissions.interface.js'
 import { SharesManager } from '../../shares/services/shares-manager.service.js'
 import { SharesQueries } from '../../shares/services/shares-queries.service.js'
 import { MEMBER_TYPE } from '../../users/constants/member.js'
-import { USER_PERMISSION } from '../../users/constants/user.js'
+import { USER_PERMISSION, USER_ROLE } from '../../users/constants/user.js'
 import { UserModel } from '../../users/models/user.model.js'
 import { UsersQueries } from '../../users/services/users-queries.service.js'
 import { generateUserTest } from '../../users/utils/test.js'
-import { SPACE_ALIAS, SPACE_ALL_OPERATIONS, SPACE_OPERATION, SPACE_PERMS_SEP, SPACE_PERSONAL, SPACE_REPOSITORY } from '../constants/spaces.js'
+import {
+  SPACE_ALIAS,
+  SPACE_ALL_OPERATIONS,
+  SPACE_OPERATION,
+  SPACE_PERMS_SEP,
+  SPACE_PERSONAL,
+  SPACE_REPOSITORY,
+  SPACE_ROLE
+} from '../constants/spaces.js'
 import { createOrUpdateSpaceSchema, spaceMemberSchema } from '../dto/create-or-update-space.dto.js'
 import { spaceRootFileSchema } from '../dto/space-roots.dto.js'
 import { SpaceEnv } from '../models/space-env.model.js'
+import { SpaceProps } from '../models/space-props.model.js'
 import { SpaceModel } from '../models/space.model.js'
 import { IsRealPathIsDirAndExists } from '../utils/paths.js'
 import { SpacesManager } from './spaces-manager.service.js'
@@ -31,6 +42,7 @@ import { FilesQuotaManager } from '../../files/quota/services/files-quota-manage
 describe(SpacesManager.name, () => {
   let spacesManager: SpacesManager
   let spacesQueries: SpacesQueries
+  let sharesManager: SharesManager
   let userTest: UserModel
   const spaceAlias = 'project'
   const tmpDir = os.tmpdir()
@@ -46,12 +58,18 @@ describe(SpacesManager.name, () => {
             select: vi.fn().mockReturnThis(),
             from: vi.fn().mockReturnThis(),
             where: vi.fn().mockReturnThis(),
-            limit: vi.fn().mockResolvedValue([{ versionsEnabled: false }])
+            limit: vi.fn().mockResolvedValue([{ versionsEnabled: false }]),
+            transaction: vi.fn()
           }
         },
         {
           provide: Cache,
-          useValue: { genSlugKey: (...args: unknown[]) => createCacheKeySlug(args), get: () => undefined, set: setCache }
+          useValue: {
+            genSlugKey: (...args: unknown[]) => createCacheKeySlug(args),
+            get: () => undefined,
+            set: setCache,
+            del: vi.fn().mockResolvedValue(true)
+          }
         },
         {
           provide: NotificationsManager,
@@ -74,6 +92,7 @@ describe(SpacesManager.name, () => {
     module.useLogger(['fatal'])
     spacesManager = module.get<SpacesManager>(SpacesManager)
     spacesQueries = module.get<SpacesQueries>(SpacesQueries)
+    sharesManager = module.get<SharesManager>(SharesManager)
     userTest = new UserModel(generateUserTest())
   })
 
@@ -109,6 +128,116 @@ describe(SpacesManager.name, () => {
       vi.spyOn(spacesManager, 'spaceEnv').mockResolvedValueOnce(share)
 
       await expect(spacesManager.resolveAccessibleSpace(user, shareSegments)).resolves.toBe(share)
+    })
+  })
+
+  describe('captureSpaceGroupRevocation', () => {
+    afterEach(() => vi.restoreAllMocks())
+
+    it('removes only the anchors and share branches that lose their last grant', async () => {
+      const space = { id: '100', alias: spaceAlias, name: 'Project' }
+      const users = ['42', '43', '44']
+      const memberships = [
+        { userId: '42', groupId: '50' },
+        { userId: '43', groupId: '50' },
+        { userId: '44', groupId: '51' }
+      ]
+      const tx = {} as SharePermissionTransaction['tx']
+      const transaction: SharePermissionTransaction = { tx, shareCache: { aliases: new Set(), identities: false }, afterCommit: [] }
+      const notify = vi.fn().mockResolvedValue(undefined)
+      const manager = new SpacesManager(spacesQueries, spacesManager['usersQueries'], sharesManager, spacesManager['filesQuotaManager'], {
+        create: notify
+      } as unknown as NotificationsManager)
+      vi.spyOn(spacesQueries, 'spaceGroupGrants').mockResolvedValueOnce([
+        { space, groupId: '50', permissions: [SPACE_OPERATION.ADD, SPACE_OPERATION.MODIFY].join(SPACE_PERMS_SEP) },
+        { space, groupId: '51', permissions: SPACE_OPERATION.DELETE }
+      ])
+      const remainingGrants = vi
+        .spyOn(spacesQueries, 'spaceUserGrants')
+        .mockResolvedValueOnce([
+          spaceMemberSchema.parse({ id: '43', type: MEMBER_TYPE.USER, permissions: SPACE_OPERATION.MODIFY }),
+          spaceMemberSchema.parse({ id: '44', type: MEMBER_TYPE.USER, spaceRole: SPACE_ROLE.IS_MANAGER })
+        ])
+      vi.spyOn(spacesQueries, 'getSpaceRoots').mockResolvedValueOnce(
+        users.map((id) => ({ id, alias: `root-${id}`, name: `Root ${id}`, permissions: '', owner: { id }, file: null }))
+      )
+      const removeRootShares = vi.spyOn(sharesManager, 'removeSharesFromSpaceRoot').mockResolvedValue(undefined)
+      const removeRoot = vi.spyOn(spacesQueries, 'removeRoot').mockResolvedValue(true)
+      const updateShares = vi.spyOn(sharesManager, 'updateSharesFromSpace').mockResolvedValue(undefined)
+      const clearMemberCaches = vi.spyOn(spacesQueries, 'clearSpaceMemberCaches').mockResolvedValue(undefined)
+      const clearRootPermissions = vi.spyOn(spacesQueries, 'clearCachePermissionEntries').mockResolvedValue(undefined)
+      vi.spyOn(spacesQueries, 'getSpaceMemberIds').mockResolvedValue({ userIds: ['43'], groupIds: ['52'] })
+      vi.spyOn(spacesManager['usersQueries'], 'allUserIdsFromGroupsAndSubGroups').mockResolvedValueOnce(['44', '45'])
+      const groupMembers = vi.spyOn(spacesManager['usersQueries'], 'groupMemberships').mockResolvedValueOnce([{ groupId: '52', userId: '44' }])
+
+      const revoke = await manager.captureSpaceGroupRevocation(memberships, transaction)
+
+      expect(remainingGrants).not.toHaveBeenCalled()
+
+      await revoke()
+
+      expect(removeRootShares).toHaveBeenCalledExactlyOnceWith(space.id, '42', transaction, { branchOwnerAction: ACTION.DELETE })
+      expect(removeRoot).toHaveBeenCalledExactlyOnceWith(space.id, '42', tx)
+      expect(updateShares).toHaveBeenCalledExactlyOnceWith(
+        space.id,
+        { usersWithoutAccess: new Set(['42']), reducedPermissions: [{ ids: ['43'], rmPermissions: [SPACE_OPERATION.ADD] }] },
+        transaction
+      )
+      expect(clearMemberCaches).not.toHaveBeenCalled()
+      expect(clearRootPermissions).not.toHaveBeenCalled()
+      expect(notify).not.toHaveBeenCalled()
+
+      await Promise.all(transaction.afterCommit.map((effect) => effect()))
+
+      expect(clearMemberCaches).toHaveBeenCalledExactlyOnceWith('*', users)
+      expect(clearRootPermissions).toHaveBeenCalledExactlyOnceWith(space.alias)
+      expect(groupMembers).toHaveBeenCalledExactlyOnceWith(['52'])
+      expect(notify).toHaveBeenCalledExactlyOnceWith(['44', '43'], expect.objectContaining({ element: 'Root 42' }), expect.anything())
+    })
+  })
+
+  describe('updateRoots', () => {
+    afterEach(() => vi.restoreAllMocks())
+
+    it('ignores an unavailable external root without file metadata', async () => {
+      const admin = new UserModel({ ...generateUserTest(), role: USER_ROLE.ADMINISTRATOR })
+      const space = new SpaceProps({ id: '42', alias: spaceAlias, name: 'Project' })
+      const externalPath = path.join(tmpDir, 'unavailable-space-root')
+      const { roots } = createOrUpdateSpaceSchema.parse({
+        name: space.name,
+        managers: [{ id: userTest.id, type: MEMBER_TYPE.USER }],
+        roots: [{ id: '', alias: 'external', name: 'External', externalPath, permissions: SPACE_OPERATION.MODIFY }]
+      })
+      vi.spyOn(fs, 'access').mockRejectedValueOnce(new Error('External root unavailable'))
+
+      await expect(spacesManager['validateNewRoots'](admin, space, [], roots!, [], [])).resolves.toEqual([])
+    })
+
+    it('removes anchors before external roots and invalidates their permissions after commit', async () => {
+      const external = { id: '10', alias: 'external', name: 'External', permissions: '', externalPath: tmpDir, file: null }
+      const anchor = { id: '11', alias: 'anchor', name: 'Anchor', permissions: '', file: { id: '15', path: 'moved' } }
+      const space = new SpaceProps({ id: '42', alias: spaceAlias, name: 'Project', roots: [external, anchor] })
+      const tx = {} as SharePermissionTransaction['tx']
+      const commit = vi.fn()
+      const transaction = vi.spyOn(sharesManager['db'], 'transaction').mockImplementationOnce(async (work) => {
+        const result = await work(tx)
+        commit()
+        return result
+      })
+      vi.spyOn(sharesManager, 'removeSharesFromSpaceRoot').mockResolvedValue(undefined)
+      const removeRoot = vi.spyOn(spacesQueries, 'removeRoot').mockResolvedValue(true)
+      const purge = vi.spyOn(spacesQueries, 'clearCachePermissionEntries').mockResolvedValue(undefined)
+      vi.spyOn(spacesQueries, 'getSpaceMemberIds').mockResolvedValue({ userIds: [], groupIds: [] })
+
+      await spacesManager['updateRoots'](userTest, space, space.roots, [], [external.alias, anchor.alias])
+
+      expect(transaction).toHaveBeenCalledOnce()
+      expect(removeRoot.mock.calls).toEqual([
+        [space.id, anchor.id, tx],
+        [space.id, external.id, tx]
+      ])
+      expect(purge).toHaveBeenCalledExactlyOnceWith(space.alias)
+      expect(commit).toHaveBeenCalledBefore(purge)
     })
   })
 
@@ -284,6 +413,90 @@ describe(SpacesManager.name, () => {
     await expect(spacesManager.listSpaceShares(userTest, '10')).rejects.toEqual(new HttpException('Unauthorized', HttpStatus.FORBIDDEN))
   })
 
+  describe('createSpace', () => {
+    afterEach(() => {
+      vi.restoreAllMocks()
+    })
+
+    it('does not commit the space or create its directories when the initial group lookup fails', async () => {
+      const admin = new UserModel({ ...generateUserTest(), role: USER_ROLE.ADMINISTRATOR })
+      const input = createOrUpdateSpaceSchema.parse({
+        name: 'New project',
+        managers: [{ id: userTest.id, type: MEMBER_TYPE.USER }],
+        members: [{ id: '61', type: MEMBER_TYPE.GROUP }]
+      })
+      const write = vi
+        .fn()
+        .mockResolvedValueOnce([{ insertId: '42' }])
+        .mockResolvedValue([{ affectedRows: 1 }])
+      const tx = { insert: vi.fn().mockReturnValue({ values: write }) } as unknown as SharePermissionTransaction['tx']
+      const commit = vi.fn()
+      vi.spyOn(sharesManager['db'], 'transaction').mockImplementationOnce(async (work) => {
+        const result = await work(tx)
+        commit()
+        return result
+      })
+      vi.spyOn(spacesManager['usersQueries'], 'usersHaveRole').mockResolvedValueOnce(true)
+      vi.spyOn(spacesManager['usersQueries'], 'usersWhitelist').mockResolvedValueOnce([userTest.id])
+      vi.spyOn(spacesManager['usersQueries'], 'groupsWhitelist').mockResolvedValueOnce(['61'])
+      const groupMemberships = vi.spyOn(spacesManager['usersQueries'], 'groupMemberships').mockRejectedValueOnce(new Error('Group lookup failed'))
+      vi.spyOn(spacesQueries, 'spaceExistsForAlias').mockResolvedValueOnce(undefined)
+      const makePaths = vi.spyOn(SpaceModel, 'makePaths').mockResolvedValueOnce(undefined)
+
+      await expect(spacesManager.createSpace(admin, input)).rejects.toMatchObject({
+        status: HttpStatus.INTERNAL_SERVER_ERROR,
+        message: 'Unable to create space'
+      })
+
+      expect(groupMemberships).toHaveBeenCalledExactlyOnceWith(['61'], undefined, tx)
+      expect(commit).not.toHaveBeenCalled()
+      expect(makePaths).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('deleteSpace', () => {
+    afterEach(() => {
+      vi.restoreAllMocks()
+    })
+
+    it('should await permission cache invalidation after permanently deleting the space', async () => {
+      const admin = new UserModel({ ...generateUserTest(), role: USER_ROLE.ADMINISTRATOR })
+      const space = new SpaceProps({ id: '42', alias: spaceAlias, name: 'Project' })
+      vi.spyOn(spacesQueries, 'getSpaceAsAdminOrManager').mockResolvedValueOnce(space)
+      vi.spyOn(spacesQueries, 'getSpaceMemberIds').mockResolvedValueOnce({ groupIds: [], userIds: [] })
+      vi.spyOn(sharesManager, 'deleteAllLinkMembers').mockResolvedValueOnce(undefined)
+      const removeShares = vi.spyOn(sharesManager, 'removeSharesFromSpace').mockResolvedValueOnce(undefined)
+      vi.spyOn(fs, 'access').mockRejectedValueOnce(new Error('Space directory does not exist'))
+
+      const tx = {} as SharePermissionTransaction['tx']
+      let finishInvalidation!: () => void
+      const deleteRecord = vi.spyOn(spacesQueries, 'deleteSpace').mockResolvedValueOnce(true)
+      const invalidate = vi
+        .spyOn(spacesQueries, 'clearCachePermissions')
+        .mockReturnValueOnce(new Promise<void>((resolve) => (finishInvalidation = resolve)))
+      vi.spyOn(sharesManager['db'], 'transaction').mockImplementationOnce(async (work) => {
+        const result = await work(tx)
+        expect(removeShares).toHaveBeenCalledBefore(deleteRecord)
+        expect(deleteRecord).toHaveBeenCalledExactlyOnceWith(space.id, true, tx)
+        expect(invalidate).not.toHaveBeenCalled()
+        return result
+      })
+      let completed = false
+      const deletion = spacesManager.deleteSpace(admin, space.id, { deleteNow: true }).then(() => {
+        completed = true
+      })
+
+      try {
+        await Promise.race([deletion, new Promise<void>((resolve) => setImmediate(resolve))])
+        expect(invalidate).toHaveBeenCalledExactlyOnceWith(space.alias)
+        expect(completed).toBe(false)
+      } finally {
+        finishInvalidation()
+        await deletion
+      }
+    })
+  })
+
   describe('alias generation', () => {
     const currentSpaceId = '42'
     const currentRootId = '24'
@@ -293,6 +506,13 @@ describe(SpacesManager.name, () => {
 
     afterEach(() => {
       vi.restoreAllMocks()
+    })
+
+    it('skips an alias whose old space directory is still on disk', async () => {
+      vi.spyOn(spacesQueries, 'spaceExistsForAlias').mockResolvedValue(undefined)
+      vi.spyOn(fs, 'access').mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('Directory not found'))
+
+      await expect(spacesManager['uniqueSpaceAlias']('Project')).resolves.toBe('project-1')
     })
 
     it('should normalize the renamed space name and numeric suffix before checking availability', async () => {

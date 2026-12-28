@@ -13,10 +13,13 @@ import { HTTP_METHOD } from '../../../applications.constants.js'
 import { NOTIFICATION_APP, NOTIFICATION_APP_EVENT } from '../../../notifications/constants/notifications.js'
 import { NotificationContent } from '../../../notifications/interfaces/notification-properties.interface.js'
 import { NotificationsManager } from '../../../notifications/services/notifications-manager.service.js'
+import { SharesManager } from '../../../shares/services/shares-manager.service.js'
+import { SharesQueries } from '../../../shares/services/shares-queries.service.js'
 import { SPACE_OPERATION } from '../../../spaces/constants/spaces.js'
 import { FastifySpaceRequest } from '../../../spaces/interfaces/space-request.interface.js'
 import type { SpaceEnv } from '../../../spaces/models/space-env.model.js'
 import { SpacesManager } from '../../../spaces/services/spaces-manager.service.js'
+import { SpacesQueries } from '../../../spaces/services/spaces-queries.service.js'
 import {
   effectiveRootPathFromSpace,
   ensureTemporaryRootFromSpace,
@@ -52,6 +55,7 @@ import {
   fileName,
   filePathIdentity,
   fileSize,
+  fileStats,
   getMimeType,
   isInternalStorageEntry,
   isInternalStoragePath,
@@ -100,7 +104,10 @@ export class FilesManager {
     private readonly notificationsManager: NotificationsManager,
     public readonly filesLockManager: FilesLockManager,
     private readonly filesTasksTransfer: FilesTasksTransfer,
-    private readonly filesVersions: FilesVersions
+    private readonly filesVersions: FilesVersions,
+    private readonly sharesQueries: SharesQueries,
+    private readonly spacesQueries: SpacesQueries,
+    private readonly sharesManager: SharesManager
   ) {}
 
   sendFileFromSpace(space: SpaceEnv, downloadName = ''): SendFile {
@@ -530,6 +537,10 @@ export class FilesManager {
           })
         : undefined
 
+    const { shareAliases, spaceAliases } = isMove
+      ? await this.sharesQueries.permissionAliasesForFile(srcSpace.dbFile, isDir)
+      : { shareAliases: [], spaceAliases: [] }
+
     if (!destinationParentExists) {
       try {
         await this.filesVersions.createDirectoryWithHistory(user, dstSpace, destinationParentPath)
@@ -577,6 +588,7 @@ export class FilesManager {
       }
       // A published cross-device destination is authoritative even if the obsolete source could not be removed.
       await this.filesQueries.moveFiles(srcSpace.dbFile, dstSpace.dbFile, isDir)
+      await this.clearFilePermissionEntries(shareAliases, spaceAliases)
       if (sourceCleanupError) {
         this.logSourceCleanupError(sourceCleanupError)
         throw useTaskTransfer ? sourceCleanupError : sourceCleanupError.cause
@@ -651,7 +663,6 @@ export class FilesManager {
       })
       return this.emptyTrash(user, space, dav)
     }
-    const isTaskContext = Boolean(space.task?.cacheKey)
     if (!(await isPathExists(space.realPath))) {
       throw new FileError(HttpStatus.NOT_FOUND, 'Location not found')
     }
@@ -665,79 +676,68 @@ export class FilesManager {
       includeExact: !options?.preserveExactLocks,
       includeDescendants: isDir
     })
-    // file system deletion
-    let forceDeleteInDB = false
-    let sourceCleanupError: SourceCleanupError | undefined
-    let trashDbFile: FileDBProps | undefined
-    if (space.inTrashRepository) {
-      await this.filesVersions.removeWithHistory({ user, space }, () => removeFiles(space.realPath))
+    const trashTarget = space.inTrashRepository ? null : trashTargetFromSpace(user, space)
+    if (space.inTrashRepository || trashTarget?.mode === 'permanent') {
+      await this.filesVersions.removeWithHistory({ user, space }, () =>
+        this.deletePermanentFileRecords(space.dbFile, isDir, () => removeFiles(space.realPath))
+      )
       FileEvent.emit('event', { user, space, action: ACTION.DELETE_PERMANENTLY, rPath: space.realPath })
-    } else {
-      const trashTarget = trashTargetFromSpace(user, space)
-      if (!trashTarget) {
-        this.logger.error({
-          tag: this.delete.name,
-          msg: `Unable to resolve trash target for space - *${space.alias}* (${space.id}) : refusing to delete : ${space.realPath}`
-        })
-        throw new FileError(HttpStatus.INTERNAL_SERVER_ERROR, 'Unable to resolve trash target')
-      }
-      if (trashTarget.mode === 'trash') {
-        const trashRelativePath = trashRelativePathFromSpace(space)
-        let destinationDbFile: FileDBProps = { ...trashTarget.dbScope, path: trashRelativePath }
-        const trashDir = path.join(trashTarget.path, dirName(trashRelativePath))
-        let trashFile = path.join(trashDir, fileName(space.realPath))
-        if (!(await isPathExists(trashDir))) {
-          await makeDir(trashDir, true)
-        }
-        // During an overwrite from trash, this path can be the active copy/move source.
-        // Keep that source stable and archive the overwritten destination under a dated name instead.
-        if (options?.protectedTrashPath && (await this.isSameTrashEntry(options.protectedTrashPath, trashFile))) {
-          const datedDestination = await uniqueDatedFilePath(trashFile, isDir)
-          trashFile = datedDestination.path
-          destinationDbFile = { ...destinationDbFile, path: path.join(dirName(destinationDbFile.path), fileName(trashFile)) }
-        }
-        trashDbFile = destinationDbFile
-        sourceCleanupError = await this.filesVersions.moveWithHistory(
-          user,
-          { scope: space, path: space.realPath },
-          { scope: destinationDbFile, path: trashFile },
-          async (observeCopy) => {
-            if (isTaskContext) {
-              return this.filesTasksTransfer.delete(
-                user.id,
-                space,
-                trashFile,
-                trashTarget.temporaryRoot,
-                isDir,
-                signal,
-                () => this.moveExistingTrashFile(user, trashFile, destinationDbFile),
-                observeCopy
-              )
-            }
-            await this.moveExistingTrashFile(user, trashFile, destinationDbFile)
-            return moveFilesWithCleanup(space.realPath, trashFile, true, observeCopy)
-          }
-        )
-        // emit an event for the file or directory moved to the trash
-        // space keeps its original path and rPath is its new trash path
-        FileEvent.emit('event', { user, space, action: ACTION.DELETE, rPath: trashFile })
-      } else if (trashTarget.mode === 'permanent') {
-        forceDeleteInDB = true
-        await this.filesVersions.removeWithHistory({ user, space }, () => removeFiles(space.realPath))
-        // emit file event
-        FileEvent.emit('event', { user, space, action: ACTION.DELETE_PERMANENTLY, rPath: space.realPath })
-      } else {
-        throw new FileError(HttpStatus.INTERNAL_SERVER_ERROR, 'Unsupported trash target mode')
-      }
+      await lockCleanup.remove()
+      return
     }
+
+    if (!trashTarget) {
+      this.logger.error({
+        tag: this.delete.name,
+        msg: `Unable to resolve trash target for space - *${space.alias}* (${space.id}) : refusing to delete : ${space.realPath}`
+      })
+      throw new FileError(HttpStatus.INTERNAL_SERVER_ERROR, 'Unable to resolve trash target')
+    }
+    const { shareAliases, spaceAliases } = await this.sharesQueries.permissionAliasesForFile(space.dbFile, isDir)
+    const trashRelativePath = trashRelativePathFromSpace(space)
+    let destinationDbFile: FileDBProps = { ...trashTarget.dbScope, path: trashRelativePath }
+    const trashDir = path.join(trashTarget.path, dirName(trashRelativePath))
+    let trashFile = path.join(trashDir, fileName(space.realPath))
+    if (!(await isPathExists(trashDir))) {
+      await makeDir(trashDir, true)
+    }
+    // During an overwrite from trash, this path can be the active copy/move source.
+    // Keep that source stable and archive the overwritten destination under a dated name instead.
+    if (options?.protectedTrashPath && (await this.isSameTrashEntry(options.protectedTrashPath, trashFile))) {
+      const datedDestination = await uniqueDatedFilePath(trashFile, isDir)
+      trashFile = datedDestination.path
+      destinationDbFile = { ...destinationDbFile, path: path.join(dirName(destinationDbFile.path), fileName(trashFile)) }
+    }
+    const isTaskContext = Boolean(space.task?.cacheKey)
+    const sourceCleanupError = await this.filesVersions.moveWithHistory(
+      user,
+      { scope: space, path: space.realPath },
+      { scope: destinationDbFile, path: trashFile },
+      async (observeCopy) => {
+        if (isTaskContext) {
+          return this.filesTasksTransfer.delete(
+            user.id,
+            space,
+            trashFile,
+            trashTarget.temporaryRoot,
+            isDir,
+            signal,
+            () => this.moveExistingTrashFile(user, trashFile, destinationDbFile, trashTarget.path),
+            observeCopy
+          )
+        }
+        await this.moveExistingTrashFile(user, trashFile, destinationDbFile, trashTarget.path)
+        return moveFilesWithCleanup(space.realPath, trashFile, true, observeCopy)
+      }
+    )
+    // space keeps its original path and rPath is its new trash path
+    FileEvent.emit('event', { user, space, action: ACTION.DELETE, rPath: trashFile })
     // Only remove the lock incarnations captured before the filesystem mutation.
     await lockCleanup.remove()
     // Keep the database aligned with the completed filesystem operation before reporting a residual source.
-    if (trashDbFile) {
-      await this.filesQueries.moveFiles(space.dbFile, trashDbFile, isDir)
-    } else {
-      await this.filesQueries.deleteFiles(space.dbFile, isDir, forceDeleteInDB)
-    }
+    await this.filesQueries.moveFiles(space.dbFile, destinationDbFile, isDir)
+    // An overwrite can publish new content at this path as soon as deletion returns.
+    await this.clearFilePermissionEntries(shareAliases, spaceAliases)
     if (sourceCleanupError) {
       this.logSourceCleanupError(sourceCleanupError)
       throw isTaskContext ? sourceCleanupError : sourceCleanupError.cause
@@ -1010,14 +1010,52 @@ export class FilesManager {
     }
   }
 
-  private async moveExistingTrashFile(user: UserModel, trashFile: string, trashFileDB: FileDBProps): Promise<void> {
-    if (!(await isPathExists(trashFile))) return
-    const dstTrash = await uniqueDatedFilePath(trashFile)
+  private async moveExistingTrashFile(user: UserModel, trashFile: string, trashFileDB: FileDBProps, trashRoot: string): Promise<void> {
+    const targetExists = await isPathExists(trashFile)
+    const trashStats = targetExists ? undefined : await fileStats(trashFile)
+    if (!targetExists && !trashStats) {
+      // Older retention runs could remove a file while leaving grants attached to this path.
+      await this.purgeMissingTrashFileRecords(trashRoot, trashFileDB)
+      return
+    }
+    const dstTrash = await uniqueDatedFilePath(trashFile, trashStats?.isSymbolicLink() ? false : undefined)
     const dstTrashFileDB: FileDBProps = { ...trashFileDB, path: path.join(dirName(trashFileDB.path), fileName(dstTrash.path)) }
+    if (await fileStats(dstTrash.path)) throw new FileError(HttpStatus.CONFLICT, 'The trash destination already exists')
+    await this.purgeMissingTrashFileRecords(trashRoot, dstTrashFileDB)
+    const { shareAliases, spaceAliases } = await this.sharesQueries.permissionAliasesForFile(trashFileDB, dstTrash.isDir)
     await this.filesVersions.moveWithHistory(user, { scope: trashFileDB, path: trashFile }, { scope: dstTrashFileDB, path: dstTrash.path }, () =>
       moveFiles(trashFile, dstTrash.path)
     )
     await this.filesQueries.moveFiles(trashFileDB, dstTrashFileDB, dstTrash.isDir)
+    await this.clearFilePermissionEntries(shareAliases, spaceAliases)
+  }
+
+  private async purgeMissingTrashFileRecords(trashRoot: string, dbFile: FileDBProps): Promise<void> {
+    const missingIds: string[] = []
+    // The SQL path match ignores case, so check the spelling stored with each record.
+    for (const file of await this.filesQueries.selectFileLocations(dbFile)) {
+      if (!(await fileStats(path.join(trashRoot, file.path, file.name)))) missingIds.push(file.id)
+    }
+    if (missingIds.length) await this.deletePermanentFileRecords(dbFile, undefined, undefined, missingIds)
+  }
+
+  async deletePermanentFileRecords(dbFile: FileDBProps, isDir?: boolean, removeFile?: () => Promise<void>, fileIds?: string[]): Promise<void> {
+    await this.sharesManager.inPermissionTransaction(async (transaction) => {
+      // Remove the shares first so deleting their backing files cannot exceed InnoDB's cascade depth.
+      const spaceAliases = await this.sharesManager.removeSharesFromFile(dbFile, isDir, transaction, fileIds)
+      await this.filesQueries.deleteFiles(dbFile, isDir, transaction.tx, fileIds)
+      // A file that could not be removed must keep its references for a later restore or retry.
+      if (removeFile) await removeFile()
+      if (spaceAliases.length) transaction.afterCommit.push(() => this.clearFilePermissionEntries([], spaceAliases))
+    })
+  }
+
+  private async clearFilePermissionEntries(shareAliases: string[], spaceAliases: string[]): Promise<void> {
+    // Shares and anchored roots cache the file location along with its permissions.
+    await Promise.all([
+      shareAliases.length && this.sharesQueries.clearCachePermissionEntries(shareAliases),
+      ...spaceAliases.map((alias) => this.spacesQueries.clearCachePermissionEntries(alias))
+    ])
   }
 
   private async emptyTrash(user: UserModel, space: SpaceEnv, dav?: { lockTokens: string[] }): Promise<void> {

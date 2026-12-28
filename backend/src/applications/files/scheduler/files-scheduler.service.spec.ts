@@ -3,6 +3,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
+import { configuration } from '../../../configuration/config.environment.js'
 import { USER_ROLE } from '../../users/constants/user.js'
 import { UserModel } from '../../users/models/user.model.js'
 import { TEMPORARY_PATH } from '../core/constants/files.js'
@@ -14,12 +15,14 @@ import { FilesScheduler } from './files-scheduler.service.js'
 describe(FilesScheduler.name, () => {
   Logger.overrideLogger(['fatal'])
 
+  const originalLinksPath = configuration.applications.files.linksPath
   let cache: {
     keys: ReturnType<typeof vi.fn>
     mget: ReturnType<typeof vi.fn>
   }
   let service: FilesScheduler
   let temporaryPath: string
+  let linksPath: string
 
   beforeEach(async () => {
     vi.clearAllMocks()
@@ -39,18 +42,78 @@ describe(FilesScheduler.name, () => {
       {} as any
     )
     temporaryPath = await fs.mkdtemp(path.join(os.tmpdir(), 'files-scheduler-'))
+    linksPath = path.join(temporaryPath, 'links')
+    configuration.applications.files.linksPath = linksPath
   })
 
   afterEach(async () => {
+    configuration.applications.files.linksPath = originalLinksPath
     await fs.rm(temporaryPath, { recursive: true, force: true })
   })
 
+  describe('orphan link homes', () => {
+    let readAccounts: ReturnType<typeof vi.fn>
+
+    beforeEach(() => {
+      readAccounts = vi.fn().mockResolvedValue([])
+      Object.assign(service as any, {
+        db: { select: vi.fn().mockReturnValue({ from: readAccounts }) },
+        spacesQueries: { spacesQuotaPaths: vi.fn().mockResolvedValue([]) },
+        sharesQueries: { sharesQuotaExternalPaths: vi.fn().mockResolvedValue([]) }
+      })
+    })
+
+    it('removes only orphan link homes with valid IDs', async () => {
+      const preservedDirectories = ['7', '8', '01', '18446744073709551616', 'manual']
+      const orphanPath = path.join(linksPath, '9', 'tmp')
+      const symlinkTarget = path.join(temporaryPath, 'outside')
+      await Promise.all([
+        ...preservedDirectories.map((name) => fs.mkdir(path.join(linksPath, name), { recursive: true })),
+        fs.mkdir(orphanPath, { recursive: true }),
+        fs.mkdir(symlinkTarget)
+      ])
+      const sentinel = path.join(symlinkTarget, 'archive.zip')
+      await fs.writeFile(sentinel, 'keep')
+      await fs.writeFile(path.join(orphanPath, 'archive.zip'), 'remove')
+      await fs.symlink(symlinkTarget, path.join(linksPath, '10'), 'dir')
+      await fs.writeFile(path.join(linksPath, '11'), 'keep')
+      readAccounts.mockResolvedValue([
+        { id: '7', role: USER_ROLE.LINK },
+        { id: '8', login: 'alice', role: USER_ROLE.USER }
+      ])
+      await service.cleanupUserTmpFiles()
+
+      expect(new Set(await fs.readdir(linksPath))).toEqual(new Set([...preservedDirectories, '10', '11']))
+      await expect(fs.readFile(sentinel, 'utf8')).resolves.toBe('keep')
+    })
+
+    it('preserves every directory when the account lookup fails and retries on the next pass', async () => {
+      const orphanPath = path.join(linksPath, '7')
+      await fs.mkdir(orphanPath, { recursive: true })
+      readAccounts.mockRejectedValueOnce(new Error('Database unavailable'))
+
+      await service.cleanupUserTmpFiles()
+      await expect(fs.readdir(linksPath)).resolves.toEqual(['7'])
+
+      await service.cleanupUserTmpFiles()
+      await expect(fs.readdir(linksPath)).resolves.toEqual([])
+    })
+  })
+
   it('skips overlapping temporary cleanup and allows the next pass', async () => {
+    let startAccountLookup!: () => void
+    const accountLookupStarted = new Promise<void>((resolve) => (startAccountLookup = resolve))
     let finishDiscovery!: () => void
     const discovery = new Promise<[]>((resolve) => {
       finishDiscovery = () => resolve([])
     })
-    const from = vi.fn().mockReturnValueOnce(discovery).mockResolvedValue([])
+    const from = vi
+      .fn()
+      .mockImplementationOnce(() => {
+        startAccountLookup()
+        return discovery
+      })
+      .mockResolvedValue([])
     Object.assign(service as any, {
       db: { select: vi.fn().mockReturnValue({ from }) },
       spacesQueries: { spacesQuotaPaths: vi.fn().mockResolvedValue([]) },
@@ -59,6 +122,7 @@ describe(FilesScheduler.name, () => {
 
     const running = service.cleanupUserTmpFiles()
     try {
+      await Promise.race([accountLookupStarted, running])
       await service.cleanupUserTmpFiles()
       expect(from).toHaveBeenCalledTimes(1)
     } finally {

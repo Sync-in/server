@@ -1,6 +1,7 @@
 import { Logger } from '@nestjs/common'
 import { MySqlDialect } from 'drizzle-orm/mysql-core'
 import { CACHE_AUTH_WEBDAV_PREFIX } from '../../../authentication/constants/cache.js'
+import { createCacheKeySlug } from '../../../common/shared.js'
 import type { Cache } from '../../../infrastructure/cache/cache.service.js'
 import { DB_SEARCH_COLLATION } from '../../../infrastructure/database/constants.js'
 import type { DBSchema } from '../../../infrastructure/database/interfaces/database.interface.js'
@@ -51,6 +52,46 @@ describe(`${UsersQueries.name}.from`, () => {
     await usersQueries.from(userId, loginOrEmail)
 
     expect(execute).toHaveBeenCalledWith(params)
+  })
+})
+
+describe(`${UsersQueries.name} access caches`, () => {
+  const cacheWithKeys = (storedKeys: string[]) => ({
+    genSlugKey: (...args: unknown[]) => createCacheKeySlug(args),
+    keys: vi.fn(async (pattern: string) => storedKeys.filter((key) => key.startsWith(pattern.slice(0, -1)))),
+    mdel: vi.fn<Cache['mdel']>().mockResolvedValue(true)
+  })
+
+  it('scans each whitelist once for a group and deletes only its members’ keys', async () => {
+    const memberKeys = ['usersqueries:userswhitelist:42', 'usersqueries:userswhitelist:42:2', 'usersqueries:groupswhitelist:100:1:0']
+    const cache = cacheWithKeys([...memberKeys, 'usersqueries:userswhitelist:420', 'usersqueries:groupswhitelist:101'])
+    const usersQueries = new UsersQueries({} as DBSchema, cache as unknown as Cache)
+
+    await usersQueries.clearWhiteListCaches(Array.from({ length: 100 }, (_, index) => String(index + 1)))
+
+    expect(cache.keys).toHaveBeenCalledTimes(2)
+    expect(cache.keys).toHaveBeenCalledWith('usersqueries:userswhitelist:*')
+    expect(cache.keys).toHaveBeenCalledWith('usersqueries:groupswhitelist:*')
+    expect(cache.mdel).toHaveBeenCalledExactlyOnceWith(memberKeys)
+  })
+
+  it('clears permissions and resource lists after granting a user group access', async () => {
+    const userKeys = [
+      'spacesqueries:permissions:42:team:~null',
+      'spacesqueries:spaceidentities:42',
+      'spacesqueries:spaces:42',
+      'spacesqueries:spaces:42:true',
+      'sharesqueries:permissions:42:docs:0',
+      'sharesqueries:shareidentities:42:0',
+      'sharesqueries:shareidentities:42:1'
+    ]
+    const cache = cacheWithKeys([...userKeys, 'spacesqueries:spaces:43', 'sharesqueries:permissions:43:docs:0'])
+    const usersQueries = new UsersQueries({} as DBSchema, cache as unknown as Cache)
+
+    await usersQueries.clearSpaceAndSharePermissions(['42'])
+
+    expect(cache.keys).toHaveBeenCalledTimes(3)
+    expect(cache.mdel.mock.calls.flatMap(([keys]) => keys).sort()).toEqual(userKeys.sort())
   })
 })
 

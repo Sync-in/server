@@ -1,4 +1,4 @@
-import { HttpException, HttpStatus, Injectable, Logger } from '@nestjs/common'
+import { HttpException, HttpStatus, Inject, Injectable, Logger } from '@nestjs/common'
 import path from 'node:path'
 import { ACTION } from '../../../common/constants.js'
 import { toErrorMessage } from '../../../common/errors.js'
@@ -11,7 +11,10 @@ import {
   hashPassword
 } from '../../../common/functions.js'
 import type { Entries } from '../../../common/interfaces.js'
+import { DB_TOKEN_PROVIDER } from '../../../infrastructure/database/constants.js'
+import type { DBSchema, DBTransaction } from '../../../infrastructure/database/interfaces/database.interface.js'
 import { createSlug, intersectPermissions, InvalidSlugError, isProvisionalId } from '../../../common/shared.js'
+import type { FileDBProps } from '../../files/core/interfaces/file-db-props.interface.js'
 import type { FileProps } from '../../files/core/interfaces/file-props.interface.js'
 import { FileError } from '../../files/core/models/file-error.js'
 import { checkExternalPath, getProps, isPathExists, isPathInside, removeFiles } from '../../files/core/utils/files.js'
@@ -26,6 +29,7 @@ import type { UserMailNotification } from '../../notifications/interfaces/user-m
 import { NotificationsManager } from '../../notifications/services/notifications-manager.service.js'
 import { SPACE_OPERATION, SPACE_PERMS_SEP, SPACE_REPOSITORY, SPACE_ROLE } from '../../spaces/constants/spaces.js'
 import type { SpaceMemberDto } from '../../spaces/dto/create-or-update-space.dto.js'
+import type { SpaceMemberPermissionChanges, SpaceRootPermissionUpdate } from '../../spaces/interfaces/space-diff.interface.js'
 import { SpaceEnv } from '../../spaces/models/space-env.model.js'
 import type { SpaceProps } from '../../spaces/models/space-props.model.js'
 import { SpacesQueries } from '../../spaces/services/spaces-queries.service.js'
@@ -36,19 +40,27 @@ import { MEMBER_TYPE } from '../../users/constants/member.js'
 import { GUEST_PERMISSION, USER_NOTIFICATION, USER_ROLE } from '../../users/constants/user.js'
 import type { CreateUserDto } from '../../users/dto/create-or-update-user.dto.js'
 import { UserModel } from '../../users/models/user.model.js'
+import type { UserGroup } from '../../users/schemas/user-group.interface.js'
 import type { User } from '../../users/schemas/user.interface.js'
 import { UsersQueries } from '../../users/services/users-queries.service.js'
 import { SHARE_ALL_OPERATIONS, SHARE_TYPE } from '../constants/shares.js'
 import { type ShareMemberDto, shareMemberSchema, type ValidatedCreateOrUpdateShareDto } from '../dto/create-or-update-share.dto.js'
-import type { ShareChildMember } from '../interfaces/share-child.interface.js'
+import type { ShareChildMember, ShareDeletionNotifications, ShareDeletionRow } from '../interfaces/share-child.interface.js'
 import type { ShareEnv } from '../interfaces/share-env.interface.js'
 import type { ShareFile } from '../interfaces/share-file.interface.js'
 import type { ShareLink } from '../interfaces/share-link.interface.js'
-import type { ShareDescriptor, ShareIdentity } from '../interfaces/share-identity.interface.js'
+import type {
+  MemberPermissionContext,
+  ShareMemberGrant,
+  SharePermissionTransaction,
+  ShareWithFileRootPermissions
+} from '../interfaces/share-permissions.interface.js'
+import type { ShareIdentity } from '../interfaces/share-identity.interface.js'
 import type { ShareProps } from '../interfaces/share-props.interface.js'
 import type { ShareChild } from '../models/share-child.model.js'
 import type { ShareMembers } from '../schemas/share-members.interface.js'
 import type { Share } from '../schemas/share.interface.js'
+import { savedMembersForPropagation } from '../utils/share-members.js'
 import { SharesQueries } from './shares-queries.service.js'
 import { FilesQuotaManager } from '../../files/quota/services/files-quota-manager.service.js'
 import { FILE_REPOSITORY } from '../../files/core/constants/operations.js'
@@ -63,8 +75,22 @@ export class SharesManager {
     private readonly sharesQueries: SharesQueries,
     private readonly spacesQueries: SpacesQueries,
     private readonly usersQueries: UsersQueries,
-    private readonly linksQueries: LinksQueries
+    private readonly linksQueries: LinksQueries,
+    @Inject(DB_TOKEN_PROVIDER) private readonly db: DBSchema
   ) {}
+
+  async inPermissionTransaction<T>(work: (transaction: SharePermissionTransaction) => Promise<T>): Promise<T> {
+    const afterCommit: SharePermissionTransaction['afterCommit'] = []
+    const shareCache: SharePermissionTransaction['shareCache'] = { aliases: new Set(), identities: false }
+    const result = await this.db.transaction((tx) => work({ tx, shareCache, afterCommit }))
+    // Invalidate all affected branches together before running post-commit effects.
+    await Promise.all([
+      shareCache.aliases.size > 0 && this.sharesQueries.clearCachePermissionEntries(shareCache.aliases),
+      shareCache.identities && this.sharesQueries.clearCacheIdentities()
+    ])
+    await Promise.all(afterCommit.map((effect) => effect()))
+    return result
+  }
 
   permissions(user: UserModel, spaceAlias: string) {
     return this.sharesQueries.permissions(user.id, spaceAlias, +user.isAdmin)
@@ -86,9 +112,8 @@ export class SharesManager {
     return this.sharesQueries.listChildShares(user.id, shareId, +user.isAdmin)
   }
 
-  async setAllowedPermissions(user: UserModel, share: ShareProps | ShareLink, asAdmin = false) {
-    // Computes the effective maximum permissions on the shared file target (or on the share owner when `asOwner` is true)
-    // to safely restrict delegated member/link permissions.
+  async setAllowedPermissions(user: UserModel, share: ShareWithFileRootPermissions<ShareProps | ShareLink>, asAdmin = false) {
+    // When editing on the owner's behalf, cap member and link grants using the owner's access.
     if (share.file?.ownerId === user.id || (share.externalPath && user.isAdmin)) {
       // current user is the file owner (personal space case)
       share.file.permissions = SHARE_ALL_OPERATIONS
@@ -119,6 +144,11 @@ export class SharesManager {
       this.logger.error({ tag: this.setAllowedPermissions.name, msg: `case not handled ${JSON.stringify(share)}` })
       throw new HttpException('Missing information', HttpStatus.BAD_REQUEST)
     }
+    // A moved file can be subject to a different root's restrictions while keeping its original delegation.
+    if (share.fileRootPermissions != null) {
+      share.file.permissions = intersectPermissions(share.file.permissions ?? '', share.fileRootPermissions)
+    }
+    delete share.fileRootPermissions
   }
 
   async getShareWithMembers(user: UserModel, shareId: string, asAdmin = false): Promise<ShareProps> {
@@ -273,15 +303,17 @@ export class SharesManager {
     if (!(await this.sharesQueries.updateShare(shareId, shareDiffProps))) {
       throw new HttpException('Unable to update share', HttpStatus.INTERNAL_SERVER_ERROR)
     }
-    if (shareDiffProps.versionsEnabled !== undefined || shareDiffProps.enabled !== undefined) {
-      const aliases = [share.alias, shareDiffProps.alias ?? share.alias]
+    if (shareDiffProps.versionsEnabled !== undefined || shareDiffProps.enabled !== undefined || shareDiffProps.alias !== undefined) {
+      const aliases = [share.alias]
+      if (shareDiffProps.alias !== undefined) aliases.push(shareDiffProps.alias)
       if (shareDiffProps.versionsEnabled !== undefined) {
         aliases.push(...(await this.sharesQueries.childShareAliasesForInvalidation(shareId)))
       }
-      if (shareDiffProps.alias !== undefined) await this.sharesQueries.clearCacheIdentities()
-      await this.sharesQueries.clearCachePermissionEntries(aliases)
-    } else if (shareDiffProps.alias !== undefined) {
-      void this.sharesQueries.clearCachePermissions(share.alias)
+      if (shareDiffProps.alias !== undefined) {
+        await this.sharesQueries.clearCachePermissions(aliases)
+      } else {
+        await this.sharesQueries.clearCachePermissionEntries(aliases)
+      }
     }
     // update quota in cache
     if ('storageQuota' in shareDiffProps) {
@@ -297,7 +329,10 @@ export class SharesManager {
     }
     // check & update members
     const linkMembers: ShareMemberDto[] = await this.createOrUpdateLinksAsMembers(user, share, LINK_TYPE.SHARE, createOrUpdateShareDto.links)
-    await this.updateMembers(user, share, share.members, [...createOrUpdateShareDto.members, ...linkMembers])
+    await this.updateMembers(user, { ...share, alias: shareDiffProps.alias ?? share.alias }, share.members, [
+      ...createOrUpdateShareDto.members,
+      ...linkMembers
+    ])
     return this.getShareWithMembers(user, share.id, asAdmin)
   }
 
@@ -307,8 +342,13 @@ export class SharesManager {
       throw new HttpException('Unauthorized', HttpStatus.FORBIDDEN)
     }
     try {
-      await this.deleteAllLinkMembers(shareId, LINK_TYPE.SHARE)
-      await this.removeShareFromOwners(shareId, 'all', false, user.id)
+      await this.inPermissionTransaction(async (transaction) => {
+        const branch = await this.sharesQueries.sharesCascadingFromShares([shareId], transaction.tx)
+        await this.deleteShareBranches(branch, transaction, {
+          actorId: user.id,
+          notifyMembers: branch.some((share) => share.id === shareId && share.ownerId !== null)
+        })
+      })
     } catch (e) {
       this.logger.error({ tag: this.deleteShare.name, msg: `unable to delete share (${shareId}) (asAdmin = ${asAdmin}) : ${toErrorMessage(e)}` })
       throw new HttpException('Unable to delete share', HttpStatus.INTERNAL_SERVER_ERROR)
@@ -453,115 +493,238 @@ export class SharesManager {
     return this.getShareWithMembers(user, share.id)
   }
 
-  async updateSharesFromSpace(
-    /*
-      In this case the space is considered as a parent share
-      The shares and child shares of the member should be deleted if the member is removed from the space
-      Member permissions on shares and its child shares must be updated if the parent share owner's permissions are updated on the space
-    */
-    spaceId: string,
-    currentMembers: SpaceMemberDto[],
-    toRemove: SpaceMemberDto[],
-    toUpdate: { object: SpaceMemberDto; rmPermissions: SPACE_OPERATION[] }[]
-  ) {
-    // skip if no actions
-    if (!toRemove.length && !toUpdate.length) return
-    // get all space manager ids (ignore them, they have all permissions on the space)
-    const spaceManagerIds = currentMembers.filter((m) => m.spaceRole === SPACE_ROLE.IS_MANAGER).map((m) => m.id)
-    const [rmOwners, upOwners] = await this.diffSharesPermissions(currentMembers, toRemove, toUpdate, spaceManagerIds)
-    if (!rmOwners.length && !upOwners.length) return
+  async captureShareGroupRevocation(
+    memberships: Pick<UserGroup, 'userId' | 'groupId'>[],
+    transaction: SharePermissionTransaction
+  ): Promise<() => Promise<void>> {
+    const usersByGroup = new Map<string, Set<string>>()
+    for (const { groupId, userId } of memberships) {
+      if (!usersByGroup.has(groupId)) usersByGroup.set(groupId, new Set())
+      usersByGroup.get(groupId)!.add(userId)
+    }
+    const shareChanges = new Map<
+      string,
+      { ownerId: string | null; removedGrants: { groupId: string; permissions: ShareMemberGrant['permissions'] }[] }
+    >()
+    const affectedGroupIds = new Set<string>()
+    if (usersByGroup.size) {
+      // Capture the grants before deleting the group, whose foreign key also removes them.
+      for (const { shareId, ownerId, groupId, permissions } of await this.sharesQueries.selectShareGroupGrants(
+        [...usersByGroup.keys()],
+        transaction.tx
+      )) {
+        if (groupId === null) continue
+        if (!shareChanges.has(shareId)) shareChanges.set(shareId, { ownerId, removedGrants: [] })
+        shareChanges.get(shareId)!.removedGrants.push({ groupId, permissions })
+        affectedGroupIds.add(groupId)
+      }
+    }
+    const affectedUserIds = [...new Set(memberships.filter(({ groupId }) => affectedGroupIds.has(groupId)).map(({ userId }) => userId))]
+    return async () => {
+      if (!affectedUserIds.length) return
 
-    const owners: Record<string, { type: ACTION.UPDATE; rmPermissions: SPACE_OPERATION[] } | { type: ACTION.DELETE }> = {
-      ...Object.fromEntries(rmOwners.map((uId) => [uId, { type: ACTION.DELETE }])),
-      ...Object.fromEntries(
-        upOwners.reduce(
-          (
-            acc: [
-              string,
-              {
-                type: ACTION.UPDATE
-                rmPermissions: SPACE_OPERATION[]
-              }
-            ][],
-            o
-          ) => {
-            for (const id of o.ids) {
-              acc.push([id, { type: ACTION.UPDATE, rmPermissions: o.rmPermissions }])
-            }
-            return acc
-          },
-          []
-        )
+      const childOwnersByParent = new Map<string, Set<string>>()
+      for (const { parentId, ownerId } of await this.sharesQueries.selectChildShareOwners(
+        [...shareChanges.keys()],
+        affectedUserIds,
+        transaction.tx
+      )) {
+        if (parentId === null || ownerId === null) continue
+        if (!childOwnersByParent.has(parentId)) childOwnersByParent.set(parentId, new Set())
+        childOwnersByParent.get(parentId)!.add(ownerId)
+      }
+      // Only a former member who owns a child of this parent needs a delegation update.
+      for (const [id, childOwners] of childOwnersByParent) {
+        const { ownerId, removedGrants } = shareChanges.get(id)!
+        const lostGrants: ShareMemberGrant[] = []
+        for (const { groupId, permissions } of removedGrants) {
+          const formerMembers = usersByGroup.get(groupId)!
+          for (const id of childOwners) {
+            if (formerMembers.has(id)) lostGrants.push({ id, type: MEMBER_TYPE.USER, permissions })
+          }
+        }
+        if (!lostGrants.length) continue
+        const grants = await this.sharesQueries.selectShareUserGrants(id, [...new Set(lostGrants.map(({ id }) => id))], transaction.tx)
+        const remainingGrants = grants.map((grant) => ({ ...grant, type: MEMBER_TYPE.USER }))
+        await this.updateMembersChildSharesPermissions({ id, ownerId }, remainingGrants, lostGrants, [], transaction)
+      }
+      transaction.afterCommit.push(() => this.sharesQueries.clearCachePermissions('*', affectedUserIds))
+    }
+  }
+
+  async revokeAdminShareAccess(userId: string, transaction: SharePermissionTransaction): Promise<void> {
+    const implicitGrant = { id: userId, type: MEMBER_TYPE.USER, permissions: SHARE_ALL_OPERATIONS }
+    // The role and group changes have been written, so only explicit grants remain on these roots.
+    for (const { id } of await this.sharesQueries.selectExternalRootSharesWithChildrenOwnedBy(userId, transaction.tx)) {
+      const grants = await this.sharesQueries.selectShareUserGrants(id, [userId], transaction.tx)
+      await this.updateMembersChildSharesPermissions(
+        { id, ownerId: null },
+        grants.map((grant) => ({ ...grant, type: MEMBER_TYPE.USER })),
+        [implicitGrant],
+        [],
+        transaction
       )
     }
-    // find all parent shares which are owned by the modified/removed members of the space
-    for (const share of await this.sharesQueries.selectParentSharesFromSpaceId(spaceId, Object.keys(owners))) {
-      if (share.ownerId !== null && share.ownerId in owners) {
-        const action = owners[share.ownerId]
-        if (action.type === ACTION.UPDATE) {
-          this.removeChildSharesPermissions(
-            share.id,
-            [
-              {
-                ids: [share.ownerId],
-                rmPermissions: action.rmPermissions
-              }
-            ],
-            false
-          ).catch((e: Error) => this.logger.error({ tag: this.updateSharesFromSpace.name, msg: toErrorMessage(e) }))
-        } else {
-          this.removeShareFromOwners(share.id, [share.ownerId], false).catch((e: Error) =>
-            this.logger.error({ tag: this.updateSharesFromSpace.name, msg: toErrorMessage(e) })
-          )
-        }
-        this.logger.log({
-          tag: this.updateSharesFromSpace.name,
-          msg: `${action.type} share (${share.id}) for owner ${share.ownerId} from space ${spaceId}`
+    transaction.afterCommit.push(() => this.sharesQueries.clearCachePermissions('*', [userId]))
+  }
+
+  async diffSpaceMemberPermissions(
+    currentMembers: SpaceMemberDto[],
+    toRemove: SpaceMemberDto[],
+    toUpdate: { object: SpaceMemberDto; rmPermissions: SPACE_OPERATION[] }[],
+    transaction: SharePermissionTransaction,
+    loadedGroupMemberships: ReadonlyMap<string, string[]>
+  ): Promise<SpaceMemberPermissionChanges> {
+    // Remaining space managers retain all permissions regardless of the changed grants.
+    const ignoredUserIds = new Set(currentMembers.filter((member) => member.spaceRole === SPACE_ROLE.IS_MANAGER).map((member) => member.id))
+    const [removedUserIds, reducedPermissions] = await this.diffSharesPermissions(transaction.tx, currentMembers, toRemove, toUpdate, {
+      ignoredUserIds,
+      loadedGroupMemberships
+    })
+    return { usersWithoutAccess: new Set(removedUserIds), reducedPermissions }
+  }
+
+  async updateSharesFromSpace(
+    spaceId: string,
+    { usersWithoutAccess, reducedPermissions }: SpaceMemberPermissionChanges,
+    transaction: SharePermissionTransaction
+  ): Promise<void> {
+    if (!usersWithoutAccess.size && !reducedPermissions.length) return
+    const reductionsByOwner = new Map<string, { shareIds: string[]; rmPermissions: SPACE_OPERATION[] }>()
+    const reductions = reducedPermissions.map(({ ids, rmPermissions }) => {
+      const reduction = { shareIds: [] as string[], rmPermissions }
+      for (const id of ids) reductionsByOwner.set(id, reduction)
+      return reduction
+    })
+    const affectedOwners = new Set([...usersWithoutAccess, ...reductionsByOwner.keys()])
+    const shareIdsToRemove: string[] = []
+    for (const { id, ownerId } of await this.sharesQueries.selectParentSharesFromSpaceId(spaceId, [...affectedOwners], transaction.tx)) {
+      if (ownerId === null) continue
+      const reduction = reductionsByOwner.get(ownerId)
+      if (reduction) reduction.shareIds.push(id)
+      else if (usersWithoutAccess.has(ownerId)) shareIdsToRemove.push(id)
+    }
+    // Load the forest to delete once, then walk each set of branches losing the same permissions together.
+    if (shareIdsToRemove.length) {
+      await this.deleteShareBranches(await this.sharesQueries.sharesCascadingFromShares(shareIdsToRemove, transaction.tx), transaction, {
+        branchOwnerAction: ACTION.DELETE
+      })
+    }
+    await this.removeSharePermissions(
+      reductions.filter(({ shareIds }) => shareIds.length > 0),
+      ({ shareIds }, matchPermRegexp) => this.sharesQueries.membersFromSharesPermissions(shareIds, matchPermRegexp, transaction.tx),
+      transaction
+    )
+  }
+
+  updateSharesFromSpaceRoots(spaceId: string, toUpdate: SpaceRootPermissionUpdate[], transaction: SharePermissionTransaction): Promise<void> {
+    return this.removeSharePermissions(
+      toUpdate,
+      ({ id }, matchPermRegexp) => this.sharesQueries.membersFromSpaceRootSharesPermissions(spaceId, id, matchPermRegexp, transaction.tx),
+      transaction
+    )
+  }
+
+  async removeSharesFromSpaceRoot(
+    spaceId: string,
+    rootId: string,
+    transaction: SharePermissionTransaction,
+    notifications?: ShareDeletionNotifications
+  ): Promise<void> {
+    const shares = await this.sharesQueries.sharesCascadingFromSpaceRoot(spaceId, rootId, transaction.tx)
+    await this.deleteShareBranches(shares, transaction, notifications)
+  }
+
+  async removeSharesFromFile(
+    dbFile: FileDBProps,
+    isDir: boolean | undefined,
+    transaction: SharePermissionTransaction,
+    fileIds?: string[]
+  ): Promise<string[]> {
+    const { shares, spaceAliases } = await this.sharesQueries.fileDeletionDependencies(dbFile, isDir, transaction.tx, fileIds)
+    await this.deleteShareBranches(shares, transaction, { branchOwnerAction: null })
+    return spaceAliases
+  }
+
+  private async deleteShareBranches(
+    shares: ShareDeletionRow[],
+    transaction: SharePermissionTransaction,
+    { actorId, notifyMembers = true, branchOwnerAction = ACTION.DELETE_PERMANENTLY }: ShareDeletionNotifications = {}
+  ): Promise<void> {
+    if (!shares.length) return
+    const sharesById = new Map(shares.map((share) => [share.id, share]))
+    const parentsById = new Map<string, string[]>()
+    const childCounts = new Map([...sharesById.keys()].map((id) => [id, 0]))
+    // A share can also depend on an external root through its backing file or anchor.
+    for (const { id, parentId, shareExternalId, anchorShareExternalId } of sharesById.values()) {
+      const parents = [...new Set([parentId, shareExternalId, anchorShareExternalId])].filter(
+        (parent): parent is string => parent !== null && sharesById.has(parent)
+      )
+      parentsById.set(id, parents)
+      for (const parent of parents) childCounts.set(parent, childCounts.get(parent)! + 1)
+    }
+
+    // Delete descendants first to keep each database cascade below its depth limit.
+    const deletionOrder = [...childCounts.entries()].filter(([, count]) => !count).map(([id]) => id)
+    for (const shareId of deletionOrder) {
+      for (const parent of parentsById.get(shareId)!) {
+        const remainingChildren = childCounts.get(parent)! - 1
+        childCounts.set(parent, remainingChildren)
+        if (!remainingChildren) deletionOrder.push(parent)
+      }
+    }
+    if (deletionOrder.length !== sharesById.size) {
+      throw new HttpException('Unable to delete share branches', HttpStatus.INTERNAL_SERVER_ERROR)
+    }
+
+    // Collect recipients and aliases (including shares without members) before the rows disappear.
+    const affectedShares = new Map<string, { name: string; branchOwnerId: string | null; memberIds: Set<string> }>()
+    const guestLinks = new Map<string, string>()
+    for (const { alias, name, ownerId, parentId, userId, linkId } of shares) {
+      if (!affectedShares.has(alias)) {
+        affectedShares.set(alias, {
+          name,
+          branchOwnerId: parentId === null || !sharesById.has(parentId) ? ownerId : null,
+          memberIds: new Set()
         })
       }
+      if (userId === null) continue
+      if (linkId != null) guestLinks.set(userId, linkId)
+      else if (notifyMembers) affectedShares.get(alias)!.memberIds.add(userId)
     }
-  }
-
-  async updateSharesFromSpaceRoots(
-    /* update or remove shares related to space roots changes */
-    spaceId: string,
-    toRemove: string[],
-    toUpdate: {
-      id: string
-      rmPermissions: SPACE_OPERATION[]
-    }[]
-  ): Promise<void> {
-    // skip if no actions
-    if (!toRemove.length && !toUpdate.length) return
-
-    for (const root of toUpdate) {
-      for (const share of await this.sharesQueries.selectShares({ spaceId: spaceId, spaceRootId: root.id, parentId: null })) {
-        this.removeChildSharesPermissions(
-          share.id,
-          [
-            {
-              ids: 'all',
-              rmPermissions: root.rmPermissions
-            }
-          ],
-          false
-        ).catch((e: Error) => this.logger.error({ tag: this.updateSharesFromSpaceRoots.name, msg: toErrorMessage(e) }))
+    for (const shareId of deletionOrder) {
+      if (!(await this.sharesQueries.deleteShare(shareId, transaction.tx))) {
+        throw new HttpException('Unable to delete share branches', HttpStatus.INTERNAL_SERVER_ERROR)
       }
     }
-
-    for (const rootId of toRemove) {
-      for (const share of await this.sharesQueries.selectShares({ spaceId: spaceId, spaceRootId: rootId, parentId: null })) {
-        // use await ! avoid database lock ! next action is to delete the root space which is cascaded with share.spaceRootId
-        if (share.ownerId !== null) await this.removeShareFromOwners(share.id, [share.ownerId], false)
-      }
+    if (guestLinks.size) {
+      // Membership cascades leave link accounts behind. Revoke them across the entire branch before commit.
+      await this.deleteGuestLinks(
+        Array.from(guestLinks, ([id, linkId]) => ({ id, linkId })),
+        LINK_TYPE.SHARE,
+        transaction
+      )
     }
+    for (const alias of affectedShares.keys()) transaction.shareCache.aliases.add(alias)
+    transaction.shareCache.identities = true
+    transaction.afterCommit.push(async () => {
+      for (const { name, branchOwnerId, memberIds } of affectedShares.values()) {
+        if (branchOwnerAction !== null && branchOwnerId && branchOwnerId !== actorId) {
+          if (branchOwnerAction === ACTION.DELETE) memberIds.add(branchOwnerId)
+          else this.notifyShareMembers(name, branchOwnerAction, [branchOwnerId])
+        }
+        this.notifyShareMembers(
+          name,
+          ACTION.DELETE,
+          [...memberIds].filter((id) => !guestLinks.has(id))
+        )
+      }
+    })
   }
 
-  async removeSharesFromSpace(spaceId: string): Promise<void> {
-    for (const share of await this.sharesQueries.selectShares({ spaceId: spaceId, parentId: null })) {
-      // use await ! avoid database lock ! next action is to delete the space which is cascaded with share.spaceId
-      if (share.ownerId !== null) await this.removeShareFromOwners(share.id, [share.ownerId], false)
-    }
+  async removeSharesFromSpace(spaceId: string, transaction: SharePermissionTransaction): Promise<void> {
+    const shares = await this.sharesQueries.sharesCascadingFromSpace(spaceId, transaction.tx)
+    await this.deleteShareBranches(shares, transaction)
   }
 
   async generateLinkUUID(userId: string): Promise<{ uuid: string }> {
@@ -701,9 +864,6 @@ export class SharesManager {
               // intersect permissions to ensure that the user does not attempt to exceed his rights
               const shareLink: ShareLink = await this.getShareLink(user, spaceOrShareId)
               updateMember.permissions = intersectPermissions(shareLink.file.permissions!, v as string)
-              this.sharesQueries
-                .clearCachePermissions(shareLink.alias, [link.userId])
-                .catch((e: Error) => this.logger.error({ tag: this.updateLinkFromSpaceOrShare.name, msg: toErrorMessage(e) }))
             }
             break
           case 'language':
@@ -737,9 +897,14 @@ export class SharesManager {
       return fromAPI ? link : null
     }
     try {
+      // Capture the previous alias before the write so cached grants and denials are cleared under both aliases.
+      const previousShare = updateShare.alias === undefined ? undefined : (await this.sharesQueries.selectShares({ id: spaceOrShareId })).at(0)
       await this.linksQueries.updateLinkFromSpaceOrShare(link, spaceOrShareId, updateUser, updateLink, updateShare, updateMember)
-      if ('name' in updateShare) {
-        void this.sharesQueries.clearCacheIdentities()
+      if (updateShare.alias !== undefined) {
+        await this.sharesQueries.clearCachePermissions(previousShare ? [previousShare.alias, updateShare.alias] : updateShare.alias)
+      }
+      if (updateMember.permissions !== undefined) {
+        await this.sharesQueries.clearCachePermissions('*', [link.userId])
       }
       this.logger.debug({
         tag: this.updateLinkFromSpaceOrShare.name,
@@ -793,11 +958,11 @@ export class SharesManager {
   /* MANAGE SHARE LINKS */
 
   async deleteAllLinkMembers(spaceOrShareId: string, type: LINK_TYPE): Promise<void> {
-    await this.deleteGuestLinks(await this.linksQueries.allLinksFromSpaceOrShare(spaceOrShareId, type))
+    await this.deleteLinkMembers(await this.linksQueries.allLinksFromSpaceOrShare(spaceOrShareId, type), type)
   }
 
-  async deleteLinkMembers(members: SpaceMemberDto[] | ShareMemberDto[]): Promise<void> {
-    await this.deleteGuestLinks(members)
+  async deleteLinkMembers(members: Pick<ShareMemberDto, 'id' | 'linkId'>[], type: LINK_TYPE): Promise<void> {
+    await this.deleteGuestLinks(members, type)
   }
 
   private async uniqueShareAlias(name: string, excludedShareId?: string): Promise<string> {
@@ -843,288 +1008,180 @@ export class SharesManager {
       })
     }
 
-    // filter links
     const toRemove = remove.filter((m) => !m.linkId)
-    // do remove links
-    this.deleteLinkMembers(remove.filter((m) => !!m.linkId)).catch((e: Error) =>
-      this.logger.error({ tag: this.updateMembers.name, msg: toErrorMessage(e) })
-    )
-    // do update members
-    const status: Record<
-      Exclude<ACTION, ACTION.DELETE_PERMANENTLY>,
-      {
-        groupIds: string[]
-        userIds: string[]
-      }
-    > = await this.sharesQueries.updateMembers(share.id, toAdd, convertDiffUpdate(update), toRemove)
-
-    // lists deleted and updated members as potential share owners
-    const [rmMembersChildShares, upMembersChildShares]: [ShareMemberDto[], { object: ShareMemberDto; rmPermissions: SPACE_OPERATION[] }[]] = [[], []]
-    for (const [action, members] of Object.entries(status) as Entries<typeof status>) {
-      if (!members.userIds.length && !members.groupIds.length) continue
-      if (action === ACTION.DELETE) {
-        // stores the removed members who might own child shares from the current share
-        rmMembersChildShares.push(
-          ...toRemove.filter(
-            (m) =>
-              ((m.type === MEMBER_TYPE.USER || m.type === MEMBER_TYPE.GUEST) && members.userIds.indexOf(m.id) > -1) ||
-              ((m.type === MEMBER_TYPE.GROUP || m.type === MEMBER_TYPE.PGROUP) && members.groupIds.indexOf(m.id) > -1)
-          )
-        )
-      } else if (action === ACTION.UPDATE) {
-        // stores permissions updates and members who might own child shares created from the current share
-        for (const m of update) {
-          if (
-            ((m.object.type === MEMBER_TYPE.USER || m.object.type === MEMBER_TYPE.GUEST) && members.userIds.indexOf(m.object.id) > -1) ||
-            ((m.object.type === MEMBER_TYPE.GROUP || m.object.type === MEMBER_TYPE.PGROUP) && members.groupIds.indexOf(m.object.id) > -1)
-          ) {
-            const diffPermissions = differencePermissions(m.permissions!.old!, m.permissions!.new!) as SPACE_OPERATION[]
-            if (diffPermissions.length) {
-              upMembersChildShares.push({ object: m.object, rmPermissions: diffPermissions })
-            }
-          }
+    const saveMembers = async (transaction?: SharePermissionTransaction) => {
+      const { status, applied } = await this.sharesQueries.updateMembers(share.id, toAdd, convertDiffUpdate(update), toRemove, transaction?.tx)
+      if (transaction) {
+        const savedMembers = savedMembersForPropagation(normalizedOldMembers, applied)
+        const [, updatedMembers, removedMembers] = diffCollection(normalizedOldMembers, savedMembers, ['permissions'], ['id', 'type'])
+        const reducedMembers = updatedMembers.flatMap(({ object, permissions }) => {
+          const rmPermissions = differencePermissions(permissions?.old ?? '', permissions?.new ?? '') as SPACE_OPERATION[]
+          return rmPermissions.length ? [{ object, rmPermissions }] : []
+        })
+        if (removedMembers.length || reducedMembers.length) {
+          await this.updateMembersChildSharesPermissions(share, savedMembers, removedMembers, reducedMembers, transaction)
         }
       }
-
-      // clear cache &|| notify
-      this.onShareActionForMembers(share, action, members, user).catch((e: Error) =>
+      if (applied.length) {
+        // An addition can replace a cached denial, so clear the parent cache on every membership change.
+        if (transaction) {
+          transaction.shareCache.aliases.add(share.alias)
+          if (applied.some(({ action }) => action !== ACTION.UPDATE)) transaction.shareCache.identities = true
+        } else {
+          await this.sharesQueries.clearCachePermissions(share.alias)
+        }
+      }
+      return status
+    }
+    const status = update.length || toRemove.length ? await this.inPermissionTransaction(saveMembers) : await saveMembers()
+    for (const [action, members] of Object.entries(status) as Entries<typeof status>) {
+      if (action === ACTION.UPDATE || (!members.userIds.length && !members.groupIds.length)) continue
+      await this.notifyShareActionForMembers(share, action, members, user).catch((e: Error) =>
         this.logger.error({ tag: this.updateMembers.name, msg: toErrorMessage(e) })
       )
     }
 
-    // do updates
-    // remove or update potential child shares
-    this.updateMembersChildSharesPermissions(share.id, currentMembers, rmMembersChildShares, upMembersChildShares).catch((e: Error) =>
-      this.logger.error({ tag: this.updateMembers.name, msg: toErrorMessage(e) })
+    await this.deleteLinkMembers(
+      remove.filter((m) => !!m.linkId),
+      LINK_TYPE.SHARE
     )
   }
 
   private async updateMembersChildSharesPermissions(
-    parentShareId: string,
-    currentMembers: ShareMemberDto[],
-    toRemove: ShareMemberDto[],
-    toUpdate: { object: ShareMemberDto; rmPermissions: SPACE_OPERATION[] }[]
+    parentShare: Pick<ShareIdentity, 'id' | 'ownerId'>,
+    currentMembers: ShareMemberGrant[],
+    toRemove: ShareMemberGrant[],
+    toUpdate: { object: ShareMemberGrant; rmPermissions: SPACE_OPERATION[] }[],
+    transaction: SharePermissionTransaction
   ) {
-    /*
-      child shares of the member should be deleted if the member is removed from the parent share
-      the permissions of the child shares members should be updated if the member's permissions are updated
-    */
-    const [removeUsersChildShares, updateUsersChildShares] = await this.diffSharesPermissions(currentMembers, toRemove, toUpdate)
-    await Promise.all([
-      this.removeShareFromOwners(parentShareId, removeUsersChildShares),
-      this.removeChildSharesPermissions(parentShareId, updateUsersChildShares)
-    ])
+    // Select affected branches before applying deletions or permission changes recursively.
+    const [removeUsersChildShares, updateUsersChildShares] = await this.diffSharesPermissions(transaction.tx, currentMembers, toRemove, toUpdate, {
+      hasImplicitAdminAccess: parentShare.ownerId === null
+    })
+    if (removeUsersChildShares.length) {
+      const shares = await this.sharesQueries.sharesCascadingFromChildren(parentShare.id, removeUsersChildShares, transaction.tx)
+      await this.deleteShareBranches(shares, transaction)
+    }
+    await this.removeSharePermissions(
+      updateUsersChildShares,
+      ({ ids }, matchPermRegexp) => this.sharesQueries.membersFromChildSharesPermissions(parentShare.id, ids, matchPermRegexp, transaction.tx),
+      transaction
+    )
   }
 
   private async diffSharesPermissions(
-    currentMembers: ShareMemberDto[] | SpaceMemberDto[],
-    toRemove: ShareMemberDto[] | SpaceMemberDto[],
-    toUpdate: { object: ShareMemberDto | SpaceMemberDto; rmPermissions: SPACE_OPERATION[] }[],
-    ignoreUserIds: string[] = []
+    tx: DBTransaction,
+    currentMembers: ShareMemberGrant[] | SpaceMemberDto[],
+    toRemove: ShareMemberGrant[] | SpaceMemberDto[],
+    toUpdate: { object: ShareMemberGrant | SpaceMemberDto; rmPermissions: SPACE_OPERATION[] }[],
+    { ignoredUserIds, hasImplicitAdminAccess, loadedGroupMemberships }: MemberPermissionContext = {}
   ): Promise<[string[], { ids: string[]; rmPermissions: SPACE_OPERATION[] }[]]> {
-    // remove shares from members
-    const [removeUsersChildShares, removeGroupsChildShares]: string[][] = [[], []]
-    for (const m of toRemove) {
-      if (m.type === MEMBER_TYPE.USER || m.type === MEMBER_TYPE.GUEST) {
-        if (ignoreUserIds.indexOf(m.id) > -1) {
-          continue
-        }
-        // do not remove child shares if the user is a member of a group with share permission
-        const memberGroupIds = await this.usersQueries.groupsWhitelist(m.id)
-        const groupSharePermission = currentMembers.find(
-          (m) =>
-            (m.type === MEMBER_TYPE.GROUP || m.type === MEMBER_TYPE.PGROUP) &&
-            memberGroupIds.indexOf(m.id) > -1 &&
-            havePermission(m.permissions ?? '', SPACE_OPERATION.SHARE_OUTSIDE)
-        )
-        if (groupSharePermission) {
-          this.logger.debug({
-            tag: this.diffSharesPermissions.name,
-            msg: `ignore user (${m.id}) removal : is a member of the group (${groupSharePermission.id}) with share permission`
-          })
-          continue
-        }
-        removeUsersChildShares.push(m.id)
-      } else {
-        removeGroupsChildShares.push(m.id)
+    const changes = [
+      ...toRemove.map((object) => ({
+        object,
+        rmPermissions: differencePermissions(
+          'spaceRole' in object && object.spaceRole === SPACE_ROLE.IS_MANAGER ? SHARE_ALL_OPERATIONS : (object.permissions ?? ''),
+          SPACE_OPERATION.SHARE_INSIDE
+        ) as SPACE_OPERATION[]
+      })),
+      ...toUpdate
+    ]
+    if (!changes.length) return [[], []]
+
+    // Resolve group grants from actual memberships, independent of group visibility.
+    const isGroup = (member: ShareMemberGrant): boolean => member.type === MEMBER_TYPE.GROUP || member.type === MEMBER_TYPE.PGROUP
+    const usersByGroup = new Map(loadedGroupMemberships)
+    const loadGroupMemberships = async (members: ShareMemberGrant[], userIds?: string[]) => {
+      const groupIds: string[] = []
+      for (const member of members) {
+        if (!isGroup(member) || usersByGroup.has(member.id)) continue
+        groupIds.push(member.id)
+        usersByGroup.set(member.id, [])
+      }
+      if (!groupIds.length) return
+      for (const { groupId, userId } of await this.usersQueries.groupMemberships(groupIds, userIds, tx)) {
+        usersByGroup.get(groupId)!.push(userId)
+      }
+    }
+    // Expand changed groups first, then look up memberships in other groups for affected users only.
+    await loadGroupMemberships(changes.map(({ object }) => object))
+    const userIdsForMember = (member: ShareMemberGrant): string[] => (isGroup(member) ? (usersByGroup.get(member.id) ?? []) : [member.id])
+
+    const removedByUser = new Map<string, Set<SPACE_OPERATION>>()
+    for (const { object, rmPermissions } of changes) {
+      for (const userId of userIdsForMember(object)) {
+        if (ignoredUserIds?.has(userId)) continue
+        if (!removedByUser.has(userId)) removedByUser.set(userId, new Set())
+        const removedPermissions = removedByUser.get(userId)!
+        for (const permission of rmPermissions) removedPermissions.add(permission)
+      }
+    }
+    // Administrators have full access to ownerless external roots regardless of membership.
+    if (hasImplicitAdminAccess && removedByUser.size) {
+      for (const userId of await this.usersQueries.adminUserIds([...removedByUser.keys()], tx)) {
+        removedByUser.delete(userId)
+      }
+    }
+    if (!removedByUser.size) return [[], []]
+
+    await loadGroupMemberships(currentMembers, [...removedByUser.keys()])
+
+    // Remaining memberships grant read access even with no operation permissions.
+    // Keep each permission still granted by any remaining membership.
+    const usersWithAccess = new Set<string>()
+    for (const member of currentMembers) {
+      const permissions = (member.permissions ?? '').split(SPACE_PERMS_SEP) as SPACE_OPERATION[]
+      for (const userId of userIdsForMember(member)) {
+        const removedPermissions = removedByUser.get(userId)
+        if (!removedPermissions) continue
+        usersWithAccess.add(userId)
+        for (const permission of permissions) removedPermissions.delete(permission)
       }
     }
 
-    // update shares permissions from members
-    const [updateUsersChildShares, updateGroupsChildShares]: { ids: string[]; rmPermissions: SPACE_OPERATION[] }[][] = [[], []]
-    for (const m of toUpdate) {
-      // all child share permissions must be updated
-      if (m.object.type === MEMBER_TYPE.USER || m.object.type === MEMBER_TYPE.GUEST) {
-        if (ignoreUserIds.indexOf(m.object.id) > -1) continue
-        // check if the user is a member of the existing groups on the share
-        // since group and user permissions are aggregated, we should check the group permissions
-        const memberGroupIds = await this.usersQueries.groupsWhitelist(m.object.id)
-        const groupPermissions = currentMembers
-          .filter((m) => (m.type === MEMBER_TYPE.GROUP || m.type === MEMBER_TYPE.PGROUP) && memberGroupIds.indexOf(m.id) > -1)
-          .reduce((perms: string[], m: ShareMemberDto) => {
-            for (const p of (m.permissions ?? '').split(SPACE_PERMS_SEP).filter((p: string) => p !== '' && perms.indexOf(p) === -1)) {
-              perms.push(p)
-            }
-            return perms
-          }, [])
-        // find all permissions that the user must keep
-        const [permsToKeep, permsToRemove]: SPACE_OPERATION[][] = [[], []]
-        // compare the permissions removed from group to user's
-        m.rmPermissions.forEach((p: SPACE_OPERATION) => (groupPermissions.indexOf(p) > -1 ? permsToKeep.push(p) : permsToRemove.push(p)))
-        if (!permsToRemove.length) {
-          // the groups provide these permissions to user, no need to update child shares
-          continue
-        }
-        // remove only unmatched permissions
-        m.rmPermissions = permsToRemove
-      }
-      // group members by permissions to optimize queries
-      const memberTypeChildShares =
-        m.object.type === MEMBER_TYPE.USER || m.object.type === MEMBER_TYPE.GUEST ? updateUsersChildShares : updateGroupsChildShares
-      const memberWithSamePermissions = memberTypeChildShares.find((p) => p.rmPermissions.toString() === m.rmPermissions.toString())
-      if (memberWithSamePermissions) {
-        memberWithSamePermissions.ids.push(m.object.id)
-      } else {
-        memberTypeChildShares.push({ ids: [m.object.id], rmPermissions: m.rmPermissions })
-      }
-    }
-
-    // retrieves all users from groups and subgroups & add them to the remove and update lists
-    if (removeGroupsChildShares.length) {
-      // ignore user id if the user is already removed or is a member of the parent share
-      const rmUsersFromGroups = (await this.usersQueries.allUserIdsFromGroupsAndSubGroups(removeGroupsChildShares)).filter(
-        (id) =>
-          ignoreUserIds.indexOf(id) === -1 &&
-          removeUsersChildShares.indexOf(id) === -1 &&
-          !currentMembers.find((m) => (m.type === MEMBER_TYPE.USER || m.type === MEMBER_TYPE.GUEST) && m.id === id)
-      )
-      removeUsersChildShares.push(...rmUsersFromGroups)
-    }
-    if (updateGroupsChildShares.length) {
-      for (const g of updateGroupsChildShares) {
-        // ignore user id if the user is already removed or is a member of the parent share
-        const rmUsersPermissionsFromGroups: string[] = []
-        for (const uId of await this.usersQueries.allUserIdsFromGroupsAndSubGroups(g.ids)) {
-          if (ignoreUserIds.indexOf(uId) > -1 || removeUsersChildShares.indexOf(uId) > -1) {
-            continue
-          }
-          // check if the user is a member of the existing groups on the share
-          // since group and user permissions are aggregated, we should check the group permissions
-          const memberGroupIds = await this.usersQueries.groupsWhitelist(uId)
-          const groupPermissions = currentMembers
-            .filter(
-              (m) =>
-                ((m.type === MEMBER_TYPE.GROUP || m.type === MEMBER_TYPE.PGROUP) && memberGroupIds.indexOf(m.id) > -1) ||
-                ((m.type === MEMBER_TYPE.USER || m.type === MEMBER_TYPE.GUEST) && m.id === uId)
-            )
-            .reduce((perms: string[], m: ShareMemberDto) => {
-              for (const p of (m.permissions ?? '').split(SPACE_PERMS_SEP).filter((p: string) => p !== '' && perms.indexOf(p) === -1)) {
-                perms.push(p)
-              }
-              return perms
-            }, [])
-          // find all permissions that the user must keep
-          const [permsToKeep, permsToRemove]: SPACE_OPERATION[][] = [[], []]
-          // compare the permissions removed from group to user's
-          g.rmPermissions.forEach((p: SPACE_OPERATION) => (groupPermissions.indexOf(p) > -1 ? permsToKeep.push(p) : permsToRemove.push(p)))
-          if (!permsToKeep.length) {
-            // user does not have the removed permissions from groups or from himself, we can remove the permissions to his child shares
-            rmUsersPermissionsFromGroups.push(uId)
-          } else if (permsToRemove.length) {
-            // remove only unmatched permissions
-            updateUsersChildShares.push({ ids: [uId], rmPermissions: permsToRemove })
-          }
-        }
-        if (!rmUsersPermissionsFromGroups.length) continue
-        // group users by permissions to optimize queries
-        const memberWithSamePermissions = updateUsersChildShares.find((p) => p.rmPermissions.toString() === g.rmPermissions.toString())
-        if (memberWithSamePermissions) {
-          memberWithSamePermissions.ids.push(...rmUsersPermissionsFromGroups)
+    const removeUsersChildShares: string[] = []
+    const updateUsersChildShares = new Map<string, { ids: string[]; rmPermissions: SPACE_OPERATION[] }>()
+    for (const [userId, removedPermissions] of removedByUser) {
+      if (!usersWithAccess.has(userId)) {
+        removeUsersChildShares.push(userId)
+      } else if (removedPermissions.size) {
+        const rmPermissions = [...removedPermissions].sort()
+        const key = rmPermissions.join(SPACE_PERMS_SEP)
+        const update = updateUsersChildShares.get(key)
+        if (update) {
+          update.ids.push(userId)
         } else {
-          updateUsersChildShares.push({ ids: rmUsersPermissionsFromGroups, rmPermissions: g.rmPermissions })
+          updateUsersChildShares.set(key, { ids: [userId], rmPermissions })
         }
       }
     }
-    return [removeUsersChildShares, updateUsersChildShares]
+    return [removeUsersChildShares, [...updateUsersChildShares.values()]]
   }
 
-  private async removeShareFromOwners(shareId: string, ownerIds: string[] | 'all', asParent: boolean = true, fromUserId?: string) {
-    // deletes only the first (child) shares, child shares will be deleted in cascade
-    const where = { ...(asParent ? { parentId: shareId } : { id: shareId }), ...(ownerIds !== 'all' && { ownerId: ownerIds }) }
-    for (const share of await this.sharesQueries.selectShares(where)) {
-      try {
-        // An external root has no owner, so member-based invalidation misses its permission entries.
-        if (share.ownerId === null) {
-          const childAliases = await this.sharesQueries.childShareAliasesForInvalidation(share.id)
-          await this.sharesQueries.deleteShare(share.id)
-          await this.sharesQueries.clearCachePermissionEntries([share.alias, ...childAliases])
-          this.logger.log({ tag: this.removeShareFromOwners.name, msg: `external share *${share.alias}* (${share.id}) was removed` })
-          continue
-        }
-        // store current child shares members before delete parent share
-        const members: ShareChildMember[] = await this.sharesQueries.membersFromChildSharesPermissions(share.id, [share.ownerId], undefined, false)
-        await this.sharesQueries.deleteShare(share.id)
-        this.logger.log({
-          tag: this.removeShareFromOwners.name,
-          msg: `share *${share.alias}* (${share.id}) from owner (${share.ownerId}) was removed`
-        })
-        // clear cache and notify users
-        if (share.ownerId && (!fromUserId || fromUserId !== share.ownerId)) {
-          this.clearCachePermissionsAndOrNotify(share, ACTION.DELETE_PERMANENTLY, [share.ownerId]).catch((e: Error) =>
-            this.logger.error({ tag: this.removeShareFromOwners.name, msg: toErrorMessage(e) })
-          )
-        }
-        members.forEach((m) => this.clearCachePermissionsAndOrNotify({ alias: m.shareAlias, name: m.shareName }, ACTION.DELETE, [m.userId]))
-      } catch (e) {
-        this.logger.error({
-          tag: this.removeShareFromOwners.name,
-          msg: `share *${share.alias}* (${share.id}) from owner (${share.ownerId}) was not removed : ${toErrorMessage(e)}`
-        })
-      }
-    }
-  }
-
-  private async removeChildSharesPermissions(
-    shareId: string,
-    userPermissions: {
-      ids: string[] | 'all'
-      rmPermissions: SPACE_OPERATION[]
-    }[],
-    asParent: boolean = true
-  ) {
-    // remove permissions of all members of the child shares
-    if (!userPermissions.length) return
-    for (const userPerm of userPermissions) {
-      const members: ShareChildMember[] = await this.sharesQueries.membersFromChildSharesPermissions(
-        shareId,
-        userPerm.ids,
-        userPerm.rmPermissions.join('|'),
-        asParent
-      )
+  private async removeSharePermissions<T extends Pick<SpaceRootPermissionUpdate, 'rmPermissions'>>(
+    changes: T[],
+    selectMembers: (change: T, matchPermRegexp: string) => Promise<ShareChildMember[]>,
+    transaction: SharePermissionTransaction
+  ): Promise<void> {
+    const logUpdates: string[] = []
+    for (const change of changes) {
+      const members = await selectMembers(change, change.rmPermissions.join('|'))
+      const removedPermissions = JSON.stringify(change.rmPermissions)
       for (const m of members) {
-        const permissions = removePermissions(m.userPermissions, userPerm.rmPermissions)
-        try {
-          await this.sharesQueries.updateMember({ permissions: permissions }, { id: m.id })
-          this.clearCachePermissionsAndOrNotify(
-            {
-              alias: m.shareAlias,
-              name: m.shareName
-            },
-            ACTION.UPDATE,
-            [m.userId]
-          ).catch((e: Error) => this.logger.error({ tag: this.removeChildSharesPermissions.name, msg: toErrorMessage(e) }))
-          this.logger.log({
-            tag: this.removeChildSharesPermissions.name,
-            msg: `user (${m.id}) permissions ${JSON.stringify(userPerm.rmPermissions)} on share : ${m.shareAlias} (${m.shareId}) was removed`
-          })
-        } catch (e) {
-          this.logger.error({
-            tag: this.removeChildSharesPermissions.name,
-            msg: `user (${m.id}) permissions on share *${m.shareAlias}* (${m.shareId}) was not removed : ${toErrorMessage(e)}`
-          })
+        const currentPermissions = m.userPermissions.split(SPACE_PERMS_SEP)
+        if (!change.rmPermissions.some((permission) => currentPermissions.includes(permission))) continue
+        const permissions = removePermissions(m.userPermissions, change.rmPermissions)
+        if (!(await this.sharesQueries.updateMember({ permissions }, { id: m.id }, transaction.tx))) {
+          throw new HttpException('Unable to revoke share permissions', HttpStatus.INTERNAL_SERVER_ERROR)
         }
+        transaction.shareCache.aliases.add(m.shareAlias)
+        logUpdates.push(`member (${m.id}) permissions ${removedPermissions} on share : ${m.shareAlias} (${m.shareId}) was removed`)
       }
     }
+    if (!logUpdates.length) return
+    transaction.afterCommit.push(async () => {
+      for (const msg of logUpdates) this.logger.log({ tag: this.removeSharePermissions.name, msg })
+    })
   }
 
   private async checkChildSharePermissions(user: UserModel, shareId: string, childId: string): Promise<void> {
@@ -1137,15 +1194,14 @@ export class SharesManager {
     }
   }
 
-  private async onShareActionForMembers(share: ShareIdentity, action: ACTION, members: { groupIds: string[]; userIds: string[] }, user?: UserModel) {
-    this.clearCachePermissionsAndOrNotify(
-      share,
-      action,
-      Array.from(new Set([...(await this.usersQueries.allUserIdsFromGroupsAndSubGroups(members.groupIds)), ...members.userIds])).filter(
-        (uid) => uid !== user?.id
-      ),
-      user
-    ).catch((e: Error) => this.logger.error({ tag: this.onShareActionForMembers.name, msg: toErrorMessage(e) }))
+  private async notifyShareActionForMembers(
+    share: ShareIdentity,
+    action: ACTION,
+    members: { groupIds: string[]; userIds: string[] },
+    user: UserModel
+  ): Promise<void> {
+    const memberIds = new Set([...(await this.usersQueries.allUserIdsFromGroupsAndSubGroups(members.groupIds)), ...members.userIds])
+    this.notifyShareMembers(share.name, action, [...memberIds], user)
   }
 
   private async createLinkFromSpaceOrShare(
@@ -1184,42 +1240,72 @@ export class SharesManager {
     }
   }
 
-  private async deleteGuestLinks(guestLinks: Pick<ShareMemberDto, 'id' | 'linkId'>[]) {
+  private async deleteGuestLinks(
+    guestLinks: Pick<ShareMemberDto, 'id' | 'linkId'>[],
+    type: LINK_TYPE,
+    transaction?: SharePermissionTransaction
+  ): Promise<void> {
     let deletionError: unknown
+    const deletedGuests: typeof guestLinks = []
     for (const guestLink of guestLinks) {
       try {
-        // Keep the database record when filesystem cleanup fails so the deletion can be retried.
-        await removeFiles(UserModel.getLinkHomePath(guestLink.id))
-        await this.usersQueries.deleteGuestLink(guestLink.id)
-        this.logger.log({ tag: this.deleteGuestLinks.name, msg: `guest (${guestLink.id}) (link: ${guestLink.linkId}) was removed` })
+        if (!transaction) {
+          // A standalone link deletion keeps its database record if cleanup needs to be retried.
+          await removeFiles(UserModel.getLinkHomePath(guestLink.id))
+        }
+        await this.usersQueries.deleteGuestLink(guestLink.id, transaction?.tx)
+        deletedGuests.push(guestLink)
       } catch (e) {
-        deletionError ??= e
         this.logger.error({
           tag: this.deleteGuestLinks.name,
           msg: `guest (${guestLink.id}) (link: ${guestLink.linkId}) was not removed : ${toErrorMessage(e)}`
         })
+        if (transaction) throw e
+        deletionError ??= e
+      }
+    }
+    if (deletedGuests.length) {
+      // Clear all aliases for the guests already deleted, including entries left by earlier renames.
+      const invalidate = async () => {
+        const deletedUserIds = deletedGuests.map(({ id }) => id)
+        for (const { id, linkId } of deletedGuests) {
+          this.logger.log({ tag: this.deleteGuestLinks.name, msg: `guest (${id}) (link: ${linkId}) was removed` })
+        }
+        if (type === LINK_TYPE.SPACE) {
+          await this.spacesQueries.clearSpaceMemberCaches('*', deletedUserIds)
+        } else {
+          await this.sharesQueries.clearCachePermissions('*', deletedUserIds)
+        }
+      }
+      if (transaction) {
+        transaction.afterCommit.push(async () => {
+          try {
+            await invalidate()
+          } finally {
+            // The account is already revoked. The scheduled cleanup retries any remaining directories.
+            for (const { id, linkId } of deletedGuests) {
+              try {
+                await removeFiles(UserModel.getLinkHomePath(id))
+              } catch (e) {
+                this.logger.error({
+                  tag: this.deleteGuestLinks.name,
+                  msg: `directory for deleted guest (${id}) (link: ${linkId}) was not removed : ${toErrorMessage(e)}`
+                })
+              }
+            }
+          }
+        })
+      } else {
+        await invalidate().catch((error: unknown) => (deletionError ??= error))
       }
     }
     if (deletionError) throw deletionError
   }
 
-  /* MANAGE CACHE PERMISSIONS AND NOTIFY */
-
-  private async clearCachePermissionsAndOrNotify(share: ShareDescriptor, action: ACTION, memberIds: string[], user?: UserModel): Promise<void> {
-    if (!memberIds?.length) {
-      return
-    }
-    this.logger.verbose({
-      tag: this.clearCachePermissionsAndOrNotify.name,
-      msg: `share:${share.alias} ${action} members:${JSON.stringify(memberIds)}`
-    })
-    if (action !== ACTION.ADD) {
-      // clear permissions for share members
-      this.sharesQueries
-        .clearCachePermissions(share.alias, memberIds)
-        .catch((e: Error) => this.logger.error({ tag: this.clearCachePermissionsAndOrNotify.name, msg: toErrorMessage(e) }))
-    }
+  private notifyShareMembers(shareName: string, action: ACTION, memberIds: string[], user?: UserModel): void {
     if (action !== ACTION.UPDATE) {
+      const notificationMemberIds = memberIds.filter((uid) => uid !== user?.id)
+      if (!notificationMemberIds.length) return
       // notify the members who have joined or left the share
       const event = user
         ? action === ACTION.ADD || action === ACTION.DELETE
@@ -1232,15 +1318,15 @@ export class SharesManager {
       const notification: NotificationContent = {
         app: NOTIFICATION_APP.SHARES,
         event,
-        element: share.name,
+        element: shareName,
         url: SPACE_REPOSITORY.SHARES
       }
       this.notificationsManager
-        .create(memberIds, notification, {
+        .create(notificationMemberIds, notification, {
           author: user,
           action: action
         })
-        .catch((e: Error) => this.logger.error({ tag: this.clearCachePermissionsAndOrNotify.name, msg: toErrorMessage(e) }))
+        .catch((e: Error) => this.logger.error({ tag: this.notifyShareMembers.name, msg: toErrorMessage(e) }))
     }
   }
 

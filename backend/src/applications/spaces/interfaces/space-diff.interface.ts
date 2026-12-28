@@ -7,6 +7,11 @@ import type { SpaceRoot } from '../schemas/space-root.interface.js'
 
 export type SpaceMemberUpdate = ConvertedDiffUpdate<SpaceMemberDto, 'permissions' | 'spaceRole'> & Partial<Pick<SpaceMembers, 'role'>>
 
+export interface SpaceMemberPermissionChanges {
+  usersWithoutAccess: Set<string>
+  reducedPermissions: { ids: string[]; rmPermissions: SPACE_OPERATION[] }[]
+}
+
 export interface SpaceRootPermissionUpdate {
   id: SpaceRoot['id']
   rmPermissions: SPACE_OPERATION[]

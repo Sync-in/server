@@ -23,6 +23,9 @@ A structural replacement is any overwrite that cannot update one regular file in
 replacing an existing resource. The replaced destination follows the normal deletion policy: managed storage can route it through trash, while an
 external path without managed trash removes it permanently.
 
+When a move within managed storage replaces an existing file, shares and anchors on the replaced file follow it to trash. Access to the incoming file
+follows its own identity and permissions. An in-place overwrite keeps the destination file's identity.
+
 The specialized upload routes have their own create and overwrite contract, documented in
 [`operations/files-uploads.md`](operations/files-uploads.md). Do not infer their method-level permission solely from this general matrix.
 

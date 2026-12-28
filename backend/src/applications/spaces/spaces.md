@@ -40,9 +40,14 @@ likewise requires `SHARE_OUTSIDE` in both permission sets, and a member cannot d
 Anchored roots are first-class virtual locations for browser, search, WebDAV, synchronization, comments, and favorites consumers. These consumers must
 resolve the backing file identity and canonical storage scope instead of treating the root alias as a physical directory.
 
-Removing an anchored root also removes shares tied to that root, including their descendant shares. Roots owned by a member are removed when that
-member leaves the space. For a regular member, losing `SHARE_INSIDE` blocks further root management, while losing `SHARE_OUTSIDE` prevents new shares;
-neither permission loss removes the corresponding existing roots or shares by itself.
+Removing an anchored root also removes shares tied to that root and their descendants.
+
+Edits to a space's memberships and removal from a group with access both take all remaining direct and group grants into account. Removing one
+membership preserves the member's anchors while they still have access. Removing their last access removes their anchors and the shares they created
+directly from the space, along with their descendants and links. The original personal files remain in place.
+
+When access remains, existing shares lose only the operations the member can no longer delegate. For a regular member, losing `SHARE_INSIDE` blocks
+further root management. Losing `SHARE_OUTSIDE` blocks new shares and preserves the existing branches while the member retains access.
 
 ## Space lifecycle
 
@@ -83,6 +88,9 @@ root alias remains a virtual path segment while all content stays under the conf
 Only an administrator can register an external location. The administration preflight verifies that the path exists and that the operating-system
 account running the server can read and write it. Those filesystem permissions must remain valid after registration. The raw external path is hidden
 from non-administrator space responses.
+
+The external root's permissions limit shares that serve files from that root, including files moved there after sharing. Reducing the root's permissions
+also revokes the corresponding grants on those shares.
 
 External-root usage is included in the native space's `storageUsage` together with its managed home and other external roots. The native space quota
 therefore remains authoritative even though the content is physically outside that home. Deleting a child from the external location moves it into
@@ -208,8 +216,8 @@ Each value accepts a positive integer number of days. `false` or `0` disables cl
 and then daily at 02:00 according to the server scheduler.
 
 For space retention, only enabled native spaces are indexed. The scheduler scans `spaces/<space-alias>/trash/`, records entries in disposable
-retention tables, removes expired files before directories, and retries filesystem deletion failures on a later run. Paths loaded from retention
-tables are resolved and checked against the managed trash root before deletion.
+retention tables, and removes expired files before directories. Expiry removes shares and anchors tied to the deleted file. The scheduler checks paths
+against the managed trash root before deletion and can retry failed removals on a later run.
 
 Retention never scans external roots for `.trash` directories. All deletions owned by a native space are visible to the same browser and retention
 flow because they converge on `spaces/<space-alias>/trash/`.

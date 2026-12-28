@@ -52,6 +52,7 @@ import type { UserOnline } from '../interfaces/websocket.interface.js'
 import { UserModel } from '../models/user.model.js'
 import { saveAvatarMetadata, USER_AVATAR_FILE_NAME, USER_AVATAR_MAX_UPLOAD_SIZE, USER_DEFAULT_AVATAR_FILE_PATH } from '../utils/avatar.js'
 import { AdminUsersManager } from './admin-users-manager.service.js'
+import { GroupsManager } from './groups-manager.service.js'
 import { UsersQueries } from './users-queries.service.js'
 
 @Injectable()
@@ -64,7 +65,8 @@ export class UsersManager {
     private readonly notificationsManager: NotificationsManager,
     private readonly cache: Cache,
     private readonly spacesQueries: SpacesQueries,
-    private readonly sharesQueries: SharesQueries
+    private readonly sharesQueries: SharesQueries,
+    private readonly groupsManager: GroupsManager
   ) {}
 
   async fromUserId(id: string): Promise<UserModel | null> {
@@ -640,7 +642,7 @@ export class UsersManager {
         throw new HttpException('Group must have at least one manager', HttpStatus.BAD_REQUEST)
       }
     }
-    return this.usersQueries.updateGroupMembers(groupId, { remove: [userId] })
+    return this.groupsManager.revokeMemberships([groupId], [userId], (tx) => this.usersQueries.removeGroupMembers(groupId, [userId], tx))
   }
 
   async leavePersonalGroup(user: UserModel, groupId: string): Promise<void> {
@@ -658,7 +660,7 @@ export class UsersManager {
       }
     }
     try {
-      await this.usersQueries.updateGroupMembers(groupId, { remove: [user.id] })
+      await this.groupsManager.revokeMemberships([groupId], [user.id], (tx) => this.usersQueries.removeGroupMembers(groupId, [user.id], tx))
       this.logger.log({ tag: this.leavePersonalGroup.name, msg: `user (${user.id}) has left group (${groupId})` })
     } catch (e) {
       this.logger.error({ tag: this.leavePersonalGroup.name, msg: `user (${user.id}) has not left group (${groupId}) : ${toErrorMessage(e)}` })
@@ -670,7 +672,7 @@ export class UsersManager {
     if (!(await this.usersQueries.canDeletePersonalGroup(user.id, groupId))) {
       throw new HttpException('You are not allowed to do this action', HttpStatus.FORBIDDEN)
     }
-    if (await this.usersQueries.deletePersonalGroup(groupId)) {
+    if (await this.groupsManager.revokeMemberships([groupId], undefined, (tx) => this.usersQueries.deletePersonalGroup(groupId, tx))) {
       this.logger.log({ tag: this.deletePersonalGroup.name, msg: `group (${groupId}) was deleted` })
     } else {
       this.logger.warn({ tag: this.deletePersonalGroup.name, msg: `group (${groupId}) does not exist` })

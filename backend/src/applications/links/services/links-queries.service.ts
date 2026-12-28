@@ -1,6 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common'
 import { and, eq, getTableColumns, gt, isNotNull, isNull, lt, or, sql } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/mysql-core'
+import { intersectPermissions } from '../../../common/shared.js'
 import { Cache } from '../../../infrastructure/cache/cache.service.js'
 import { DB_TOKEN_PROVIDER } from '../../../infrastructure/database/constants.js'
 import type { DBSchema } from '../../../infrastructure/database/interfaces/database.interface.js'
@@ -81,21 +82,23 @@ export class LinksQueries {
     diffShare: Partial<Share>,
     diffMember: Partial<ShareMembers>
   ) {
-    if (Object.keys(diffUser).length) {
-      await this.db.update(users).set(diffUser).where(eq(users.id, link.userId))
-    }
-    if (Object.keys(diffLink).length) {
-      await this.db.update(links).set(diffLink).where(eq(links.id, link.id))
-    }
-    if (Object.keys(diffShare).length) {
-      await this.db.update(shares).set(diffShare).where(eq(shares.id, shareId))
-    }
-    if (Object.keys(diffMember).length) {
-      await this.db
-        .update(sharesMembers)
-        .set(diffMember)
-        .where(and(eq(sharesMembers.shareId, shareId), eq(sharesMembers.userId, link.userId), eq(sharesMembers.linkId, link.id)))
-    }
+    await this.db.transaction(async (tx) => {
+      if (Object.keys(diffUser).length) {
+        await tx.update(users).set(diffUser).where(eq(users.id, link.userId))
+      }
+      if (Object.keys(diffLink).length) {
+        await tx.update(links).set(diffLink).where(eq(links.id, link.id))
+      }
+      if (Object.keys(diffShare).length) {
+        await tx.update(shares).set(diffShare).where(eq(shares.id, shareId))
+      }
+      if (Object.keys(diffMember).length) {
+        await tx
+          .update(sharesMembers)
+          .set(diffMember)
+          .where(and(eq(sharesMembers.shareId, shareId), eq(sharesMembers.userId, link.userId), eq(sharesMembers.linkId, link.id)))
+      }
+    })
   }
 
   async createLinkToSpaceOrShare(
@@ -125,12 +128,25 @@ export class LinksQueries {
   }
 
   allLinksFromSpaceOrShare(spaceOrShareId: string, type: LINK_TYPE): Promise<{ id: string; linkId: string }[]> {
-    const members: any = alias(type == 'share' ? sharesMembers : spacesMembers, 'members')
+    const isShare = type === LINK_TYPE.SHARE
+    const members = isShare ? sharesMembers : spacesMembers
     return this.db
-      .select({ id: users.id, linkId: members.linkId })
+      .select({ id: users.id, linkId: sql`${members.linkId}`.mapWith(members.linkId) })
       .from(members)
       .innerJoin(users, and(eq(users.id, members.userId), eq(users.role, USER_ROLE.LINK)))
-      .where(and(eq(type == 'share' ? members.shareId : members.spaceId, spaceOrShareId), isNotNull(members.linkId)))
+      .where(and(eq(isShare ? sharesMembers.shareId : spacesMembers.spaceId, spaceOrShareId), isNotNull(members.linkId)))
+  }
+
+  async hasAttachedLink(userId: string): Promise<boolean> {
+    const [link] = await this.db
+      .select({ id: links.id })
+      .from(links)
+      .innerJoin(users, and(eq(users.id, links.userId), eq(users.role, USER_ROLE.LINK)))
+      .leftJoin(sharesMembers, and(eq(sharesMembers.linkId, links.id), eq(sharesMembers.userId, links.userId)))
+      .leftJoin(spacesMembers, and(eq(spacesMembers.linkId, links.id), eq(spacesMembers.userId, links.userId)))
+      .where(and(eq(links.userId, userId), or(isNotNull(sharesMembers.id), isNotNull(spacesMembers.id))))
+      .limit(1)
+    return !!link
   }
 
   async linkFromUUID(uuid: string): Promise<LinkAsUser | undefined> {
@@ -163,7 +179,8 @@ export class LinksQueries {
           permissions: sharesMembers.permissions
         },
         space: { name: spaces.name, alias: spaces.alias },
-        owner: { login: shareOwner.login, fullName: userFullNameSQL(shareOwner) }
+        owner: { login: shareOwner.login, fullName: userFullNameSQL(shareOwner) },
+        fileRootPermissions: spacesRoots.permissions
       })
       .from(links)
       .leftJoin(sharesMembers, eq(sharesMembers.linkId, links.id))
@@ -179,15 +196,20 @@ export class LinksQueries {
           and(isNull(shares.externalPath), isNotNull(shareSpaceRoot.fileId), eq(files.id, shareSpaceRoot.fileId))
         )
       )
+      .leftJoin(spacesRoots, and(isNull(shares.externalPath), eq(spacesRoots.id, files.spaceExternalRootId)))
       .where(eq(links.uuid, uuid))
       .limit(1)
     if (!r) {
       return undefined
     }
+    const { fileRootPermissions, ...link } = r
+    if (link.share?.name && fileRootPermissions != null) {
+      link.share.permissions = intersectPermissions(link.share.permissions ?? '', fileRootPermissions)
+    }
     return {
-      ...r,
-      space: r.space?.name ? r.space : null,
-      share: r.share?.name ? r.share : null
+      ...link,
+      space: link.space?.name ? link.space : null,
+      share: link.share?.name ? link.share : null
     } as SpaceLink
   }
 

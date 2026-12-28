@@ -5,10 +5,16 @@ import { lookup } from 'node:dns/promises'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { Readable } from 'node:stream'
+import { setImmediate } from 'node:timers/promises'
 import * as imageUtils from '../../../../common/image.js'
 import { configuration } from '../../../../configuration/config.environment.js'
+import type { DBTransaction } from '../../../../infrastructure/database/interfaces/database.interface.js'
 import { NotificationsManager } from '../../../notifications/services/notifications-manager.service.js'
+import type { SharePermissionTransaction } from '../../../shares/interfaces/share-permissions.interface.js'
+import { SharesManager } from '../../../shares/services/shares-manager.service.js'
+import { SharesQueries } from '../../../shares/services/shares-queries.service.js'
 import { SpacesManager } from '../../../spaces/services/spaces-manager.service.js'
+import { SpacesQueries } from '../../../spaces/services/spaces-queries.service.js'
 import { SPACE_OPERATION, SPACE_REPOSITORY, SPACE_SHARES } from '../../../spaces/constants/spaces.js'
 import { SpaceEnv } from '../../../spaces/models/space-env.model.js'
 import { SpaceModel } from '../../../spaces/models/space.model.js'
@@ -48,7 +54,10 @@ describe(FilesManager.name, () => {
   let filesTasksTransfer: { copy: Mock; move: Mock; delete: Mock; createByteProgressHandler: Mock; createExtractionProgressHandler: Mock }
   let http: { axiosRef: Mock }
   const lookupMock = lookup as Mock
-  let filesQueries: { moveFiles: Mock; deleteFiles: Mock }
+  let filesQueries: { moveFiles: Mock; deleteFiles: Mock; selectFileLocations: Mock }
+  let sharesQueries: { permissionAliasesForFile: Mock; clearCachePermissionEntries: Mock }
+  let sharesManager: { inPermissionTransaction: Mock; removeSharesFromFile: Mock }
+  let spacesQueries: { clearCachePermissionEntries: Mock }
   let spacesManager: { spaceEnv: Mock; resolveAccessibleSpace: Mock; hasRootAlias: Mock }
   let notificationsManager: { create: Mock }
   let filesLockManager: {
@@ -65,6 +74,7 @@ describe(FilesManager.name, () => {
   const user = { id: '7', login: 'john', tmpPath: '/data/users/john/tmp', preferences: { showHiddenFiles: false } } as any
   const targetTmpRoot = '/data/users/john/tmp'
   const targetTrashDbScope = { ownerId: '7', spaceId: null, spaceExternalRootId: null, shareExternalId: null, inTrash: true }
+  const tx = {} as DBTransaction
   const temporaryPath = (operation: FILE_OPERATION, executionId: string, name: string, parentPath = targetTmpRoot, userId = user.id): string =>
     path.join(parentPath, `${filesUtils.temporaryFilePrefix(userId, operation, executionId)}${path.basename(name)}`)
 
@@ -132,8 +142,22 @@ describe(FilesManager.name, () => {
     lookupMock.mockResolvedValue([{ address: '8.8.8.8', family: 4 }])
     filesQueries = {
       moveFiles: vi.fn().mockResolvedValue(undefined),
-      deleteFiles: vi.fn().mockResolvedValue(undefined)
+      deleteFiles: vi.fn().mockResolvedValue(undefined),
+      selectFileLocations: vi.fn().mockResolvedValue([])
     }
+    sharesQueries = {
+      permissionAliasesForFile: vi.fn().mockResolvedValue({ shareAliases: [], spaceAliases: [] }),
+      clearCachePermissionEntries: vi.fn().mockResolvedValue(undefined)
+    }
+    sharesManager = {
+      inPermissionTransaction: vi.fn(async (work: (transaction: SharePermissionTransaction) => Promise<void>) => {
+        const transaction: SharePermissionTransaction = { tx, shareCache: { aliases: new Set(), identities: false }, afterCommit: [] }
+        await work(transaction)
+        await Promise.all(transaction.afterCommit.map((effect) => effect()))
+      }),
+      removeSharesFromFile: vi.fn().mockResolvedValue([])
+    }
+    spacesQueries = { clearCachePermissionEntries: vi.fn().mockResolvedValue(undefined) }
     spacesManager = {
       spaceEnv: vi.fn().mockResolvedValue(makeSpace()),
       resolveAccessibleSpace: vi.fn(),
@@ -170,6 +194,9 @@ describe(FilesManager.name, () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         { provide: FilesQueries, useValue: filesQueries },
+        { provide: SharesManager, useValue: sharesManager },
+        { provide: SharesQueries, useValue: sharesQueries },
+        { provide: SpacesQueries, useValue: spacesQueries },
         { provide: SpacesManager, useValue: spacesManager },
         { provide: NotificationsManager, useValue: notificationsManager },
         { provide: HttpService, useValue: http },
@@ -1435,7 +1462,7 @@ describe(FilesManager.name, () => {
       })
     })
 
-    it('should move across spaces and update db', async () => {
+    it('should move across spaces, update the database and invalidate the affected shares', async () => {
       const src = makeSpace({
         id: 21,
         url: 'files/personal/src.txt',
@@ -1462,6 +1489,7 @@ describe(FilesManager.name, () => {
       vi.mocked(filesUtils.isPathIsDir).mockResolvedValueOnce(false)
       const sourceLockCleanup = makeLockCleanup()
       filesLockManager.prepareCleanup.mockResolvedValueOnce(sourceLockCleanup)
+      sharesQueries.permissionAliasesForFile.mockResolvedValueOnce({ shareAliases: ['source-share'], spaceAliases: ['anchored-space'] })
       const emitSpy = vi.spyOn(FileEvent, 'emit')
 
       await service.copyMove(user, src, dst, true)
@@ -1476,6 +1504,10 @@ describe(FilesManager.name, () => {
       expect(vi.mocked(filesUtils.moveFiles).mock.invocationCallOrder[0]).toBeLessThan(sourceLockCleanup.remove.mock.invocationCallOrder[0])
       expect(filesTasksTransfer.move).not.toHaveBeenCalled()
       expect(filesQueries.moveFiles).toHaveBeenCalledWith(src.dbFile, dst.dbFile, false)
+      expect(sharesQueries.clearCachePermissionEntries).toHaveBeenCalledWith(['source-share'])
+      expect(filesQueries.moveFiles).toHaveBeenCalledBefore(sharesQueries.clearCachePermissionEntries)
+      expect(spacesQueries.clearCachePermissionEntries).toHaveBeenCalledWith('anchored-space')
+      expect(filesQueries.moveFiles).toHaveBeenCalledBefore(spacesQueries.clearCachePermissionEntries)
       expect(emitSpy).toHaveBeenCalledWith('event', { user, space: src, action: ACTION.DELETE_PERMANENTLY, rPath: '/src-base/src.txt' })
       expect(emitSpy).toHaveBeenCalledWith('event', { user, space: dst, action: ACTION.ADD, rPath: '/dst-base/dst.txt' })
     })
@@ -1681,7 +1713,7 @@ describe(FilesManager.name, () => {
         expect(filesQueries.moveFiles).toHaveBeenCalledWith(src.dbFile, dst.dbFile, false)
       })
 
-      it.each(['report.txt', 'REPORT.txt'])('should preserve the trash source when restoring over %s', async (destinationName) => {
+      it.each(['report.txt', 'REPORT.txt'])('should clear destination permissions before restoring over %s', async (destinationName) => {
         const { datedTrashDb, datedTrashFile, dst, src } = prepareExternalRootOverwriteRestore(undefined, destinationName)
         const trashCandidate = path.join(path.dirname(src.realPath), destinationName)
         if (trashCandidate !== src.realPath) vi.spyOn(fs, 'realpath').mockResolvedValue(src.realPath)
@@ -1695,7 +1727,32 @@ describe(FilesManager.name, () => {
           contents.delete(source.toLowerCase())
           contents.set(destination.toLowerCase(), content)
         }
-        vi.mocked(filesUtils.moveFiles).mockImplementationOnce(moveContent).mockImplementationOnce(moveContent)
+        sharesQueries.permissionAliasesForFile.mockImplementation(async (file) =>
+          file.path === dst.dbFile.path && !file.inTrash
+            ? { shareAliases: ['destination-share'], spaceAliases: ['destination-anchor-space'] }
+            : { shareAliases: [], spaceAliases: [] }
+        )
+        const replacementSteps: string[] = []
+        filesQueries.moveFiles.mockImplementationOnce(async () => {
+          await setImmediate()
+          replacementSteps.push('database')
+        })
+        sharesQueries.clearCachePermissionEntries.mockImplementationOnce(async () => {
+          expect(replacementSteps).toContain('database')
+          await setImmediate()
+          replacementSteps.push('share permissions')
+        })
+        spacesQueries.clearCachePermissionEntries.mockImplementationOnce(async () => {
+          expect(replacementSteps).toContain('database')
+          await setImmediate()
+          replacementSteps.push('space permissions')
+        })
+        vi.mocked(filesUtils.moveFiles)
+          .mockImplementationOnce(moveContent)
+          .mockImplementationOnce(async (source, destination) => {
+            expect(replacementSteps).toEqual(expect.arrayContaining(['share permissions', 'space permissions']))
+            await moveContent(source, destination)
+          })
 
         await service.copyMove(user, src, dst, true, true)
 
@@ -1708,6 +1765,8 @@ describe(FilesManager.name, () => {
         expect(filesQueries.moveFiles).toHaveBeenCalledTimes(2)
         expect(filesQueries.moveFiles).toHaveBeenNthCalledWith(1, dst.dbFile, datedTrashDb, false)
         expect(filesQueries.moveFiles).toHaveBeenNthCalledWith(2, src.dbFile, dst.dbFile, false)
+        expect(sharesQueries.clearCachePermissionEntries).toHaveBeenCalledWith(['destination-share'])
+        expect(spacesQueries.clearCachePermissionEntries).toHaveBeenCalledWith('destination-anchor-space')
       })
 
       it('should update an occupied external-root file without deleting it', async () => {
@@ -1950,6 +2009,7 @@ describe(FilesManager.name, () => {
       vi.mocked(filesUtils.isPathExists).mockResolvedValue(true)
       vi.mocked(filesUtils.isPathIsDir).mockResolvedValue(false)
       spacesManager.spaceEnv.mockResolvedValueOnce(childSpace)
+      sharesManager.removeSharesFromFile.mockResolvedValueOnce(['anchored-space'])
 
       await service.delete(user, trashRoot, { lockTokens: ['webdav-token'] })
 
@@ -1963,6 +2023,11 @@ describe(FilesManager.name, () => {
         userId: user.id,
         lockTokens: ['webdav-token']
       })
+      expect(sharesManager.removeSharesFromFile).toHaveBeenCalledExactlyOnceWith(childSpace.dbFile, false, expect.objectContaining({ tx }), undefined)
+      expect(filesQueries.deleteFiles).toHaveBeenCalledExactlyOnceWith(childSpace.dbFile, false, tx, undefined)
+      expect(spacesQueries.clearCachePermissionEntries).toHaveBeenCalledWith('anchored-space')
+      expect(filesQueries.deleteFiles).toHaveBeenCalledBefore(vi.mocked(filesUtils.removeFiles))
+      expect(vi.mocked(filesUtils.removeFiles)).toHaveBeenCalledBefore(spacesQueries.clearCachePermissionEntries)
     })
 
     it('should reject an exact trash-root lock before enumerating its children', async () => {
@@ -2017,11 +2082,10 @@ describe(FilesManager.name, () => {
       expect(filesUtils.removeFiles).not.toHaveBeenCalled()
     })
 
-    it('should remove trash file, locks and db entries', async () => {
-      const space = makeSpace({
-        inTrashRepository: true,
-        realPath: '/data/users/john/trash/old.txt',
-        dbFile: { ...targetTrashDbScope, path: 'old.txt' }
+    it('should remove the shares and database entries before permanently deleting a directory in trash', async () => {
+      const space = makeTrashSpace({
+        realPath: '/data/users/john/trash/folder',
+        dbFile: { ...targetTrashDbScope, path: 'folder' }
       })
       vi.mocked(filesUtils.isPathExists).mockResolvedValueOnce(true)
       vi.mocked(filesUtils.isPathIsDir).mockResolvedValueOnce(true)
@@ -2031,7 +2095,7 @@ describe(FilesManager.name, () => {
 
       await service.delete(user, space)
 
-      expect(filesUtils.removeFiles).toHaveBeenCalledWith('/data/users/john/trash/old.txt')
+      expect(filesUtils.removeFiles).toHaveBeenCalledWith(space.realPath)
       expect(filesVersions.removeWithHistory).toHaveBeenCalledWith({ user, space }, expect.any(Function))
       expect(filesLockManager.checkConflicts).toHaveBeenCalledWith(space.dbFile, DEPTH.RESOURCE, {
         userId: user.id,
@@ -2041,11 +2105,31 @@ describe(FilesManager.name, () => {
         includeExact: true,
         includeDescendants: true
       })
-      expect(filesLockManager.prepareCleanup.mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(filesUtils.removeFiles).mock.invocationCallOrder[0])
+      expect(sharesManager.removeSharesFromFile).toHaveBeenCalledExactlyOnceWith(space.dbFile, true, expect.objectContaining({ tx }), undefined)
+      expect(filesQueries.deleteFiles).toHaveBeenCalledExactlyOnceWith(space.dbFile, true, tx, undefined)
+      expect(sharesManager.removeSharesFromFile).toHaveBeenCalledBefore(filesQueries.deleteFiles)
+      expect(filesQueries.deleteFiles).toHaveBeenCalledBefore(vi.mocked(filesUtils.removeFiles))
       expect(lockCleanup.remove).toHaveBeenCalledOnce()
       expect(vi.mocked(filesUtils.removeFiles).mock.invocationCallOrder[0]).toBeLessThan(lockCleanup.remove.mock.invocationCallOrder[0])
-      expect(filesQueries.deleteFiles).toHaveBeenCalledWith(space.dbFile, true, false)
-      expect(emitSpy).toHaveBeenCalledWith('event', { user, space, action: ACTION.DELETE_PERMANENTLY, rPath: '/data/users/john/trash/old.txt' })
+      expect(emitSpy).toHaveBeenCalledWith('event', { user, space, action: ACTION.DELETE_PERMANENTLY, rPath: space.realPath })
+    })
+
+    it('should leave a trash item in place if its database cleanup fails', async () => {
+      const space = makeTrashSpace()
+      const lockCleanup = makeLockCleanup()
+      const error = new Error('Unable to delete file records')
+      vi.mocked(filesUtils.isPathExists).mockResolvedValue(true)
+      filesLockManager.prepareCleanup.mockResolvedValue(lockCleanup)
+      sharesManager.removeSharesFromFile.mockResolvedValue(['anchored-space'])
+      filesQueries.deleteFiles.mockRejectedValueOnce(error)
+      const emitSpy = vi.spyOn(FileEvent, 'emit')
+
+      await expect(service.delete(user, space)).rejects.toBe(error)
+
+      expect(filesUtils.removeFiles).not.toHaveBeenCalled()
+      expect(spacesQueries.clearCachePermissionEntries).not.toHaveBeenCalled()
+      expect(lockCleanup.remove).not.toHaveBeenCalled()
+      expect(emitSpy).not.toHaveBeenCalled()
     })
 
     it('should preserve exact locks while deleting an overwritten directory and clean its descendants', async () => {
@@ -2092,14 +2176,17 @@ describe(FilesManager.name, () => {
       expect(emitSpy).not.toHaveBeenCalled()
     })
 
-    it('should permanently delete an external share without resolving a trash path', async () => {
+    it('should permanently delete external share content using its original database scope', async () => {
       const space = makeSpace({
         realPath: '/mnt/share/document.txt',
+        inPersonalSpace: false,
+        inSharesRepository: true,
+        root: { externalPath: '/mnt/share' },
         dbFile: { shareExternalId: '12', path: 'document.txt', inTrash: false }
       })
       vi.mocked(filesUtils.isPathExists).mockResolvedValueOnce(true)
       vi.mocked(filesUtils.isPathIsDir).mockResolvedValueOnce(false)
-      vi.mocked(spacesPathUtils.trashTargetFromSpace).mockReturnValueOnce({ mode: 'permanent', reason: 'external-share' })
+      vi.mocked(spacesPathUtils.trashTargetFromSpace).mockRestore()
       const emitSpy = vi.spyOn(FileEvent, 'emit')
 
       await service.delete(user, space)
@@ -2107,7 +2194,8 @@ describe(FilesManager.name, () => {
       expect(filesUtils.removeFiles).toHaveBeenCalledWith(space.realPath)
       expect(filesUtils.moveFiles).not.toHaveBeenCalled()
       expect(filesTasksTransfer.delete).not.toHaveBeenCalled()
-      expect(filesQueries.deleteFiles).toHaveBeenCalledWith(space.dbFile, false, true)
+      expect(sharesManager.removeSharesFromFile).toHaveBeenCalledExactlyOnceWith(space.dbFile, false, expect.objectContaining({ tx }), undefined)
+      expect(filesQueries.deleteFiles).toHaveBeenCalledExactlyOnceWith(space.dbFile, false, tx, undefined)
       expect(emitSpy).toHaveBeenCalledWith('event', { user, space, action: ACTION.DELETE_PERMANENTLY, rPath: space.realPath })
     })
 
@@ -2131,22 +2219,55 @@ describe(FilesManager.name, () => {
       expect(filesQueries.deleteFiles).not.toHaveBeenCalled()
     })
 
-    it('should keep the regular move path outside a task context', async () => {
+    it('should purge only missing trash references when reusing a path with a case variant', async () => {
       const space = makeSpace({
-        realPath: '/data/users/john/files/document.txt',
-        dbFile: { ownerId: '7', path: 'documents/document.txt', inTrash: false }
+        realPath: '/data/users/john/files/documents/REPORT.txt',
+        dbFile: { ownerId: '7', path: 'documents/REPORT.txt', inTrash: false }
       })
-      const trashFile = '/data/users/john/trash/documents/document.txt'
+      const trashFile = '/data/users/john/trash/documents/REPORT.txt'
+      const existingTrashFile = '/data/users/john/trash/documents/report.txt'
+      const trashDb = { ...targetTrashDbScope, path: 'documents/REPORT.txt' }
       prepareFileTransfer(space.realPath, trashFile)
+      filesQueries.selectFileLocations.mockResolvedValueOnce([
+        { id: '21', path: 'documents', name: 'report.txt' },
+        { id: '22', path: 'documents', name: 'REPORT.txt' }
+      ])
+      vi.spyOn(filesUtils, 'fileStats').mockImplementation(async (realPath) => {
+        if (realPath === existingTrashFile) return { isFile: () => true } as Awaited<ReturnType<typeof filesUtils.fileStats>>
+      })
+      sharesManager.removeSharesFromFile.mockResolvedValueOnce(['anchored-space'])
       const emitSpy = vi.spyOn(FileEvent, 'emit')
 
       await service.delete(user, space)
 
       expect(filesUtils.moveFiles).toHaveBeenCalledWith(space.realPath, trashFile, true)
       expect(filesTasksTransfer.delete).not.toHaveBeenCalled()
-      expect(filesQueries.moveFiles).toHaveBeenCalledWith(space.dbFile, { ...targetTrashDbScope, path: 'documents/document.txt' }, false)
-      expect(filesQueries.deleteFiles).not.toHaveBeenCalled()
+      expect(filesQueries.moveFiles).toHaveBeenCalledWith(space.dbFile, trashDb, false)
+      expect(sharesManager.removeSharesFromFile).toHaveBeenCalledExactlyOnceWith(trashDb, undefined, expect.objectContaining({ tx }), ['22'])
+      expect(filesQueries.deleteFiles).toHaveBeenCalledExactlyOnceWith(trashDb, undefined, tx, ['22'])
+      expect(spacesQueries.clearCachePermissionEntries).toHaveBeenCalledWith('anchored-space')
+      expect(spacesQueries.clearCachePermissionEntries).toHaveBeenCalledBefore(vi.mocked(filesUtils.moveFiles))
       expect(emitSpy).toHaveBeenCalledWith('event', { user, space, action: ACTION.DELETE, rPath: trashFile })
+    })
+
+    it('should rename a dangling trash symlink before moving a file with the same name', async () => {
+      const space = makeSpace({
+        realPath: '/data/users/john/files/report.txt',
+        dbFile: { ownerId: '7', path: 'report.txt', inTrash: false }
+      })
+      const trashFile = '/data/users/john/trash/report.txt'
+      const datedTrashFile = '/data/users/john/trash/report-2026.txt'
+      prepareFileTransfer(space.realPath, trashFile)
+      vi.spyOn(filesUtils, 'fileStats')
+        .mockResolvedValue(undefined)
+        .mockResolvedValueOnce({ isSymbolicLink: () => true } as Awaited<ReturnType<typeof filesUtils.fileStats>>)
+      vi.mocked(filesUtils.uniqueDatedFilePath).mockResolvedValueOnce({ isDir: false, path: datedTrashFile })
+
+      await service.delete(user, space)
+
+      expect(filesUtils.uniqueDatedFilePath).toHaveBeenCalledExactlyOnceWith(trashFile, false)
+      expect(filesUtils.moveFiles).toHaveBeenNthCalledWith(1, trashFile, datedTrashFile)
+      expect(filesUtils.moveFiles).toHaveBeenNthCalledWith(2, space.realPath, trashFile, true)
     })
 
     it('should namespace an external-root entry in the space trash and preserve a collision', async () => {
@@ -2179,6 +2300,13 @@ describe(FilesManager.name, () => {
       })
       prepareFileTransfer(space.realPath, trashFile, true)
       vi.mocked(filesUtils.uniqueDatedFilePath).mockResolvedValueOnce({ isDir: false, path: renamedTrashFile })
+      vi.spyOn(filesUtils, 'fileStats').mockResolvedValue(undefined)
+      filesQueries.selectFileLocations.mockResolvedValueOnce([{ id: '23', path: 'archive/documents', name: 'report-2026.txt' }])
+      sharesQueries.permissionAliasesForFile.mockImplementation(async (file) =>
+        file.inTrash && file.path === trashDb.path
+          ? { shareAliases: ['existing-trash-share'], spaceAliases: [] }
+          : { shareAliases: [], spaceAliases: [] }
+      )
 
       await service.delete(user, space)
 
@@ -2200,7 +2328,16 @@ describe(FilesManager.name, () => {
       )
       expect(filesQueries.moveFiles).toHaveBeenNthCalledWith(1, trashDb, { ...trashDbScope, path: 'archive/documents/report-2026.txt' }, false)
       expect(filesQueries.moveFiles).toHaveBeenNthCalledWith(2, sourceDb, trashDb, false)
-      expect(filesQueries.deleteFiles).not.toHaveBeenCalled()
+      expect(filesQueries.deleteFiles).toHaveBeenCalledExactlyOnceWith(
+        { ...trashDbScope, path: 'archive/documents/report-2026.txt' },
+        undefined,
+        tx,
+        ['23']
+      )
+      expect(sharesQueries.clearCachePermissionEntries).toHaveBeenNthCalledWith(1, ['existing-trash-share'])
+      expect(sharesQueries.clearCachePermissionEntries.mock.invocationCallOrder[0]).toBeLessThan(
+        vi.mocked(filesUtils.moveFiles).mock.invocationCallOrder[1]
+      )
     })
   })
 
