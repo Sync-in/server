@@ -33,7 +33,6 @@ import {
 } from '../../../applications/users/utils/avatar.js'
 import { toErrorMessage } from '../../../common/errors.js'
 import { generateShortUUID, splitFullName } from '../../../common/functions.js'
-import { unicodeCaselessIdentity } from '../../../common/shared.js'
 import { configuration } from '../../../configuration/config.environment.js'
 import { AUTH_ROUTE } from '../../constants/routes.js'
 import type { AUTH_SCOPE } from '../../constants/scope.js'
@@ -43,7 +42,14 @@ import { AuthProvider } from '../auth-providers.models.js'
 import { applyStorageQuotaToIdentity } from '../auth-providers.utils.js'
 import { OAuthDesktopCallBackURI, OAuthDesktopLoopbackPorts, OAuthDesktopPortParam } from './auth-oidc-desktop.constants.js'
 import type { AuthProviderOIDCConfig } from './auth-oidc.config.js'
-import { OAuthCookie, OAuthCookieSettings, OAuthTokenEndpoint, OIDC_LOGIN_HASH_LENGTH, OIDC_LOGIN_MAX_LENGTH } from './auth-oidc.constants.js'
+import {
+  OAuthCookie,
+  OAuthCookieSettings,
+  OAuthTokenEndpoint,
+  OIDC_EXTERNAL_ID_MAX_LENGTH,
+  OIDC_LOGIN_HASH_LENGTH,
+  OIDC_LOGIN_MAX_LENGTH
+} from './auth-oidc.constants.js'
 import { HttpService } from '@nestjs/axios'
 import { type DownloadFileDto, downloadFileSchema } from '../../../applications/files/operations/dto/file-operations.dto.js'
 import { DownloadFile } from '../../../applications/files/core/utils/download-file.js'
@@ -168,6 +174,24 @@ export class AuthProviderOIDC implements AuthProvider {
         throw new HttpException('Unexpected profile response, no `sub`', HttpStatus.BAD_REQUEST)
       }
 
+      const externalId = Object.hasOwn(claims, this.oidcConfig.options.userIdClaim) ? claims[this.oidcConfig.options.userIdClaim] : undefined
+      if (
+        typeof externalId !== 'string' ||
+        !externalId.trim() ||
+        /\p{Surrogate}/u.test(externalId) ||
+        Array.from(externalId).length > OIDC_EXTERNAL_ID_MAX_LENGTH
+      ) {
+        const msg = `Invalid or missing ID token claim "${this.oidcConfig.options.userIdClaim}"`
+        this.logger.debug({
+          tag: this.handleCallback.name,
+          msg,
+          claimValueType: typeof externalId,
+          claimValuePreview:
+            typeof externalId === 'string' ? JSON.stringify(Array.from(externalId).slice(0, OIDC_EXTERNAL_ID_MAX_LENGTH).join('')) : undefined
+        })
+        throw new HttpException(msg, HttpStatus.BAD_REQUEST)
+      }
+
       // ID token claims may be minimal depending on the IdP; use the UserInfo endpoint to retrieve user details.
       // Get user info from the userinfo endpoint (requires access token and subject from ID token).
       const subject = this.oidcConfig.security.skipSubjectCheck ? skipSubjectCheck : claims.sub
@@ -178,7 +202,7 @@ export class AuthProviderOIDC implements AuthProvider {
       }
 
       // Process the user info and create/update the user
-      return await this.processUserInfo(userInfo, claims.sub, req.ip)
+      return await this.processUserInfo(userInfo, externalId, req.ip)
     } catch (error: AuthorizationResponseError | HttpException | any) {
       if (error instanceof AuthorizationResponseError) {
         this.logger.error({ tag: this.handleCallback.name, msg: `OIDC callback error: ${error.code} - ${error.error_description}` })
@@ -319,31 +343,11 @@ export class AuthProviderOIDC implements AuthProvider {
     // Extract user information
     const { login, email } = this.extractLoginAndEmail(userInfo)
 
-    // Resolve an already linked external identity first, then fall back to email for existing OIDC users.
-    let user = await this.usersManager.findUserByExternalIdOrEmail(externalId, email, false)
+    let user = await this.usersManager.findUserByExternalId(externalId, false)
 
-    if (user?.externalId && user.externalId !== externalId) {
-      this.logger.warn({ tag: this.processUserInfo.name, msg: `OIDC email is already linked to another external identity` })
-      throw new HttpException('OIDC identity mismatch', HttpStatus.UNAUTHORIZED)
-    }
-
-    // Allow caseless and canonically equivalent forms while preserving accents and compatibility distinctions.
-    if (user && !user.externalId && unicodeCaselessIdentity(user.email) !== unicodeCaselessIdentity(email)) {
-      this.logger.warn({ tag: this.processUserInfo.name, msg: `OIDC email does not match the local account email` })
-      user = null
-    }
-
-    // Enforce the local account status before binding an unlinked external identity.
     if (user && !user.isActive) {
       this.logger.warn({ tag: this.processUserInfo.name, msg: `OIDC login rejected for disabled user *${user.login}*` })
       throw new HttpException('Account locked', HttpStatus.FORBIDDEN)
-    }
-
-    if (user && !user.externalId) {
-      if (!(await this.usersManager.usersQueries.bindExternalId(user.id, externalId))) {
-        throw new HttpException('Unable to link OIDC identity', HttpStatus.UNAUTHORIZED)
-      }
-      user.externalId = externalId
     }
 
     if (!user && !this.oidcConfig.options.autoCreateUser) {

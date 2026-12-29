@@ -44,6 +44,7 @@ export const AuthProviderOIDCSecurityConfigSchema = z.looseObject({
 })
 
 export const AuthProviderOIDCOptionsConfigSchema = z.looseObject({
+  userIdClaim: z.string().trim().min(1).default('sub'),
   autoCreateUser: z.boolean().nullish().default(true),
   autoCreatePermissions: z
     .array(z.enum(USER_PERMISSION))

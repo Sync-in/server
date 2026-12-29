@@ -100,10 +100,10 @@ export class UsersManager {
     return user ? new UserModel(user, removePassword) : null
   }
 
-  async findUserByExternalIdOrEmail(externalId: string, email: string, removePassword: false): Promise<UserModel | null>
-  async findUserByExternalIdOrEmail(externalId: string, email: string, removePassword?: true): Promise<Omit<UserModel, 'password'> | null>
-  async findUserByExternalIdOrEmail(externalId: string, email: string, removePassword: boolean = true): Promise<Omit<UserModel, 'password'> | null> {
-    const user = await this.usersQueries.fromExternalIdOrEmail(externalId, email)
+  async findUserByExternalId(externalId: string, removePassword: false): Promise<UserModel | null>
+  async findUserByExternalId(externalId: string, removePassword?: true): Promise<Omit<UserModel, 'password'> | null>
+  async findUserByExternalId(externalId: string, removePassword: boolean = true): Promise<Omit<UserModel, 'password'> | null> {
+    const user = await this.usersQueries.fromExternalId(externalId)
     return user ? new UserModel(user, removePassword) : null
   }
 

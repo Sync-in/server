@@ -49,6 +49,7 @@ vi.mock('../../../configuration/config.environment.js', () => ({
         options: {
           enablePasswordAuth: false,
           autoCreateUser: true,
+          userIdClaim: 'sub',
           autoSyncAvatar: false,
           adminRoleOrGroup: 'admins',
           autoCreatePermissions: ['read']
@@ -92,9 +93,9 @@ vi.mock('openid-client', () => {
 describe(AuthProviderOIDC.name, () => {
   let service: AuthProviderOIDC
   let usersManager: {
-    usersQueries: { bindExternalId: Mock; checkUserExists: Mock }
+    usersQueries: { checkUserExists: Mock }
     findUser: Mock
-    findUserByExternalIdOrEmail: Mock
+    findUserByExternalId: Mock
     logUser: Mock
     validateLocalPasswordByLogin: Mock
     updateAccesses: Mock
@@ -125,9 +126,9 @@ describe(AuthProviderOIDC.name, () => {
 
   beforeAll(async () => {
     usersManager = {
-      usersQueries: { bindExternalId: vi.fn().mockResolvedValue(true), checkUserExists: vi.fn().mockResolvedValue(null) },
+      usersQueries: { checkUserExists: vi.fn().mockResolvedValue(null) },
       findUser: vi.fn(),
-      findUserByExternalIdOrEmail: vi.fn(),
+      findUserByExternalId: vi.fn(),
       logUser: vi.fn(),
       validateLocalPasswordByLogin: vi.fn(),
       updateAccesses: vi.fn().mockResolvedValue(undefined),
@@ -157,6 +158,7 @@ describe(AuthProviderOIDC.name, () => {
   beforeEach(() => {
     vi.restoreAllMocks()
     vi.clearAllMocks()
+    vi.mocked(fetchUserInfo).mockReset()
     usersManager.usersQueries.checkUserExists.mockReset().mockResolvedValue(null)
     ;(service as any).config = null
     ;(service as any).oidcConfig.security.supportPKCE = true
@@ -164,6 +166,8 @@ describe(AuthProviderOIDC.name, () => {
     ;(service as any).oidcConfig.security.allowPrivateIpAvatarDownload = false
     ;(service as any).oidcConfig.security.requireVerifiedEmail = true
     ;(service as any).oidcConfig.options.enablePasswordAuth = false
+    ;(service as any).oidcConfig.options.autoCreateUser = true
+    ;(service as any).oidcConfig.options.userIdClaim = 'sub'
     vi.spyOn(filesUtils, 'temporaryFilePath').mockReturnValue('/tmp/sync-in/alice/tmp/server-user-1-avatar-test-id-avatar.png')
     ;(service as any).oidcConfig.options.autoSyncAvatar = false
   })
@@ -330,6 +334,7 @@ describe(AuthProviderOIDC.name, () => {
     const result = await service.handleCallback(req as any, reply as any, { code: 'abc' })
 
     expect(result).toEqual({ id: '7' })
+    expect(fetchUserInfo).toHaveBeenCalledWith(config, 'access-token', 'subject-1')
     expect(processSpy).toHaveBeenCalledWith(
       { sub: 'subject-1', email: 'a@b.c', email_verified: true, preferred_username: 'alice' },
       'subject-1',
@@ -338,6 +343,66 @@ describe(AuthProviderOIDC.name, () => {
     expect(reply.clearCookie).toHaveBeenCalledWith(OAuthCookie.State, { path: '/' })
     expect(reply.clearCookie).toHaveBeenCalledWith(OAuthCookie.Nonce, { path: '/' })
     expect(reply.clearCookie).toHaveBeenCalledWith(OAuthCookie.CodeVerifier, { path: '/' })
+  })
+
+  it('uses the configured ID token claim for account lookup and creation while verifying UserInfo against sub', async () => {
+    ;(service as any).oidcConfig.options.userIdClaim = 'account_id'
+    const config = makeConfig(false)
+    const externalId = ` Stable-${'𐐷'.repeat(246)} `
+    vi.spyOn(service, 'getConfig').mockResolvedValue(config as any)
+    vi.mocked(authorizationCodeGrant).mockResolvedValueOnce({
+      claims: () => ({ sub: 'subject-1', account_id: externalId }),
+      access_token: 'access-token'
+    } as unknown as Awaited<ReturnType<typeof authorizationCodeGrant>>)
+    vi.mocked(fetchUserInfo).mockResolvedValueOnce({
+      sub: 'subject-1',
+      account_id: 'userinfo-account',
+      email: 'alice@example.org',
+      email_verified: true,
+      preferred_username: 'alice'
+    } as unknown as Awaited<ReturnType<typeof fetchUserInfo>>)
+    usersManager.findUserByExternalId.mockResolvedValueOnce(null)
+    adminUsersManager.createUserOrGuest.mockResolvedValueOnce({ id: '7', login: 'alice' })
+    usersManager.fromUserId.mockResolvedValueOnce({ id: '7', externalId })
+    const req = { cookies: { [OAuthCookie.State]: 'state-1', [OAuthCookie.Nonce]: 'nonce-1' }, ip: '127.0.0.1' }
+
+    await expect(service.handleCallback(req as any, makeReply() as any, { code: 'abc' })).resolves.toMatchObject({ id: '7', externalId })
+
+    expect(fetchUserInfo).toHaveBeenCalledWith(config, 'access-token', 'subject-1')
+    expect(usersManager.findUserByExternalId).toHaveBeenCalledExactlyOnceWith(externalId, false)
+    expect(adminUsersManager.createUserOrGuest).toHaveBeenCalledWith(
+      expect.objectContaining({ email: 'alice@example.org', externalId }),
+      USER_ROLE.USER
+    )
+  })
+
+  it.each([
+    { kind: 'missing', identityClaim: {} },
+    { kind: 'numeric', identityClaim: { account_id: 123 } },
+    { kind: 'empty', identityClaim: { account_id: '' } },
+    { kind: 'blank', identityClaim: { account_id: '  ' } },
+    { kind: 'malformed Unicode', identityClaim: { account_id: 'stable-\ud800' } },
+    { kind: 'overlong', identityClaim: { account_id: 'a'.repeat(256) } }
+  ])('rejects $kind values for the configured ID token claim before account lookup or creation', async ({ identityClaim }) => {
+    ;(service as any).oidcConfig.options.userIdClaim = 'account_id'
+    vi.spyOn(service, 'getConfig').mockResolvedValue(makeConfig(false) as any)
+    vi.mocked(authorizationCodeGrant).mockResolvedValueOnce({
+      claims: () => ({ sub: 'subject-1', ...identityClaim }),
+      access_token: 'access-token'
+    } as unknown as Awaited<ReturnType<typeof authorizationCodeGrant>>)
+    vi.mocked(fetchUserInfo).mockResolvedValue({
+      sub: 'subject-1',
+      account_id: 'userinfo-account',
+      email: 'alice@example.org',
+      email_verified: true,
+      preferred_username: 'alice'
+    } as unknown as Awaited<ReturnType<typeof fetchUserInfo>>)
+    const req = { cookies: { [OAuthCookie.State]: 'state-1', [OAuthCookie.Nonce]: 'nonce-1' }, ip: '127.0.0.1' }
+
+    await expect(service.handleCallback(req as any, makeReply() as any, { code: 'abc' })).rejects.toMatchObject({ status: HttpStatus.BAD_REQUEST })
+
+    expect(usersManager.findUserByExternalId).not.toHaveBeenCalled()
+    expect(adminUsersManager.createUserOrGuest).not.toHaveBeenCalled()
   })
 
   it('rejects callback when state is missing', async () => {
@@ -361,7 +426,7 @@ describe(AuthProviderOIDC.name, () => {
       email_verified: true,
       preferred_username: 'alice'
     } as unknown as Awaited<ReturnType<typeof fetchUserInfo>>)
-    usersManager.findUserByExternalIdOrEmail.mockResolvedValueOnce({
+    usersManager.findUserByExternalId.mockResolvedValueOnce({
       id: '7',
       login: 'alice',
       email: 'alice@example.org',
@@ -412,7 +477,7 @@ describe(AuthProviderOIDC.name, () => {
   })
 
   it('creates identities with admin role when claims match', async () => {
-    usersManager.findUserByExternalIdOrEmail.mockResolvedValue(null)
+    usersManager.findUserByExternalId.mockResolvedValue(null)
     adminUsersManager.createUserOrGuest.mockResolvedValue({ id: '10', login: 'bob' })
     usersManager.fromUserId.mockResolvedValue({ id: '10', role: USER_ROLE.ADMINISTRATOR, login: 'bob', setFullName: vi.fn() } as any)
     const userInfo = { sub: 'EXTERNAL-X', email: 'b@c.d', email_verified: true, preferred_username: 'bob', groups: ['admins'] }
@@ -427,7 +492,7 @@ describe(AuthProviderOIDC.name, () => {
   })
 
   it('adds a deterministic subject suffix when the initial OIDC login is already used', async () => {
-    usersManager.findUserByExternalIdOrEmail.mockResolvedValue(null)
+    usersManager.findUserByExternalId.mockResolvedValue(null)
     usersManager.usersQueries.checkUserExists.mockResolvedValueOnce({ login: 'bob' })
     adminUsersManager.createUserOrGuest.mockResolvedValue({ id: '11', login: 'bob-e0274d686d67' })
     usersManager.fromUserId.mockResolvedValue({ id: '11', role: USER_ROLE.USER, login: 'bob-e0274d686d67', setFullName: vi.fn() } as any)
@@ -445,7 +510,7 @@ describe(AuthProviderOIDC.name, () => {
   it('truncates the initial login before adding the subject suffix', async () => {
     const baseLogin = 'a'.repeat(255)
     const expectedLogin = `${'a'.repeat(242)}-e0274d686d67`
-    usersManager.findUserByExternalIdOrEmail.mockResolvedValue(null)
+    usersManager.findUserByExternalId.mockResolvedValue(null)
     usersManager.usersQueries.checkUserExists.mockResolvedValueOnce({ login: baseLogin })
     adminUsersManager.createUserOrGuest.mockResolvedValue({ id: '12', login: expectedLogin })
     usersManager.fromUserId.mockResolvedValue({ id: '12', role: USER_ROLE.USER, login: expectedLogin, setFullName: vi.fn() } as any)
@@ -481,8 +546,7 @@ describe(AuthProviderOIDC.name, () => {
       status: HttpStatus.BAD_REQUEST,
       message
     })
-    expect(usersManager.findUserByExternalIdOrEmail).not.toHaveBeenCalled()
-    expect(usersManager.usersQueries.bindExternalId).not.toHaveBeenCalled()
+    expect(usersManager.findUserByExternalId).not.toHaveBeenCalled()
   })
 
   it('allows OIDC profiles with unverified emails when verification is disabled', async () => {
@@ -491,12 +555,12 @@ describe(AuthProviderOIDC.name, () => {
       id: '19',
       login: 'alice',
       email: 'alice@example.org',
-      externalId: null,
+      externalId: 'x',
       role: USER_ROLE.USER,
       isActive: true,
       setFullName: vi.fn()
     } as any
-    usersManager.findUserByExternalIdOrEmail.mockResolvedValue(existingUser)
+    usersManager.findUserByExternalId.mockResolvedValue(existingUser)
 
     const result = await (service as any).processUserInfo(
       { sub: 'x', email: 'alice@example.org', email_verified: false, preferred_username: 'alice' },
@@ -505,70 +569,37 @@ describe(AuthProviderOIDC.name, () => {
     )
 
     expect(result).toBe(existingUser)
-    expect(usersManager.usersQueries.bindExternalId).toHaveBeenCalledWith(existingUser.id, 'x')
+    expect(usersManager.findUserByExternalId).toHaveBeenCalledWith('x', false)
   })
 
-  it('binds an unlinked account when the email differs only by case', async () => {
-    const existingUser = {
-      id: '20',
-      login: 'alice',
-      email: 'Alice@Example.org',
-      externalId: null,
-      role: USER_ROLE.USER,
-      isActive: true,
-      firstName: '',
-      lastName: '',
-      setFullName: vi.fn()
-    } as any
-    usersManager.findUserByExternalIdOrEmail.mockResolvedValue(existingUser)
+  it('rejects an unknown external identity when automatic account creation is disabled', async () => {
+    ;(service as any).oidcConfig.options.autoCreateUser = false
+    usersManager.findUserByExternalId.mockResolvedValueOnce(null)
 
-    const result = await (service as any).processUserInfo(
-      { sub: 'subject-1', email: 'alice@example.org', email_verified: true, preferred_username: 'alice' },
-      'subject-1',
-      '127.0.0.1'
-    )
+    await expect(
+      (service as any).processUserInfo(
+        { sub: 'subject-1', email: 'alice@example.org', email_verified: true, preferred_username: 'alice' },
+        'subject-1',
+        '127.0.0.1'
+      )
+    ).rejects.toMatchObject({ status: HttpStatus.UNAUTHORIZED, message: 'User not found' })
 
-    expect(usersManager.usersQueries.bindExternalId).toHaveBeenCalledWith(existingUser.id, 'subject-1')
-    expect(result.externalId).toBe('subject-1')
+    expect(usersManager.findUserByExternalId).toHaveBeenCalledExactlyOnceWith('subject-1', false)
+    expect(usersManager.findUser).not.toHaveBeenCalled()
+    expect(adminUsersManager.createUserOrGuest).not.toHaveBeenCalled()
+    expect(adminUsersManager.updateUserOrGuest).not.toHaveBeenCalled()
   })
 
-  it.each([
-    ['canonical Unicode forms', 'jos\u00e9@example.org', 'jose\u0301@example.org'],
-    ['Greek sigma forms', '\u03bf\u03c3@example.org', '\u03bf\u03c2@example.org']
-  ])('binds an unlinked account when the email uses equivalent %s', async (_, localEmail, oidcEmail) => {
-    const existingUser = {
-      id: '20',
-      login: 'alice',
-      email: localEmail,
-      externalId: null,
-      role: USER_ROLE.USER,
-      isActive: true,
-      firstName: '',
-      lastName: '',
-      setFullName: vi.fn()
-    } as any
-    usersManager.findUserByExternalIdOrEmail.mockResolvedValue(existingUser)
-
-    const result = await (service as any).processUserInfo(
-      { sub: 'subject-1', email: oidcEmail, email_verified: true, preferred_username: 'alice' },
-      'subject-1',
-      '127.0.0.1'
-    )
-
-    expect(usersManager.usersQueries.bindExternalId).toHaveBeenCalledWith(existingUser.id, 'subject-1')
-    expect(result.externalId).toBe('subject-1')
-  })
-
-  it('rejects a disabled local user before binding its external identity', async () => {
+  it('rejects a disabled local user linked to the external identity', async () => {
     const existingUser = {
       id: '19',
       login: 'alice',
       email: 'alice@example.org',
-      externalId: null,
+      externalId: 'subject-1',
       role: USER_ROLE.USER,
       isActive: false
     } as any
-    usersManager.findUserByExternalIdOrEmail.mockResolvedValue(existingUser)
+    usersManager.findUserByExternalId.mockResolvedValue(existingUser)
 
     await expect(
       (service as any).processUserInfo(
@@ -578,57 +609,8 @@ describe(AuthProviderOIDC.name, () => {
       )
     ).rejects.toMatchObject({ status: HttpStatus.FORBIDDEN, message: 'Account locked' })
 
-    expect(usersManager.usersQueries.bindExternalId).not.toHaveBeenCalled()
     expect(adminUsersManager.updateUserOrGuest).not.toHaveBeenCalled()
     expect(usersManager.updateAccesses).not.toHaveBeenCalled()
-  })
-
-  it('rejects login when the external identity cannot be bound', async () => {
-    const existingUser = {
-      id: '19',
-      login: 'alice',
-      email: 'alice@example.org',
-      externalId: null,
-      role: USER_ROLE.USER,
-      isActive: true
-    } as any
-    usersManager.findUserByExternalIdOrEmail.mockResolvedValue(existingUser)
-    usersManager.usersQueries.bindExternalId.mockResolvedValueOnce(false)
-
-    await expect(
-      (service as any).processUserInfo(
-        { sub: 'subject-1', email: 'alice@example.org', email_verified: true, preferred_username: 'alice' },
-        'subject-1',
-        '127.0.0.1'
-      )
-    ).rejects.toMatchObject({ status: HttpStatus.UNAUTHORIZED, message: 'Unable to link OIDC identity' })
-
-    expect(adminUsersManager.updateUserOrGuest).not.toHaveBeenCalled()
-    expect(usersManager.updateAccesses).not.toHaveBeenCalled()
-  })
-
-  it('rejects an existing external identity that differs only by case', async () => {
-    const existingUser = {
-      id: '20',
-      login: 'alice',
-      email: 'alice@example.org',
-      externalId: 'subject-1',
-      role: USER_ROLE.USER,
-      isActive: true,
-      setFullName: vi.fn()
-    } as any
-    usersManager.findUserByExternalIdOrEmail.mockResolvedValue(existingUser)
-
-    await expect(
-      (service as any).processUserInfo(
-        { sub: 'SUBJECT-1', email: 'alice@example.org', email_verified: true, preferred_username: 'alice' },
-        'SUBJECT-1',
-        '127.0.0.1'
-      )
-    ).rejects.toMatchObject({ status: HttpStatus.UNAUTHORIZED, message: 'OIDC identity mismatch' })
-
-    expect(usersManager.findUserByExternalIdOrEmail).toHaveBeenCalledWith('SUBJECT-1', existingUser.email, false)
-    expect(usersManager.usersQueries.bindExternalId).not.toHaveBeenCalled()
   })
 
   it('keeps the local login stable after the external identity is linked', async () => {
@@ -643,7 +625,7 @@ describe(AuthProviderOIDC.name, () => {
       lastName: '',
       setFullName: vi.fn()
     } as any
-    usersManager.findUserByExternalIdOrEmail.mockResolvedValue(existingUser)
+    usersManager.findUserByExternalId.mockResolvedValue(existingUser)
 
     await (service as any).processUserInfo(
       { sub: 'subject-1', email: 'alice@example.org', email_verified: true, preferred_username: 'renamed-alice' },
@@ -656,63 +638,17 @@ describe(AuthProviderOIDC.name, () => {
     expect(adminUsersManager.updateUserOrGuest).not.toHaveBeenCalled()
   })
 
-  it('rejects an email already linked to another external identity', async () => {
-    usersManager.findUserByExternalIdOrEmail.mockResolvedValue({
-      id: '21',
+  it('does not sync the user avatar by default', async () => {
+    const existingUser = {
+      id: '20',
       login: 'alice',
       email: 'alice@example.org',
-      externalId: 'another-subject',
-      isActive: true
-    })
-
-    await expect(
-      (service as any).processUserInfo(
-        { sub: 'subject-1', email: 'alice@example.org', email_verified: true, preferred_username: 'alice' },
-        'subject-1',
-        '127.0.0.1'
-      )
-    ).rejects.toMatchObject({ status: HttpStatus.UNAUTHORIZED, message: 'OIDC identity mismatch' })
-  })
-
-  it('does not bind an unlinked account whose email matches only through the database collation', async () => {
-    const existingUser = {
-      id: '22',
-      login: 'bob',
-      email: 'bob@corp.example',
-      externalId: null,
-      role: USER_ROLE.USER,
-      isActive: true
-    } as any
-    const createdUser = {
-      id: '23',
-      login: 'attacker',
-      email: 'bob@c\u00f6rp.example',
-      externalId: 'subject-1',
+      externalId: 'x',
       role: USER_ROLE.USER,
       isActive: true,
       setFullName: vi.fn()
     } as any
-    usersManager.findUserByExternalIdOrEmail.mockResolvedValue(existingUser)
-    adminUsersManager.createUserOrGuest.mockResolvedValue({ id: createdUser.id, login: createdUser.login })
-    usersManager.fromUserId.mockResolvedValue(createdUser)
-
-    const result = await (service as any).processUserInfo(
-      { sub: 'subject-1', email: createdUser.email, email_verified: true, preferred_username: createdUser.login },
-      'subject-1',
-      '127.0.0.1'
-    )
-
-    expect(usersManager.usersQueries.bindExternalId).not.toHaveBeenCalled()
-    expect(adminUsersManager.createUserOrGuest).toHaveBeenCalledWith(
-      expect.objectContaining({ email: createdUser.email, externalId: 'subject-1', login: createdUser.login }),
-      USER_ROLE.USER
-    )
-    expect(result).toBe(createdUser)
-  })
-
-  it('does not sync the user avatar by default', async () => {
-    const existingUser = { id: '20', login: 'alice', email: 'alice@example.org', role: USER_ROLE.USER, isActive: true, setFullName: vi.fn() } as any
-    usersManager.findUserByExternalIdOrEmail.mockResolvedValue(existingUser)
+    usersManager.findUserByExternalId.mockResolvedValue(existingUser)
     const updatePictureUrlSpy = vi.spyOn(service as any, 'updatePictureUrl').mockResolvedValue(undefined)
 
     await (service as any).processUserInfo(
@@ -726,7 +662,15 @@ describe(AuthProviderOIDC.name, () => {
 
   it('syncs the user avatar when enabled', async () => {
     ;(service as any).oidcConfig.options.autoSyncAvatar = true
-    const existingUser = { id: '21', login: 'alice', email: 'alice@example.org', role: USER_ROLE.USER, isActive: true, setFullName: vi.fn() } as any
+    const existingUser = {
+      id: '21',
+      login: 'alice',
+      email: 'alice@example.org',
+      externalId: 'x',
+      role: USER_ROLE.USER,
+      isActive: true,
+      setFullName: vi.fn()
+    } as any
     const userInfo = {
       sub: 'x',
       email: 'alice@example.org',
@@ -734,7 +678,7 @@ describe(AuthProviderOIDC.name, () => {
       preferred_username: 'alice',
       picture: 'https://cdn.example.test/avatar.jpg'
     }
-    usersManager.findUserByExternalIdOrEmail.mockResolvedValue(existingUser)
+    usersManager.findUserByExternalId.mockResolvedValue(existingUser)
     const updatePictureUrlSpy = vi.spyOn(service as any, 'updatePictureUrl').mockResolvedValue(undefined)
 
     await (service as any).processUserInfo(userInfo, userInfo.sub, '127.0.0.1')
@@ -809,7 +753,7 @@ describe(AuthProviderOIDC.name, () => {
 
         if (scenario.mode === 'create') {
           const id = 110 + index
-          usersManager.findUserByExternalIdOrEmail.mockResolvedValue(null)
+          usersManager.findUserByExternalId.mockResolvedValue(null)
           adminUsersManager.createUserOrGuest.mockResolvedValue({ id, login: `user-${id}` })
           usersManager.fromUserId.mockResolvedValue({ id, role: USER_ROLE.USER, login: `user-${id}`, setFullName: vi.fn() } as any)
 
@@ -826,6 +770,7 @@ describe(AuthProviderOIDC.name, () => {
           id: String(210 + index),
           login: 'alice',
           email: 'alice@example.org',
+          externalId: 'x',
           role: USER_ROLE.USER,
           isActive: true,
           firstName: '',
@@ -833,7 +778,7 @@ describe(AuthProviderOIDC.name, () => {
           storageQuota: 4096,
           setFullName: vi.fn()
         } as any
-        usersManager.findUserByExternalIdOrEmail.mockResolvedValue(existingUser)
+        usersManager.findUserByExternalId.mockResolvedValue(existingUser)
 
         await (service as any).processUserInfo(scenario.profile, scenario.profile.sub, '127.0.0.1')
 

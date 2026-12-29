@@ -211,9 +211,8 @@ auth:
     # OIDC authentication, including MFA, is delegated to the identity provider.
     # Sync-in TOTP login enforcement applies only to local password authentication.
     # Users can configure Sync-in TOTP from their profile while authenticated through OIDC; enable/reset/disable still verifies the local Sync-in password.
-    # Users are resolved by the OIDC `sub` first, then by email only when no external identity is linked yet.
-    # The first successful email match stores `sub` as the user's external identity for subsequent logins.
-    # `preferred_username` initializes the local login for a new user. A deterministic `sub`-based suffix resolves collisions.
+    # Existing users are resolved by matching the configured ID token claim value to their stored `externalId`.
+    # `preferred_username` initializes the local login for a new user. A deterministic suffix based on `externalId` resolves collisions.
     # The assigned local login remains stable on subsequent authentications.
     # issuerUrl: The URL of the OIDC provider's discovery endpoint
     # e.g.:
@@ -242,9 +241,16 @@ auth:
     # required
     redirectUri: https://sync-in.domain.com/api/auth/oidc/callback
     options:
-      # autoCreateUser: Automatically create a local user account on first successful OIDC login.
+      # userIdClaim: Top-level claim in the validated ID token used as the local `externalId`.
+      # Its value must be a well-formed Unicode string with a non-whitespace character and at most 255 Unicode code points. It is stored unchanged.
+      # Use a stable, unique claim whose value users cannot change and the provider never reassigns.
+      # For example, a replacement provider can emit `sync_in_id` with each user's existing `externalId`.
+      # A missing or invalid claim rejects sign-in. The OIDC `sub` is still required for the subject checks.
+      # default: sub
+      userIdClaim: sub
+      # autoCreateUser: Attempt to create a local user account when the selected claim value has no matching account.
       # When enabled, the user `login` is derived from `preferred_username`, or from the email local-part when that claim is absent.
-      # When disabled, only existing users are allowed to authenticate via OIDC.
+      # When disabled, OIDC sign-in requires an existing user with a matching `externalId`.
       # default: true
       autoCreateUser: true
       # autoCreatePermissions: Permissions assigned to users automatically created via OIDC.
@@ -325,7 +331,7 @@ auth:
       # Set to true only for non-compliant or legacy OIDC providers.
       # default: false
       skipSubjectCheck: false
-      # requireVerifiedEmail: Require the OIDC provider to mark profile emails as verified before account linking or profile synchronization.
+      # requireVerifiedEmail: Require the OIDC provider to mark profile emails as verified before account creation or profile synchronization.
       # Recommended when your provider exposes a reliable `email_verified` claim.
       # Some providers omit this claim unless specific scopes/mappers are configured.
       # default: true

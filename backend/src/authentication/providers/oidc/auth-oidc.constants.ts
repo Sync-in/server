@@ -1,3 +1,4 @@
+export const OIDC_EXTERNAL_ID_MAX_LENGTH = 255
 export const OIDC_LOGIN_MAX_LENGTH = 255
 export const OIDC_LOGIN_HASH_LENGTH = 12
 

@@ -60,11 +60,11 @@ the URL fragment. Authentication tokens remain in the Sync-in cookies and are no
 
 Sync-in intentionally uses the two responses for different purposes:
 
-- the validated ID token supplies the stable external identity (`sub`);
+- the validated ID token supplies the external identity from `options.userIdClaim`, which defaults to `sub`;
 - the UserInfo response supplies the local profile attributes.
 
 By default, the UserInfo `sub` must match the ID token `sub`. `security.skipSubjectCheck` disables this comparison only for non-compliant providers;
-the ID token `sub` remains the identity stored by Sync-in, and a `sub` is still required in both responses.
+both responses still require `sub`, including when `options.userIdClaim` selects a different claim.
 
 The ID token issuer is validated against the discovered provider as part of OIDC validation, but Sync-in does not persist `iss` in the user record.
 This is appropriate for the current single-IdP model; it is not an issuer-and-subject binding suitable for multiple simultaneous providers.
@@ -75,9 +75,10 @@ Unless specified otherwise, claims in this table are read from the UserInfo resp
 
 | Claim                        | Required   | Usage                                                                             |
 |------------------------------|------------|-----------------------------------------------------------------------------------|
-| ID token `sub`               | Yes        | Stored unchanged as the local `externalId`.                                       |
+| ID token `sub`               | Yes        | OIDC subject for the UserInfo check and default source of `externalId`.           |
+| Selected ID token claim      | Yes        | Stored unchanged as `externalId`.                                                |
 | UserInfo `sub`               | Yes        | Checked against the ID token subject unless `skipSubjectCheck` is enabled.        |
-| `email`                      | Yes        | Surrounding whitespace is rejected; used for legacy linking and profile sync.    |
+| `email`                      | Yes        | Surrounding whitespace is rejected; used for account creation and profile sync.  |
 | `email_verified`             | By default | Must be the boolean `true` when `requireVerifiedEmail` is enabled.                |
 | `preferred_username`         | No         | Surrounding whitespace is rejected; supplies the lowercased base for a login.    |
 | `given_name` / `family_name` | No         | Synchronize the local first and last names.                                       |
@@ -92,44 +93,51 @@ the login fallback.
 Claims available only in an ID token are not merged into the UserInfo profile. Provider-specific mappers must expose roles, groups, quota, and other
 profile attributes through the UserInfo endpoint when those mappings are required.
 
-## Identity binding and backward compatibility
+## Account lookup
 
-The validated ID token `sub` is the stable external identity. Sync-in stores it unchanged in the nullable, unique `users.externalId` column.
+`options.userIdClaim` names a top-level claim in the validated ID token. Its value must be a well-formed Unicode string with at least one
+non-whitespace character and at most 255 Unicode code points. Sync-in rejects OIDC sign-in if the selected claim is missing or invalid, including
+when its value contains an unpaired UTF-16 surrogate. The value is used exactly as issued to look up `users.externalId` and is stored unchanged when
+a new account is created.
 
-At login, accounts are resolved in this order:
+An existing account needs a matching `externalId` for OIDC sign-in, even when its email matches the provider's email. The selected claim must be
+stable for each user, unique across users, protected from user edits, and never reassigned to another user. If a user's IdP email changes while the
+identifier stays the same, Sync-in can still find the account and synchronize its email.
 
-1. Match `externalId` against the ID token `sub`.
-2. Fall back to the OIDC email only for an existing account whose `externalId` is still empty.
-3. Atomically persist the unchanged `sub` on that account so later logins no longer depend on its email.
-4. Create a new local account when no match exists and `autoCreateUser` is enabled.
+### Switching identity providers
 
-The email fallback is the compatibility path for accounts that authenticated through OIDC before external identities were stored. It never matches a
-local login. Before binding, Sync-in compares emails using a Unicode caseless identity: canonical equivalents such as NFC/NFD and Unicode case-fold
-equivalents such as `σ`/`ς` match, while accents and compatibility-only variants such as full-width letters remain distinct. An email match is rejected
-when that local account is already linked to a different external identity. See [User identifier matching](../../auth.md#user-identifier-matching).
+To keep existing accounts when switching providers, configure the replacement provider to emit a claim such as `sync_in_id` with each user's current
+`users.externalId` value. Configure the provider's claim mapper and any required scopes so the claim is present in the ID token. Select that claim
+in the Sync-in configuration:
 
-Once linked, a user continues to be found by `externalId` if their IdP email changes. The new email can then be synchronized to the local profile.
-Conversely, a legacy account whose email changed before its first external-ID binding cannot be located through the old email automatically.
+```yaml
+auth:
+  oidc:
+    options:
+      userIdClaim: sync_in_id
+```
 
-The issuer is not stored because Sync-in supports a single configured IdP. Changing `issuerUrl` therefore requires an explicit migration or reset of
-existing `externalId` values before users authenticate against the replacement provider.
+Keep `userIdClaim: sync_in_id` configured for as long as those claim values are used as `externalId`. If the replacement provider cannot emit the
+existing values, migrate the stored `externalId` values directly to the corresponding users' identifiers from the configured claim at the new
+provider before enabling OIDC sign-in. With the default configuration, those identifiers are the new provider's `sub` values.
 
 ## Account creation and profile synchronization
 
-When `autoCreateUser` is enabled, a first successful login creates a local user with:
+If the selected claim value has no matching account and `autoCreateUser` is enabled, Sync-in attempts to create a local user. An email already used
+by an existing account prevents creation. If `autoCreateUser` is disabled, sign-in requires an existing account with a matching `externalId`.
+
+A newly created user has:
 
 - the normalized `preferred_username`, or the email local-part, as the base `login`;
 - the required OIDC email;
 - the mapped first and last names;
-- the unchanged ID token `sub` as `externalId`;
+- the unchanged value of the selected ID token claim as `externalId`;
 - the configured creation-time permissions;
 - the mapped administrator role and storage quota, when present;
 - an internal random password required by the local user model but not used for OIDC authentication.
 
 Users authenticated through OIDC can later set a known local password from their profile. That password can be used for local password authentication
 when enabled, and for password-fallback step-up when no TOTP secret is active.
-
-When automatic creation is disabled, authentication succeeds only for an already linked account or a compatible existing account found by email.
 
 For an existing user, each successful OIDC login can synchronize:
 
@@ -143,8 +151,8 @@ The local `login`, password, and permissions are not synchronized. In particular
 later authentications.
 
 OIDC does not guarantee that `preferred_username` is unique or stable. When the derived base login is already used, Sync-in appends a deterministic
-lowercase hexadecimal SHA-256 suffix derived from the validated ID token `sub`; the raw subject is not exposed in the login. The base is truncated
-when necessary to keep the generated login within 255 characters. The database unique index remains the final authority for the generated login.
+lowercase hexadecimal SHA-256 suffix derived from the external identifier. The base is truncated when necessary to keep the generated login within
+255 characters. The database unique index remains the final authority for the generated login.
 
 Profile update failures are logged without invalidating an otherwise successful OIDC authentication. Creation-time permissions are never reapplied to
 an existing user.
@@ -187,8 +195,7 @@ OIDC login trusts the authentication policy enforced by the identity provider. S
 callback. Users can still configure Sync-in TOTP from their profile while authenticated through OIDC; enable, reset, and disable flows verify the local
 Sync-in password. Administrators should enforce MFA, when needed, in the IdP policy assigned to the Sync-in client or application.
 
-A successful IdP authentication does not override local account access: an existing user disabled in Sync-in is rejected before external identity
-binding or profile synchronization.
+Sync-in rejects OIDC sign-in for a disabled local account before synchronizing its profile.
 
 Sync-in TOTP still applies to interactive local password authentication. With the OIDC provider selected, local passwords are accepted for:
 
@@ -230,7 +237,8 @@ existing IdP SSO session can authenticate the browser again without prompting fo
 
 | Setting                         | Default                        | Description                                                        |
 |---------------------------------|--------------------------------|--------------------------------------------------------------------|
-| `options.autoCreateUser`        | `true`                         | Create a local account when no compatible user exists.             |
+| `options.userIdClaim`           | `sub`                          | Top-level validated ID token claim used as `externalId`.          |
+| `options.autoCreateUser`        | `true`                         | Attempt account creation if no `externalId` matches the claim.     |
 | `options.autoCreatePermissions` | `[]`                           | Permissions assigned only when automatically creating an account.  |
 | `options.autoRedirect`          | `false`                        | Tell the login UI to start OIDC automatically.                     |
 | `options.enablePasswordAuth`    | `false`                        | Permit regular users to use their local password alongside OIDC.   |
@@ -257,7 +265,7 @@ existing IdP SSO session can authenticate the browser again without prompting fo
 
 - A UserInfo endpoint is required; profile claims are not taken from the ID token.
 - Only one IdP and one global OIDC client configuration are supported.
-- External identities are keyed by the ID token `sub` as received, not by an `(iss, sub)` pair.
+- External identities are keyed by the selected ID token claim value. Sync-in stores no issuer with them.
 - Public clients without a client secret are not exposed by the current validated configuration.
 - IdP tokens are not retained or refreshed; Sync-in issues and refreshes its own local tokens.
 - RP-initiated logout, front-channel logout, back-channel logout, and IdP token revocation are not implemented.

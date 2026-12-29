@@ -170,6 +170,7 @@ describe('configuration contracts', () => {
         autoRedirect: false,
         enablePasswordAuth: false,
         autoSyncAvatar: false,
+        userIdClaim: 'sub',
         storageQuotaClaim: DEFAULT_STORAGE_QUOTA_FIELD,
         buttonText: 'Continue with OpenID Connect'
       },
@@ -204,9 +205,16 @@ describe('configuration contracts', () => {
     [AUTH_PROVIDER.LDAP, { ldap: { ...ldapRequired, options: { autoCreateUser: 'invalid' } } }],
     [AUTH_PROVIDER.LDAP, { ldap: { ...ldapRequired, servers: ['ldap://directory.example.test', 42] } }],
     [AUTH_PROVIDER.OIDC, { oidc: { ...oidcRequired, options: { autoRedirect: 'invalid' } } }],
+    [AUTH_PROVIDER.OIDC, { oidc: { ...oidcRequired, options: { userIdClaim: '  ' } } }],
     [AUTH_PROVIDER.OIDC, { oidc: { ...oidcRequired, security: { scope: 'invalid' } } }]
   ])('validates the active %s provider', (provider, overrides) => {
     expect(AuthConfigSchema.safeParse({ ...minimalConfiguration().auth, provider, ...overrides }).success).toBe(false)
+  })
+
+  it('defaults the active OIDC identity claim to sub and trims a configured claim name', () => {
+    expect(AuthProviderOIDCConfigSchema.parse(oidcRequired).options.userIdClaim).toBe('sub')
+    const config = AuthProviderOIDCConfigSchema.parse({ ...oidcRequired, options: { userIdClaim: ' account_id ' } })
+    expect(config.options.userIdClaim).toBe('account_id')
   })
 
   it('hydrates OCR permissively when content indexing is disabled', () => {

@@ -24,7 +24,7 @@ describe('Users (e2e)', () => {
   let adminUsersManager: AdminUsersManager
   let usersQueries: UsersQueries
   let userTest: UserModel
-  let legacyUserTest: UserModel
+  let oidcUserTest: UserModel
   let tokens: TokenResponseDto
 
   beforeAll(async () => {
@@ -35,11 +35,11 @@ describe('Users (e2e)', () => {
     adminUsersManager = app.get<AdminUsersManager>(AdminUsersManager)
     usersQueries = app.get<UsersQueries>(UsersQueries)
     userTest = new UserModel(generateUserTest(false), false)
-    legacyUserTest = new UserModel(generateUserTest(false), false)
+    oidcUserTest = new UserModel({ ...generateUserTest(false), externalId: 'SUBJECT-1' }, false)
   })
 
   afterAll(async () => {
-    for (const user of [userTest, legacyUserTest]) {
+    for (const user of [userTest, oidcUserTest]) {
       if (user.id) {
         await expect(adminUsersManager.deleteUserOrGuest(user.id, user.login, { deleteSpace: true } satisfies DeleteUserDto)).resolves.not.toThrow()
       }
@@ -80,28 +80,12 @@ describe('Users (e2e)', () => {
     expect(content.user.id).toBe(userTest.id)
   })
 
-  it('should bind and resolve external identities in the database', async () => {
-    const externalId = 'SUBJECT-1'
-    legacyUserTest = await adminUsersManager.createUserOrGuest(legacyUserTest as CreateUserDto, USER_ROLE.USER)
+  it('resolves accounts by their exact external identity', async () => {
+    oidcUserTest = await adminUsersManager.createUserOrGuest(oidcUserTest as CreateUserDto, USER_ROLE.USER)
 
-    expect(await usersQueries.bindExternalId(userTest.id, externalId)).toBe(true)
-    expect((await usersQueries.from(userTest.id))!.externalId).toBe(externalId)
-    expect(await usersQueries.bindExternalId(userTest.id, externalId)).toBe(true)
-    expect(await usersQueries.bindExternalId(userTest.id, 'subject-1')).toBe(false)
-    expect(await usersQueries.bindExternalId('0', externalId)).toBe(false)
-
-    const emailFallback = await usersQueries.fromExternalIdOrEmail('unknown-subject', legacyUserTest.email)
-    expect(emailFallback!.id).toBe(legacyUserTest.id)
-
-    const externalIdPriority = await usersQueries.fromExternalIdOrEmail(externalId, legacyUserTest.email)
-    expect(externalIdPriority!.id).toBe(userTest.id)
-
-    const concurrentExternalIds = ['CONCURRENT-SUBJECT-1', 'CONCURRENT-SUBJECT-2']
-    const concurrentBindings = await Promise.all(
-      concurrentExternalIds.map((concurrentExternalId) => usersQueries.bindExternalId(legacyUserTest.id, concurrentExternalId))
-    )
-    expect(concurrentBindings.filter(Boolean)).toHaveLength(1)
-    expect(concurrentExternalIds).toContain((await usersQueries.from(legacyUserTest.id))!.externalId)
+    await expect(usersQueries.fromExternalId('SUBJECT-1')).resolves.toMatchObject({ id: oidcUserTest.id })
+    await expect(usersQueries.fromExternalId('subject-1')).resolves.toBeNull()
+    await expect(usersQueries.fromExternalId(userTest.email)).resolves.toBeNull()
   })
 
   it('keeps one guest manager when both managers are deleted concurrently', async () => {

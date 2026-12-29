@@ -1,6 +1,6 @@
 import { toErrorMessage } from '../../../common/errors.js'
 import { Inject, Injectable, Logger } from '@nestjs/common'
-import { and, countDistinct, desc, eq, gte, inArray, isNotNull, isNull, like, lte, ne, notInArray, or, SQL, sql } from 'drizzle-orm'
+import { and, countDistinct, eq, gte, inArray, isNotNull, isNull, like, lte, ne, notInArray, or, SQL, sql } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/mysql-core'
 import { MySql2PreparedQuery, MySqlQueryResult } from 'drizzle-orm/mysql2'
 import { CACHE_AUTH_WEBDAV_PREFIX } from '../../../authentication/constants/cache.js'
@@ -46,7 +46,7 @@ import { normalizeUserPreferences } from '../utils/user.js'
 @Injectable()
 export class UsersQueries {
   private readonly logger = new Logger(UsersQueries.name)
-  private fromExternalIdOrEmailPermissionsQuery: MySql2PreparedQuery<any> | null = null
+  private fromExternalIdPermissionsQuery: MySql2PreparedQuery<any> | null = null
   private fromLoginOrEmailPermissionsQuery: MySql2PreparedQuery<any> | null = null
   private fromIdPermissionsQuery: MySql2PreparedQuery<any> | null = null
 
@@ -139,11 +139,9 @@ export class UsersQueries {
     return user
   }
 
-  async fromExternalIdOrEmail(externalId: string, email: string): Promise<User | null> {
-    if (!this.fromExternalIdOrEmailPermissionsQuery) {
-      const externalIdPlaceholder = sql.placeholder('externalId')
-      const emailPlaceholder = sql.placeholder('email')
-      this.fromExternalIdOrEmailPermissionsQuery = this.db
+  async fromExternalId(externalId: string): Promise<User | null> {
+    if (!this.fromExternalIdPermissionsQuery) {
+      this.fromExternalIdPermissionsQuery = this.db
         .select({
           user: users,
           groupsPermissions: sql`GROUP_CONCAT(DISTINCT (${groups.permissions}) SEPARATOR ${USER_PERMS_SEP})`
@@ -151,13 +149,12 @@ export class UsersQueries {
         .from(users)
         .leftJoin(usersGroups, eq(usersGroups.userId, users.id))
         .leftJoin(groups, and(eq(groups.id, usersGroups.groupId), ne(groups.permissions, '')))
-        .where(and(lte(users.role, USER_ROLE.GUEST), or(eq(users.externalId, externalIdPlaceholder), eq(users.email, emailPlaceholder))))
+        .where(and(lte(users.role, USER_ROLE.GUEST), eq(users.externalId, sql.placeholder('externalId'))))
         .groupBy(users.id)
-        .orderBy(desc(eq(users.externalId, externalIdPlaceholder)))
         .limit(1)
         .prepare()
     }
-    const r = await this.fromExternalIdOrEmailPermissionsQuery.execute({ externalId, email })
+    const r = await this.fromExternalIdPermissionsQuery.execute({ externalId })
     if (!r.length) return null
     const [user, groupsPermissions] = [r[0].user, r[0].groupsPermissions]
     user.permissions = uniquePermissions(`${user.permissions},${groupsPermissions}`, USER_PERMS_SEP)
@@ -314,46 +311,6 @@ export class UsersQueries {
         tag: this.updateUserOrGuest.name,
         msg: `user (${userId}) was not updated : ${JSON.stringify(anonymizePassword(set))} : ${toErrorMessage(e)}`
       })
-      return false
-    }
-  }
-
-  async bindExternalId(userId: string, externalId: string): Promise<boolean> {
-    try {
-      const isBound = await this.db.transaction(async (tx) => {
-        const [user]: Pick<User, 'externalId'>[] = await tx
-          .select({ externalId: users.externalId })
-          .from(users)
-          .where(eq(users.id, userId))
-          .limit(1)
-          .for('update')
-
-        if (!user) {
-          return false
-        }
-
-        if (user.externalId !== null) {
-          return user.externalId === externalId
-        }
-
-        dbCheckAffectedRows(
-          await tx
-            .update(users)
-            .set({ externalId })
-            .where(and(eq(users.id, userId), isNull(users.externalId))),
-          1
-        )
-        return true
-      })
-
-      if (isBound) {
-        this.logger.verbose({ tag: this.bindExternalId.name, msg: `external identity was bound to user (${userId})` })
-      } else {
-        this.logger.warn({ tag: this.bindExternalId.name, msg: `external identity binding was rejected for user (${userId})` })
-      }
-      return isBound
-    } catch (e) {
-      this.logger.error({ tag: this.bindExternalId.name, msg: `external identity was not bound to user (${userId}) : ${toErrorMessage(e)}` })
       return false
     }
   }
