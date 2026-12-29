@@ -11,7 +11,7 @@ export enum LINK_TYPE {
   SHARE = 'share'
 }
 
-export const LINK_DOWNLOAD_RATE_LIMIT_OPTIONS = {
+export const LINK_PUBLIC_GET_RATE_LIMIT_OPTIONS = {
   limit: 30,
   ttl: 60_000,
   blockDuration: 60_000

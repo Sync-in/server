@@ -28,7 +28,7 @@ import { AutoResizeDirective } from '../../../../common/directives/auto-resize.d
 import { ToBytesPipe } from '../../../../common/pipes/to-bytes.pipe'
 import { StoreService } from '../../../../store/store.service'
 import { SPACES_PATH } from '../../../spaces/spaces.constants'
-import type { FileTaskView, TaskProgressItem } from '../../interfaces/file-task-view.interface'
+import type { FileTaskClient, FileTaskView, TaskProgressItem } from '../../interfaces/file-task-view.interface'
 import { FilesTasksService } from '../../services/files-tasks.service'
 import { FilesService } from '../../services/files.service'
 import { TimeAgoPipe } from '../../../../common/pipes/time-ago.pipe'
@@ -61,12 +61,10 @@ export class FilesTasksComponent {
   private readonly store = inject(StoreService)
   private readonly filesService = inject(FilesService)
   private readonly filesTasksService = inject(FilesTasksService)
-  private readonly activeTasks = this.store.filesActiveTasks
-  private readonly endedTasks = this.store.filesEndedTasks
-  protected readonly nbActiveTasks = computed(() => this.activeTasks().length)
-  protected readonly nbEndedTasks = computed(() => this.endedTasks().length)
+  protected readonly nbActiveTasks = computed(() => this.store.filesActiveTasks().length)
+  protected readonly nbEndedTasks = computed(() => this.store.filesEndedTasks().length)
   protected readonly nbTotalTasks = computed(() => this.nbActiveTasks() + this.nbEndedTasks())
-  protected readonly tasks = computed(() => this.sortTasksForDisplay([...this.activeTasks(), ...this.endedTasks()]))
+  protected readonly tasks = computed(() => this.sortTasksForDisplay([...this.store.filesActiveTasks(), ...this.store.filesEndedTasks()]))
   protected readonly hasCancellableTasks = computed(() => this.tasks().some((task: FileTaskView) => task.ui.cancellable))
 
   removeTasks() {
@@ -87,8 +85,8 @@ export class FilesTasksComponent {
     this.filesTasksService.cancel(task)
   }
 
-  openTask(task: FileTask) {
-    if (task.status !== FileTaskStatus.SUCCESS) return
+  openTask(task: FileTaskView) {
+    if (!task.ui.openable || !this.filesTasksService.isCurrentTask(task)) return
     if (task.type === FILE_OPERATION.COMPRESS && task.props.compressInDirectory === false) {
       this.filesService.downloadTaskArchive(task.id)
       return
@@ -103,14 +101,12 @@ export class FilesTasksComponent {
     this.router.navigate([`${SPACES_PATH.SPACES}/${task.path}`], { queryParams: { select: task.name } }).catch(console.error)
   }
 
-  private sortTasksForDisplay(tasks: FileTask[]): FileTaskView[] {
-    return tasks
-      .map((task: FileTask, index: number) => ({ index, task: this.createTaskView(task) }))
-      .sort((a, b) => a.task.ui.displayPriority - b.task.ui.displayPriority || a.index - b.index)
-      .map(({ task }) => task)
+  private sortTasksForDisplay(tasks: FileTaskClient[]): FileTaskView[] {
+    // Stable sort preserves the incoming order for tasks with the same priority.
+    return tasks.map((task) => this.createTaskView(task)).sort((a, b) => a.ui.displayPriority - b.ui.displayPriority)
   }
 
-  private createTaskView(task: FileTask): FileTaskView {
+  private createTaskView(task: FileTaskClient): FileTaskView {
     const pending = task.status === FileTaskStatus.PENDING
     const queued = task.status === FileTaskStatus.QUEUED
     const error = task.status === FileTaskStatus.ERROR
@@ -122,7 +118,7 @@ export class FilesTasksComponent {
         cancellable: this.filesTasksService.canCancel(task),
         displayPriority: pending ? 0 : queued ? 1 : 2,
         error,
-        openable: task.status === FileTaskStatus.SUCCESS,
+        openable: task.status === FileTaskStatus.SUCCESS && !(task.type === FILE_OPERATION.DELETE && this.store.user()?.isLink),
         operationIcon: this.iconsOperation[task.type] || this.icons.LucideFlag,
         pending,
         progress: pending ? task.props.progress || 100 : queued ? 0 : 100,

@@ -235,7 +235,7 @@ export class FilesViewerPhotopeaComponent extends FilesViewerEditableBase implem
       return
     }
     this.filesUpload
-      .uploadFileContent(this.file(), content, true)
+      .uploadFileContent(this.file(), content)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: () => this.finishSave(content.byteLength),

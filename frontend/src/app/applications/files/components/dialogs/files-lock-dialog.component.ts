@@ -37,7 +37,7 @@ export class FilesLockDialogComponent implements OnInit {
     this.hasExclusiveLock.set(this.file.lock.isExclusive)
     this.isFileOwner.set(this.spacesBrowserService.inPersonalSpace || this.file.root?.owner?.login === this.userLogin)
     this.isLockOwner.set(this.file.lock.owner.login === this.userLogin)
-    this.userAvatarUrl.set(userAvatarUrl(this.file.lock.owner.login))
+    this.userAvatarUrl.set(userAvatarUrl(this.file.lock.owner.login, this.file.linkUuid))
   }
 
   @HostListener('document:keyup.enter')

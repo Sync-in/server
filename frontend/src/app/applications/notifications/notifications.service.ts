@@ -1,9 +1,10 @@
 import { HttpClient } from '@angular/common/http'
 import { inject, Injectable } from '@angular/core'
-import { API_NOTIFICATIONS, NOTIFICATIONS_ROUTE } from '@sync-in-server/backend/src/applications/notifications/constants/routes'
+import { API_NOTIFICATIONS } from '@sync-in-server/backend/src/applications/notifications/constants/routes'
 import type { NotificationFromUser } from '@sync-in-server/backend/src/applications/notifications/interfaces/notification-properties.interface'
-import { map, Observable } from 'rxjs'
+import { catchError, EMPTY, Observable, tap, throwError } from 'rxjs'
 import { take } from 'rxjs/operators'
+import { AuthLinkService } from '../../auth/auth-link.service'
 import type { ToastRef } from '../../common/components/toast/interfaces/toast.interface'
 import { TAB_MENU } from '../../layout/layout.interfaces'
 import { LayoutService } from '../../layout/layout.service'
@@ -17,24 +18,41 @@ export class NotificationsService {
   private readonly http = inject(HttpClient)
   private readonly store = inject(StoreService)
   private readonly layout = inject(LayoutService)
+  private readonly authLink = inject(AuthLinkService)
   private readonly shownNotificationIds = new Set<NotificationFromUser['id']>()
-
-  getNotifications(unread: boolean = false): Observable<NotificationModel[]> {
-    return this.http
-      .get<NotificationFromUser[]>(`${API_NOTIFICATIONS}${unread ? `/${NOTIFICATIONS_ROUTE.UNREAD}` : ''}`)
-      .pipe(map((ns) => ns.map((n) => new NotificationModel(n))))
-  }
+  private mutationRevision = 0
 
   wasReadNotification(notificationId: NotificationFromUser['id']): Observable<void> {
-    return this.http.patch<void>(`${API_NOTIFICATIONS}/${notificationId}`, null)
+    return this.applyMutation(this.http.patch<void>(`${API_NOTIFICATIONS}/${notificationId}`, null), () => {
+      this.store.notifications.update((notifications) => {
+        const notification = notifications.find((item) => item.id === notificationId)
+        if (!notification) return notifications
+        notification.soonRead = false
+        notification.wasRead = true
+        return [...notifications]
+      })
+    })
   }
 
   deleteNotification(notificationId?: NotificationFromUser['id']): Observable<void> {
-    return this.http.delete<void>(`${API_NOTIFICATIONS}${notificationId ? `/${notificationId}` : ''}`)
+    return this.applyMutation(this.http.delete<void>(`${API_NOTIFICATIONS}${notificationId ? `/${notificationId}` : ''}`), () => {
+      this.store.notifications.update((notifications) => (notificationId ? notifications.filter((item) => item.id !== notificationId) : []))
+    })
   }
 
   checkUnreadNotifications(checkLast = false): void {
-    this.getNotifications().subscribe((notifications: NotificationModel[]) => {
+    const userId = this.store.user()?.id
+    const mutationRevision = this.mutationRevision
+    this.http.get<NotificationFromUser[]>(API_NOTIFICATIONS).subscribe((response) => {
+      if (userId !== this.store.user()?.id) return
+      if (mutationRevision !== this.mutationRevision) {
+        // A refresh started before a confirmed mutation can still contain the previous state.
+        this.checkUnreadNotifications(checkLast)
+        return
+      }
+
+      const notifications = response.map((notification) => new NotificationModel(notification, this.authLink.context()?.uuid ?? null))
+
       let layoutNotification: ToastRef | void
       if (checkLast) {
         const notification = notifications[0]
@@ -63,5 +81,18 @@ export class NotificationsService {
       }
       this.store.notifications.set(notifications)
     })
+  }
+
+  private applyMutation(request: Observable<void>, update: () => void): Observable<void> {
+    const userId = this.store.user()?.id
+    // A response can arrive after the active identity has changed.
+    return request.pipe(
+      tap(() => {
+        if (userId !== this.store.user()?.id) return
+        this.mutationRevision++
+        update()
+      }),
+      catchError((error) => (userId === this.store.user()?.id ? throwError(() => error) : EMPTY))
+    )
   }
 }

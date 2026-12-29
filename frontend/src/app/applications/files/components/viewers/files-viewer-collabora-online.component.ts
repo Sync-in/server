@@ -91,7 +91,8 @@ export class FilesViewerCollaboraOnlineComponent implements OnInit, OnDestroy {
   private readonly filesService = inject(FilesService)
   private readonly layout = inject(LayoutService)
   private readonly renderer = inject(Renderer2)
-  private readonly store = inject(StoreService)
+  // The viewer may close after navigation switches to a different identity.
+  private readonly editorUser = inject(StoreService).user()
   private documentFrame: HTMLIFrameElement = null
   private documentServerOrigin: string | null = null
   private shouldReconcileMetadata = false
@@ -149,13 +150,13 @@ export class FilesViewerCollaboraOnlineComponent implements OnInit, OnDestroy {
           }
           this.isReadonly.set(!!revisionId || data.mode === FILE_MODE.VIEW)
           this.shouldReconcileMetadata = !this.isReadonly()
-          if (!this.isReadonly() && !this.file().lock) {
+          if (!this.isReadonly() && !this.file().lock && this.editorUser) {
             // Set lock on file
             this.file().createLock({
               owner: {
-                login: this.store.user().login,
-                fullName: this.store.user().fullName,
-                email: this.store.user().email
+                login: this.editorUser.login,
+                fullName: this.editorUser.fullName,
+                email: this.editorUser.email
               },
               app: COLLABORA_APP_LOCK,
               isExclusive: false
@@ -209,7 +210,7 @@ export class FilesViewerCollaboraOnlineComponent implements OnInit, OnDestroy {
     if (this.shouldReconcileMetadata) {
       this.filesService.reconcileMetadataAfterEditorClose(this.file(), this.fileChangeHandler())
     }
-    if (!this.isReadonly() && this.file().lock && this.file().lock.owner.login === this.store.user().login) {
+    if (!this.isReadonly() && this.file().lock && this.file().lock.owner.login === this.editorUser?.login) {
       // Clear the local lock badge. Collabora releases the server lock through WOPI.
       this.file().removeLock()
       this.file().updateNbBadges()

@@ -19,9 +19,9 @@ export class CommentModel implements Comment {
   wasModified = false
   isHover: boolean
 
-  constructor(props: Comment) {
+  constructor(props: Comment, linkUuid: string | null) {
     Object.assign(this, props)
-    this.author.avatarUrl = userAvatarUrl(this.author.login)
+    this.author.avatarUrl = userAvatarUrl(this.author.login, linkUuid)
     this.wasModified = this.createdAt !== this.modifiedAt
     this.dateToShow = this.wasModified ? this.modifiedAt : this.createdAt
   }

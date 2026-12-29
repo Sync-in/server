@@ -49,7 +49,10 @@ export class SpaceModel implements Partial<SpaceProps> {
   // states
   newly = 0
 
-  constructor(space: SpaceProps) {
+  constructor(
+    space: SpaceProps,
+    private readonly linkUuid: string | null = null
+  ) {
     this.hPerms = setTextIconPermissions(space.permissions)
     this.setMembers(popFromObject('members', space))
     this.setRoots(popFromObject('roots', space))
@@ -62,7 +65,7 @@ export class SpaceModel implements Partial<SpaceProps> {
   addRoot(root: Partial<SpaceRootModel>, unshift = false) {
     root.hPerms = setBooleanPermissions(root.permissions, [SPACE_OPERATION.SHARE_INSIDE])
     if (root.owner?.login) {
-      root.owner.avatarUrl = userAvatarUrl(root.owner.login)
+      root.owner.avatarUrl = userAvatarUrl(root.owner.login, this.linkUuid)
     }
     root.file.mimeUrl = getAssetsMimeUrl(root.file?.mime ? root.file.mime : mimeDirectory)
     if (unshift) {
@@ -80,7 +83,7 @@ export class SpaceModel implements Partial<SpaceProps> {
   private setMembers(members: Member[]) {
     if (!members) return
     for (const member of members) {
-      const m = new MemberModel(member)
+      const m = new MemberModel(member, [], this.linkUuid)
       if (m.isLink) {
         this.links.push(m)
       } else if (m.spaceRole === SPACE_ROLE.IS_MANAGER) {

@@ -11,6 +11,7 @@ import { ONLY_OFFICE_EXTENSIONS } from '@sync-in-server/backend/src/applications
 import { SPACE_OPERATION } from '@sync-in-server/backend/src/applications/spaces/constants/spaces'
 import { currentTimeStamp, encodeUrl, popFromObject } from '@sync-in-server/backend/src/common/shared'
 import type { Observable } from 'rxjs'
+import { linkRequestUrl } from '../../../auth/utils/link-session'
 import { convertBytesToText, getNewly } from '../../../common/utils/functions'
 import { dJs } from '../../../common/utils/time'
 import { CommentModel } from '../../comments/models/comment.model'
@@ -90,7 +91,13 @@ export class FileModel implements FileProps {
   canBeReShared = false
   haveThumbnail = false
 
-  constructor(props: FileProps, basePath: string, inShare = false, editorConfig: FileEditorProviders) {
+  constructor(
+    props: FileProps,
+    basePath: string,
+    inShare: boolean,
+    editorConfig: FileEditorProviders,
+    readonly linkUuid: string | null
+  ) {
     this.setShares(popFromObject('shares', props))
     Object.assign(this, props)
     this.basePath = basePath
@@ -111,6 +118,11 @@ export class FileModel implements FileProps {
 
   get dataUrl(): string {
     return this.revisionPreview?.url ?? `${API_FILES_OPERATION}/${this.encodedPath}`
+  }
+
+  browserDataUrl(): string {
+    // Media elements, PDF viewers and download anchors bypass the HTTP interceptor.
+    return linkRequestUrl(this.dataUrl, this.linkUuid)
   }
 
   supportsLocalVersionBrowsing(shortMime: string = this.shortMime): boolean {
@@ -308,7 +320,7 @@ export class FileModel implements FileProps {
       }
       this.root.hPerms = setTextIconPermissions(this.root.permissions, this.isDir ? [] : [SPACE_OPERATION.DELETE, SPACE_OPERATION.ADD])
       if (this.root?.owner?.login) {
-        this.root.owner.avatarUrl = userAvatarUrl(this.root.owner.login)
+        this.root.owner.avatarUrl = userAvatarUrl(this.root.owner.login, this.linkUuid)
       }
       this.canBeReShared = inShare && SPACE_OPERATION.SHARE_OUTSIDE in this.root.hPerms
     }

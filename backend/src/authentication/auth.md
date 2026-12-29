@@ -58,16 +58,16 @@ Final browser sessions use four cookie types:
 Access, refresh, websocket, and temporary 2FA tokens are HTTP-only cookies. CSRF cookies are intentionally readable by the client so the signed value
 can be echoed in the `sync-in-csrf` request header.
 
-Cookie-backed unsafe requests validate CSRF only when the matching access, refresh, or temporary 2FA token came from cookies. Safe methods skip CSRF
-validation. Bearer-token requests are not tied to the CSRF cookie.
+Unsafe account requests validate CSRF when the matching access, refresh, or temporary 2FA token came from a cookie. Safe methods skip CSRF validation.
+Bearer-token requests do not require a CSRF header.
 
 `POST /api/auth/refresh` rotates the browser access, refresh, websocket, and CSRF cookies while preserving the remaining refresh-token lifetime.
-`POST /api/auth/logout` clears all known authentication cookies on their configured paths.
+`POST /api/auth/logout` clears the account authentication cookies on their configured paths.
 
-Cookie and bearer access JWTs carry the signed `refreshExp` claim. Its value is the corresponding refresh JWT's absolute expiration in Unix
-seconds. For a public link with an expiration date, this value uses the refresh expiration already capped by the link. Both renewal endpoints
-copy the verified refresh JWT's `exp` into the new access JWT's `refreshExp`, preserving the original session deadline. The access strategy
-copies `refreshExp` into `UserModel.exp`, the internal refresh expiration. The access JWT's own `exp` controls how long it can authenticate requests.
+Account access JWTs carry the signed `refreshExp` claim. Its value is the corresponding refresh JWT's absolute expiration in Unix seconds. Both
+renewal endpoints copy the verified refresh JWT's `exp` into the new access JWT's `refreshExp`, preserving the original session deadline. The access
+strategy copies `refreshExp` into `UserModel.exp`, the internal refresh expiration. The access JWT's own `exp` controls how long it can authenticate
+requests.
 
 ## API token flow
 
@@ -86,8 +86,8 @@ verification guard with the `sync-in-two-fa-code` header. The password was alrea
 remaining lifetime of the original refresh token.
 
 API token endpoints accept administrator, regular-user, and guest accounts. `LINK` pseudo-users cannot obtain bearer tokens through either
-`POST /api/auth/token` or `POST /api/auth/token/refresh`. They authenticate through the public-link cookie flow and may renew an existing browser
-session through `POST /api/auth/refresh`.
+`POST /api/auth/token` or `POST /api/auth/token/refresh`. They authenticate through the [public-link cookie flow](../applications/links/links.md#session-and-expiration-behavior).
+The public link access endpoint handles link session resumption.
 
 ## TOTP lifecycle
 
@@ -197,8 +197,9 @@ window and a 60-second block. Route/IP limits return HTTP `429`; the shared loca
 | Client-token exchange                                             | `POST /api/app/sync/auth/:type`                                                                                                         | 6 / 60 s per route and IP          | No local-password limit; this route validates a registered client token.                                                                |
 | WebDAV HTTP Basic                                                 | `PROPFIND /`<br>`PROPFIND /webdav`<br>WebDAV operations on `/webdav/*`                                                                  | 60 provider lookups / 60 s per IP  | 20 / 60 s when local password validation runs. Only successful credentials are cached and skip both limits; `OPTIONS` skips Basic auth. |
 | TOTP verification or management                                   | `POST /api/auth/2fa/login/verify`<br>`POST /api/auth/2fa/enable`<br>`POST /api/auth/2fa/disable`<br>`POST /api/auth/2fa/reset/user/:id` | 6 / 60 s per route and IP          | No shared local-password limit, including when a TOTP management route checks the current password.                                     |
-| Public-link validation, access, and password                      | `GET /api/app/link/validation/:uuid`<br>`GET /api/app/link/access/:uuid`<br>`POST /api/app/link/auth/:uuid`                             | 6 / 60 s per route and IP          | Link-password attempts have their own account lock, not the shared local-password limit.                                                |
-| Public-link download                                              | `GET /api/app/link/download/:uuid`                                                                                                      | 30 / 60 s per route and IP         | No shared local-password limit.                                                                                                         |
+| Public-link password                                              | `POST /api/app/link/auth/:uuid`                                                                                                          | 6 / 60 s per route and IP          | Link-password attempts have their own account lock, not the shared local-password limit.                                                |
+| Public-link validation, access, and download                      | `GET /api/app/link/validation/:uuid`<br>`GET /api/app/link/access/:uuid`<br>`GET /api/app/link/download/:uuid`                         | 30 / 60 s per route and IP         | No shared local-password limit.                                                                                                         |
+| Public-link logout                                                | `POST /api/app/link/logout/:uuid`                                                                                                        | No `AuthRateLimitGuard`            | Requires a valid link session and its CSRF header.                                                                                      |
 | OIDC browser redirect and callback                                | `GET /api/auth/oidc/login`<br>`GET /api/auth/oidc/callback`                                                                             | No Sync-in route/IP limit          | No local-password limit; primary authentication occurs at the identity provider.                                                        |
 | Refresh or existing-session registration                          | `POST /api/auth/refresh`<br>`POST /api/auth/token/refresh`<br>`POST /api/app/sync/register/auth`                                        | No `AuthRateLimitGuard`            | These paths validate an existing token or session, not a submitted account password.                                                    |
 

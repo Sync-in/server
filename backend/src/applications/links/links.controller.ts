@@ -1,70 +1,74 @@
-import { Body, Controller, Get, Header, Param, Post, Req, Res, StreamableFile, UseGuards } from '@nestjs/common'
+import { Body, Controller, Get, Header, HttpCode, HttpStatus, Param, Post, Req, Res, StreamableFile, UseGuards } from '@nestjs/common'
 import { Throttle } from '@nestjs/throttler'
-import { type FastifyReply, type FastifyRequest } from 'fastify'
-import { AuthTokenOptional } from '../../authentication/decorators/auth-token-optional.decorator.js'
-import { LoginResponseDto } from '../../authentication/dto/login-response.dto.js'
+import type { FastifyReply } from 'fastify'
+import { AuthManager } from '../../authentication/auth.service.js'
+import { AuthLinkLogout, AuthTokenOptional } from '../../authentication/decorators/auth-token-optional.decorator.js'
 import { AuthRateLimitGuard } from '../../authentication/guards/auth-rate-limit.guard.js'
-import { GetUser } from '../users/decorators/user.decorator.js'
+import type { AuthLinkResponse } from '../../authentication/interfaces/auth-link.interface.js'
+import type { FastifyAuthenticatedRequest } from '../../authentication/interfaces/auth-request.interface.js'
+import { AvailabilitySkip } from '../../infrastructure/availability/availability.decorator.js'
 import { type UserPasswordDto, userPasswordSchema } from '../users/dto/user-properties.dto.js'
-import { UserModel } from '../users/models/user.model.js'
-import { LINK_DOWNLOAD_RATE_LIMIT_OPTIONS } from './constants/links.js'
+import { LINK_PUBLIC_GET_RATE_LIMIT_OPTIONS } from './constants/links.js'
 import { PUBLIC_LINKS_ROUTE } from './constants/routes.js'
-import { SpaceLink } from './interfaces/link-space.interface.js'
 import { publicLinkUuidParameterSchema } from './schemas/links-validation.schema.js'
 import { LinksManager } from './services/links-manager.service.js'
 
 @Controller(PUBLIC_LINKS_ROUTE.BASE)
 @AuthTokenOptional()
 export class LinksController {
-  constructor(private readonly linksManager: LinksManager) {}
+  constructor(
+    private readonly linksManager: LinksManager,
+    private readonly authManager: AuthManager
+  ) {}
 
   @Get(`${PUBLIC_LINKS_ROUTE.VALIDATION}/:uuid`)
+  @Throttle({ default: LINK_PUBLIC_GET_RATE_LIMIT_OPTIONS })
   @UseGuards(AuthRateLimitGuard)
-  linkValidation(
-    @GetUser() user: UserModel,
-    @Param('uuid', { schema: publicLinkUuidParameterSchema }) uuid: string
-  ): Promise<{
-    error: string | null
-    ok: boolean
-    link: SpaceLink | null
-  }> {
-    return this.linksManager.linkValidation(user, uuid)
+  linkValidation(@Param('uuid', { schema: publicLinkUuidParameterSchema }) uuid: string, @Req() req: FastifyAuthenticatedRequest) {
+    return this.linksManager.linkValidation(uuid, req)
   }
 
   @Get(`${PUBLIC_LINKS_ROUTE.ACCESS}/:uuid`)
   @Header('Cache-Control', 'no-store')
+  @Throttle({ default: LINK_PUBLIC_GET_RATE_LIMIT_OPTIONS })
   @UseGuards(AuthRateLimitGuard)
   linkAccess(
-    @GetUser() user: UserModel,
     @Param('uuid', { schema: publicLinkUuidParameterSchema }) uuid: string,
-    @Req() req: FastifyRequest,
+    @Req() req: FastifyAuthenticatedRequest,
     @Res({ passthrough: true }) res: FastifyReply
-  ): Promise<LoginResponseDto | Omit<LoginResponseDto, 'token'>> {
-    return this.linksManager.linkAccess(user, uuid, req, res)
+  ): Promise<AuthLinkResponse> {
+    return this.linksManager.linkAccess(uuid, req, res)
   }
 
   @Get(`${PUBLIC_LINKS_ROUTE.DOWNLOAD}/:uuid`)
-  @Throttle({ default: LINK_DOWNLOAD_RATE_LIMIT_OPTIONS })
+  @Throttle({ default: LINK_PUBLIC_GET_RATE_LIMIT_OPTIONS })
   @UseGuards(AuthRateLimitGuard)
   linkDownload(
-    @GetUser() user: UserModel,
     @Param('uuid', { schema: publicLinkUuidParameterSchema }) uuid: string,
-    @Req() req: FastifyRequest,
+    @Req() req: FastifyAuthenticatedRequest,
     @Res({ passthrough: true }) res: FastifyReply
   ): Promise<StreamableFile> {
-    return this.linksManager.linkDownload(user, uuid, req, res)
+    return this.linksManager.linkDownload(uuid, req, res)
   }
 
   @Post(`${PUBLIC_LINKS_ROUTE.AUTH}/:uuid`)
   @Header('Cache-Control', 'no-store')
   @UseGuards(AuthRateLimitGuard)
   linkAuthentication(
-    @GetUser() user: UserModel,
     @Param('uuid', { schema: publicLinkUuidParameterSchema }) uuid: string,
     @Body({ schema: userPasswordSchema }) linkPasswordDto: UserPasswordDto,
-    @Req() req: FastifyRequest,
+    @Req() req: FastifyAuthenticatedRequest,
     @Res({ passthrough: true }) res: FastifyReply
-  ): Promise<LoginResponseDto> {
-    return this.linksManager.linkAuthentication(user, uuid, linkPasswordDto, req, res)
+  ): Promise<AuthLinkResponse> {
+    return this.linksManager.linkAuthentication(uuid, linkPasswordDto, req, res)
+  }
+
+  @Post(`${PUBLIC_LINKS_ROUTE.LOGOUT}/:uuid`)
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @AuthLinkLogout()
+  // Cookie validation and removal work without the database or cache.
+  @AvailabilitySkip()
+  linkLogout(@Req() req: FastifyAuthenticatedRequest, @Res({ passthrough: true }) res: FastifyReply): void {
+    this.authManager.clearLinkCookie(req.linkSession, res)
   }
 }

@@ -7,6 +7,7 @@ import { AuthProvider2FA } from '../../authentication/providers/two-fa/auth-prov
 import { AuthTwoFaVerificationGuard } from '../../authentication/providers/two-fa/guards/auth-two-fa-verification.guard.js'
 import { Cache } from '../../infrastructure/cache/cache.service.js'
 import { DB_TOKEN_PROVIDER } from '../../infrastructure/database/constants.js'
+import { LinksQueries } from '../links/services/links-queries.service.js'
 import { NotificationsManager } from '../notifications/services/notifications-manager.service.js'
 import { AdminUsersController } from './admin-users.controller.js'
 import { AdminUsersManager } from './services/admin-users-manager.service.js'
@@ -37,6 +38,7 @@ describe(AdminUsersController.name, () => {
         },
         JwtService,
         AuthManager,
+        { provide: LinksQueries, useValue: {} },
         AdminUsersManager,
         AdminUsersQueries,
         UsersManager,

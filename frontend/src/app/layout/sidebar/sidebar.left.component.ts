@@ -64,17 +64,12 @@ export class SideBarLeftComponent {
 
   loadMenus() {
     this.userService.setMenusVisibility(this.appMenus())
-    this.appMenus.set([...this.appMenus()])
     this.updateAppShortcutsVisibility()
     this.updateUrl(this.router.url)
   }
 
   logOut() {
     this.authService.logout()
-  }
-
-  logOutImpersonate() {
-    this.authService.logout(true)
   }
 
   toggleSideBar() {

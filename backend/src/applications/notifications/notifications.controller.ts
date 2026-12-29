@@ -21,7 +21,7 @@ export class NotificationsController {
   }
 
   @Patch(':id')
-  wasRead(@GetUser() user: UserModel, @Param('id', { schema: unsignedBigIntIdSchema }) notificationId: string): void {
+  wasRead(@GetUser() user: UserModel, @Param('id', { schema: unsignedBigIntIdSchema }) notificationId: string): Promise<void> {
     return this.notificationsManager.wasRead(user, notificationId)
   }
 

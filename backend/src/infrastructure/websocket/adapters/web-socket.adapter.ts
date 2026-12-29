@@ -9,6 +9,9 @@ import { Namespace, ServerOptions, Socket } from 'socket.io'
 import { USERS_WS } from '../../../applications/users/constants/websocket.js'
 import { UserModel } from '../../../applications/users/models/user.model.js'
 import { UsersManager } from '../../../applications/users/services/users-manager.service.js'
+import { AuthManager } from '../../../authentication/auth.service.js'
+import { LINK_CONTEXT_PARAMETER } from '../../../authentication/constants/auth.js'
+import type { AuthLinkIdentity } from '../../../authentication/interfaces/auth-link.interface.js'
 import { type JwtPayload } from '../../../authentication/interfaces/jwt-payload.interface.js'
 import { TOKEN_TYPE } from '../../../authentication/interfaces/token.interface.js'
 import { toErrorMessage } from '../../../common/errors.js'
@@ -23,6 +26,7 @@ export class WebSocketAdapter extends IoAdapter {
   private readonly app: NestFastifyApplication
   private readonly fastify: FastifyInstance
   protected override readonly logger: Logger = new Logger(WebSocketAdapter.name)
+  private readonly authManager: AuthManager
   private readonly jwtService: JwtService
   private readonly usersManager: UsersManager
 
@@ -30,6 +34,7 @@ export class WebSocketAdapter extends IoAdapter {
     super(app)
     this.app = app
     this.fastify = app.getHttpAdapter().getInstance()
+    this.authManager = app.get(AuthManager)
     this.jwtService = app.get<JwtService>(JwtService)
     this.usersManager = app.get<UsersManager>(UsersManager)
   }
@@ -82,6 +87,19 @@ export class WebSocketAdapter extends IoAdapter {
 
   private async authenticateSocket(socket: Socket, next: (err?: Error) => void) {
     const cookies = socket.request.headers.cookie ? this.fastify.parseCookie(socket.request.headers.cookie) : {}
+    // A tab's link context takes precedence even when the handshake also carries an account cookie.
+    if (socket.handshake.query?.[LINK_CONTEXT_PARAMETER] !== undefined) {
+      try {
+        const session = this.authManager.verifyLinkCookie(socket.handshake.query[LINK_CONTEXT_PARAMETER], cookies)
+        const user = await this.authManager.resolveLinkUser(session)
+        // Keep only the identity and deadline needed to revalidate the link on later socket messages.
+        Object.assign(socket, { linkSession: { uuid: session.uuid, userId: session.userId, expiresAt: user.exp! } satisfies AuthLinkIdentity })
+        this.connectSocket(socket, user, user.exp!, next)
+      } catch (error) {
+        this.onAuthError(toErrorMessage(error), socket, next)
+      }
+      return
+    }
     const token = cookies[configuration.auth.token.ws.name]
     if (!token) {
       this.onAuthError('Authorization is missing', socket, next)
@@ -109,11 +127,15 @@ export class WebSocketAdapter extends IoAdapter {
       this.onAuthError(toErrorMessage(e), socket, next)
       return
     }
-    if (!user) {
+    if (!user || user.isLink) {
       this.onAuthError('User is unavailable', socket, next)
       return
     }
-    const tokenExpiresAt = payload.exp * 1000
+    this.connectSocket(socket, user, payload.exp, next)
+  }
+
+  private connectSocket(socket: Socket, user: UserModel, expiresAt: number, next: (err?: Error) => void) {
+    const tokenExpiresAt = expiresAt * 1000
     if (!Number.isFinite(tokenExpiresAt) || tokenExpiresAt <= Date.now()) {
       this.onAuthError('Invalid token expiration', socket, next)
       return

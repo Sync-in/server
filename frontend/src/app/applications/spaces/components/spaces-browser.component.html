@@ -79,7 +79,7 @@
     </button>
   }
   <!--Start Share Button-->
-  @if (!isTrashRepo() && !inSharesList() && (canShare().outside || isPersonalSpace())) {
+  @if (!isTrashRepo() && !inSharesList() && (canShareOutside() || isPersonalSpace())) {
     <div class="btn-group"
          [isDisabled]="!hasSelection()"
          dropdown>
@@ -91,7 +91,7 @@
         <span class="app-top-menu-tool-bar__label" l10nTranslate>Share</span>
       </button>
       <ul *dropdownMenu class="dropdown-menu" role="menu">
-        @if (canShare().outside) {
+        @if (canShareOutside()) {
           <li role="menuitem">
             <a (click)="openShareDialog()" class="dropdown-item">
               <span l10nTranslate><svg [lucideIcon]="icons.SHARED"></svg>New share</span>
@@ -279,7 +279,7 @@
 </div>
 <!--End Top Menu-->
 @let view = navigationView.currentView();
-@if (view.enabled) {
+@if (view.enabled === true) {
   <!--Start Gallery Content-->
   <div [style.--gallery-card-size]="view.dimensions + 'px'"
        [style.--gallery-badge-size]="view.badgeSize + 'px'"
@@ -316,7 +316,7 @@
                 </span>
               </button>
               @if (f.isImage) {
-                <img src="{{f.thumbnailUrl}}?size={{view.imageRes}}"
+                <img [src]="f.thumbnailUrl | fileThumbnailUrl:view.imageRes:f.linkUuid"
                      alt=""
                      class="img-fluid gallery-thumbnail"
                      draggable="true"
@@ -696,13 +696,13 @@
     }
   }
   @if (!isTrashRepo()) {
-    @if (canShare().outside || isPersonalSpace() || canAdminShares() && inSharesList() && selection()[0]?.canBeReShared) {
+    @if (canShareOutside() || isPersonalSpace() || canAdminShares() && inSharesList() && selection()[0]?.canBeReShared) {
       <ng-template [subMenu]="ShareContextMenu" contextMenuItem>
         <span l10nTranslate><svg [lucideIcon]="icons.SHARED"></svg>Share</span>
       </ng-template>
     }
   }
-  @if (!hasDisabledItemsInSelection() || selection().length === 1 && !isTrashRepo() && !inSharesList() || !isTrashRepo() && canCompress() || !isTrashRepo() && (canShare().outside || isPersonalSpace() || canAdminShares() && inSharesList() && selection()[0]?.canBeReShared)) {
+  @if (!hasDisabledItemsInSelection() || selection().length === 1 && !isTrashRepo() && !inSharesList() || !isTrashRepo() && canCompress() || !isTrashRepo() && (canShareOutside() || isPersonalSpace() || canAdminShares() && inSharesList() && selection()[0]?.canBeReShared)) {
     <ng-template [divider]="true" contextMenuItem></ng-template>
   }
   @if (selection().length === 1 && !isTrashRepo() && isElectronApp() && selection()[0].isDir) {
@@ -744,7 +744,7 @@
   }
 </context-menu>
 <context-menu #ShareContextMenu>
-  @if (canShare().outside || canAdminShares() && inSharesList() && selection()[0]?.canBeReShared) {
+  @if (canShareOutside() || canAdminShares() && inSharesList() && selection()[0]?.canBeReShared) {
     <ng-template (execute)="openShareDialog()" contextMenuItem>
       <span l10nTranslate><svg [lucideIcon]="icons.SHARED"></svg>New share</span>
     </ng-template>

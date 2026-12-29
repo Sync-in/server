@@ -2,6 +2,7 @@ import { API_FILES_OPERATION_THUMBNAIL } from '@sync-in-server/backend/src/appli
 import { encodeUrl } from '@sync-in-server/backend/src/common/shared'
 import { getRenderedAttributes, mergeAttributes } from '@tiptap/core'
 import Image from '@tiptap/extension-image'
+import { linkRequestUrl } from '../../../../../auth/utils/link-session'
 import type { FileModel } from '../../../models/file.model'
 import type { MarkdownImageOptions } from '../interfaces/markdown.interface'
 import { renderMarkdownDestination, resolveMarkdownRelativeUrl } from './markdown.utils'
@@ -72,19 +73,38 @@ export const MarkdownImage = Image.extend<MarkdownImageOptions>({
 })
 
 export function isAllowedAbsoluteImageSource(source: string): boolean {
-  if (source !== source.trim()) return false
-  if (source.slice(0, 11).toLowerCase() === 'data:image/') return true
+  return parseAllowedAbsoluteImageSource(source) !== null
+}
+
+function parseAllowedAbsoluteImageSource(source: string): URL | null {
+  if (source !== source.trim()) return null
 
   try {
     const imageUrl = source.startsWith('/') ? new URL(source, window.location.href) : new URL(source)
-    return (imageUrl.protocol === 'http:' || imageUrl.protocol === 'https:') && imageUrl.origin === window.location.origin
+    if (source.slice(0, 11).toLowerCase() === 'data:image/') return imageUrl
+    return (imageUrl.protocol === 'http:' || imageUrl.protocol === 'https:') && imageUrl.origin === window.location.origin ? imageUrl : null
   } catch {
-    return false
+    return null
   }
 }
 
-export function resolveMarkdownRelativeImageUrl(file: FileModel, reference: string): string | null {
+export function resolveMarkdownImageSource(file: FileModel, source: string): string | null {
+  const url = parseAllowedAbsoluteImageSource(source)
+  if (!url) {
+    const imageUrl = resolveMarkdownRelativeImageUrl(file, source)
+    return imageUrl ? linkRequestUrl(`${imageUrl.pathname}?size=${MARKDOWN_IMAGE_THUMBNAIL_SIZE}`, file.linkUuid) : null
+  }
+  if (!file.linkUuid || url.protocol === 'data:') return source
+
+  try {
+    decodeURI(url.pathname)
+  } catch {
+    return null
+  }
+  return linkRequestUrl(source, file.linkUuid)
+}
+
+export function resolveMarkdownRelativeImageUrl(file: FileModel, reference: string): URL | null {
   if (file.isRoot) return null
-  const imageUrl = resolveMarkdownRelativeUrl(file.thumbnailUrl, `${API_FILES_OPERATION_THUMBNAIL}/${encodeUrl(file.basePath)}/`, reference)
-  return imageUrl ? `${imageUrl.pathname}?size=${MARKDOWN_IMAGE_THUMBNAIL_SIZE}` : null
+  return resolveMarkdownRelativeUrl(file.thumbnailUrl, `${API_FILES_OPERATION_THUMBNAIL}/${encodeUrl(file.basePath)}/`, reference)
 }

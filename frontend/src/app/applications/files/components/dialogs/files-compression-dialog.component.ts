@@ -29,6 +29,8 @@ export class FilesCompressionDialogComponent implements OnInit {
   protected readonly icons = { LucideFileArchive }
   protected readonly submitted = signal(false)
   private readonly filesService = inject(FilesService)
+  // Keep the original destination if the dialog outlives the current directory.
+  private readonly directoryPath = this.filesService.currentRoute
 
   ngOnInit() {
     if (this.disableInDirCompression) {
@@ -44,7 +46,7 @@ export class FilesCompressionDialogComponent implements OnInit {
   onSubmit() {
     if (this.archiveProps.name && !this.submitted()) {
       this.submitted.set(true)
-      this.filesService.compress(this.archiveProps)
+      this.filesService.compress(this.archiveProps, this.directoryPath)
       this.submitEvent.emit()
       this.layout.closeDialog()
     }

@@ -305,6 +305,8 @@ export class FilesViewerDialogComponent implements OnInit {
 
   @HostListener('window:beforeunload', ['$event'])
   onBeforeUnload(event: BeforeUnloadEvent) {
+    // Link logout can reload the page while the closing animation still keeps this listener active.
+    if (!this.openedFile || !this.layout.modalRefs.has(this.openedFile.dialogId)) return
     if (
       (this.historyPreview() && this.isReadonly() && !this.editableViewer()?.hasPendingChanges()) ||
       (this.hookedShortMime === SHORT_MIME.IMAGE && (this.imageViewer === 'preview' || this.isReadonly())) ||

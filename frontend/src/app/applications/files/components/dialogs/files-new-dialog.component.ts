@@ -80,6 +80,8 @@ export class FilesNewDialogComponent implements OnInit, AfterViewInit {
   protected readonly submitted = signal(false)
   protected readonly error = signal<string | null>(null)
   private filesService = inject(FilesService)
+  // Creation and URL imports use the destination from when the dialog opened.
+  private readonly directoryPath = this.filesService.currentRoute
 
   ngOnInit() {
     this.selectedInputType.set(this.inputType)
@@ -154,9 +156,9 @@ export class FilesNewDialogComponent implements OnInit, AfterViewInit {
         this.submitted.set(false)
         return
       }
-      this.filesService.downloadFromUrl(this.downloadUrl(), this.fileName())
+      this.filesService.downloadFromUrl(this.downloadUrl(), this.fileName(), this.directoryPath)
     } else {
-      this.filesService.make(selectedInputType, this.fileName(), undefined, false, this.openAfterCreate() && this.canOpenAfterCreation())
+      this.filesService.make(selectedInputType, this.fileName(), this.directoryPath, false, this.openAfterCreate() && this.canOpenAfterCreation())
     }
     this.layout.closeDialog()
   }

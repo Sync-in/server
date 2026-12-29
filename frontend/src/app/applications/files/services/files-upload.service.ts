@@ -1,16 +1,26 @@
-import { HttpClient, HttpErrorResponse, HttpEvent, HttpEventType, HttpResponse, HttpStatusCode } from '@angular/common/http'
+import { HttpClient, HttpContext, HttpErrorResponse, HttpEvent, HttpEventType, HttpResponse, HttpStatusCode } from '@angular/common/http'
 import { effect, inject, Injectable } from '@angular/core'
 import { FILE_UPLOAD_MULTIPART_MAX_FILES } from '@sync-in-server/backend/src/applications/files/core/constants/files'
 import { API_FILES_OPERATION_UPLOAD, API_FILES_OPERATION_UPLOAD_SESSION } from '@sync-in-server/backend/src/applications/files/core/constants/routes'
-import type { FileTask } from '@sync-in-server/backend/src/applications/files/tasks/models/file-task'
 import { FileTaskStatus } from '@sync-in-server/backend/src/applications/files/tasks/models/file-task'
 import type { FileUploadSessionStatus } from '@sync-in-server/backend/src/applications/files/operations/interfaces/file-upload-session.interface'
 import { currentTimeStamp, encodeUrl, unicodeCaselessIdentity } from '@sync-in-server/backend/src/common/shared'
 import { catchError, Observable, Subscription, throwError, timeout, TimeoutError } from 'rxjs'
+import { SKIP_TRANSPORT_RECOVERY } from '../../../auth/auth.constants'
+import type { AuthLinkContext } from '../../../auth/interfaces/auth-link.interface'
+import { AuthLinkService } from '../../../auth/auth-link.service'
+import { linkHttpContext } from '../../../auth/utils/link-session'
 import { genRandomUUID, supportUploadDirectory } from '../../../common/utils/functions'
 import { LayoutService } from '../../../layout/layout.service'
 import { StoreService } from '../../../store/store.service'
-import type { FileUpload, FileUploadGroup, FileUploadMultipartBatch, FileUploadTaskRequest } from '../interfaces/file-upload.interface'
+import type { FileTaskClient } from '../interfaces/file-task-view.interface'
+import type {
+  FileUpload,
+  FileUploadDestination,
+  FileUploadGroup,
+  FileUploadMultipartBatch,
+  FileUploadTaskRequest
+} from '../interfaces/file-upload.interface'
 import { FileModel } from '../models/file.model'
 import { getUploadRelativePath, getUploadTopLevelName, renameConflictingUploads } from '../utils/file-upload.utils'
 import { FilesTasksService } from './files-tasks.service'
@@ -24,6 +34,7 @@ export class FilesUploadService {
   private readonly filesTasksService = inject(FilesTasksService)
   private readonly layout = inject(LayoutService)
   private readonly store = inject(StoreService)
+  private readonly authLink = inject(AuthLinkService)
   private readonly maxConcurrentUploads = 3
   private readonly sessionRetryCount = 3
   private readonly sessionRetryWaitMilliSeconds = 2000
@@ -38,33 +49,26 @@ export class FilesUploadService {
 
   constructor() {
     effect(() => {
-      if (!this.activeUploads.size) {
-        this.store.user()
-        this.store.userImpersonate()
-        return
-      }
-      // Stop work owned by the previous authentication context.
-      // Any session that cannot be deleted with the new identity is left to the scheduler.
+      const taskSession = this.filesTasksService.captureTaskSession()
+      // Stop uploads when the account changes or another tab replaces the link session.
       for (const taskReq of this.activeUploads) {
-        if (!this.isCurrentUploadIdentity(taskReq)) this.cancelUploadTask(taskReq, true)
+        if (taskReq.destination.taskSession !== taskSession) {
+          this.cancelUploadTask(taskReq, true)
+        }
       }
     })
   }
 
-  async addFiles(files: FileUpload[], overwrite: boolean) {
-    const currentRoute = this.filesService.currentRoute
-    const uploadUserId = this.store.user()?.id
-    const uploadUserImpersonate = this.store.userImpersonate()
+  private async addFiles(files: FileUpload[], overwrite: boolean, destination: FileUploadDestination) {
+    if (!this.canUseDestination(destination)) return
     const taskReqs: FileUploadTaskRequest[] = []
     const maxChunkSize = this.store.server().files.transfers.maxChunkSize
 
     for (const [key, data] of this.groupFiles(files, maxChunkSize)) {
-      const path = `${currentRoute}/${key}`.split('/').slice(0, -1).join('/')
-      const name = `${currentRoute}/${key}`.split('/').slice(-1)[0]
-      const task: FileTask = this.filesTasksService.createUploadTask(path, name, data.size)
+      const task = this.filesTasksService.createUploadTask(destination.path, key, data.size)
       const taskReq = this.createUploadTaskRequest(
         task,
-        async (uploadTask: FileTask, signal: AbortSignal) => {
+        async (uploadTask: FileTaskClient, signal: AbortSignal) => {
           let completedSize = 0
           if (
             !overwrite &&
@@ -72,51 +76,45 @@ export class FilesUploadService {
             data.sessionFiles.some((file) => Boolean(file.relativePath || file.webkitRelativePath))
           ) {
             // File sessions target individual files, so create the top-level directory before uploading a directory containing only large files.
-            await this.runHttpRequest(this.filesService.make('directory', key, currentRoute, true), signal)
+            await this.runHttpRequest(this.filesService.make('directory', key, destination.path, true), signal)
           }
           for (const batch of data.multipartBatches) {
-            const uploadUrl = `${API_FILES_OPERATION_UPLOAD}/${encodeUrl(`${currentRoute}/${key}`)}`
-            await this.runHttpRequest(this.uploadFiles(uploadUrl, batch.form, overwrite ? 'put' : 'post'), signal, (event: HttpEvent<unknown>) => {
-              if (event.type === HttpEventType.UploadProgress) {
-                const loaded = event.total ? Math.round((batch.size * event.loaded) / event.total) : Math.min(batch.size, event.loaded)
-                this.updateChunkProgress(uploadTask, data.size, completedSize, loaded)
+            if (!this.canUseDestination(destination)) throw new Error('Cancelled')
+            const uploadUrl = `${API_FILES_OPERATION_UPLOAD}/${encodeUrl(`${destination.path}/${key}`)}`
+            await this.runHttpRequest(
+              this.uploadFiles(uploadUrl, batch.form, overwrite ? 'put' : 'post', destination.linkContext),
+              signal,
+              (event: HttpEvent<unknown>) => {
+                if (event.type === HttpEventType.UploadProgress) {
+                  const loaded = event.total ? Math.round((batch.size * event.loaded) / event.total) : Math.min(batch.size, event.loaded)
+                  this.updateChunkProgress(uploadTask, data.size, completedSize, loaded)
+                }
               }
-            })
+            )
             completedSize += batch.size
             this.updateChunkProgress(uploadTask, data.size, completedSize, 0)
           }
           for (const file of data.sessionFiles) {
-            if (maxChunkSize === null) throw new Error('Chunked uploads are disabled')
-            await this.uploadFileInChunks(
-              file,
-              this.getUploadDestination(file, currentRoute),
-              overwrite,
-              uploadTask,
-              signal,
-              completedSize,
-              data.size,
-              maxChunkSize
-            )
+            await this.uploadFileInChunks(file, destination, overwrite, uploadTask, signal, completedSize, data.size, maxChunkSize)
             completedSize += file.size
           }
         },
         files.length === 1,
-        uploadUserId,
-        uploadUserImpersonate
+        destination
       )
       this.activeUploads.add(taskReq)
-      this.filesTasksService.registerUploadCancellation(task.id, () => this.cancelUploadTask(taskReq))
+      this.filesTasksService.registerUploadCancellation(task, () => this.cancelUploadTask(taskReq))
       taskReqs.unshift(taskReq)
     }
     this.queuedUploads.push(...taskReqs)
     this.drainUploadQueue()
     await Promise.all(taskReqs.map((taskReq: FileUploadTaskRequest) => taskReq.completed))
-    if (files.length > 1 && taskReqs.every((taskReq: FileUploadTaskRequest) => this.isCurrentUploadIdentity(taskReq) && !taskReq.discarded)) {
+    if (files.length > 1 && this.canUseDestination(destination)) {
       this.notifyUploadBatch(taskReqs)
     }
   }
 
-  async addFilesWithConflictResolution(files: FileUpload[], destinationFiles: FileModel[]): Promise<void> {
+  async addFilesWithConflictResolution(files: FileUpload[], destinationFiles: FileModel[], destination = this.captureDestination()): Promise<void> {
     let filesToUpload = files
     let overwrite = false
     const incomingNames = new Set(files.map((file) => unicodeCaselessIdentity(getUploadTopLevelName(file))))
@@ -137,7 +135,7 @@ export class FilesUploadService {
         )
       }
     }
-    await this.addFiles(filesToUpload, overwrite)
+    await this.addFiles(filesToUpload, overwrite, destination)
   }
 
   onDropFiles(ev: any, destinationFiles: FileModel[]) {
@@ -145,20 +143,21 @@ export class FilesUploadService {
      Important: dataTransfer.items must be accessed synchronously before any async operation; overwrite is handled after all analyses.
      Parameter `destinationFiles`: files already present in the current drop target.
     */
+    const destination = this.captureDestination()
     if (ev.dataTransfer.items && ev.dataTransfer.items[0]?.webkitGetAsEntry) {
-      this.webkitReadDataTransfer(ev, destinationFiles)
+      this.webkitReadDataTransfer(ev, destinationFiles, destination)
     } else {
-      this.addFilesWithConflictResolution([...ev.dataTransfer.files], destinationFiles).catch(console.error)
+      this.addFilesWithConflictResolution([...ev.dataTransfer.files], destinationFiles, destination).catch(console.error)
     }
   }
 
-  uploadFileContent(file: FileModel, content: string | ArrayBuffer, updateContent = false, overwrite = false) {
+  uploadFileContent(file: FileModel, content: string | ArrayBuffer) {
     const url = `${API_FILES_OPERATION_UPLOAD}/${file.encodedPath}`
     const fileName = (file.rootAlias || file.name).normalize()
     const fileContent = new File([content], fileName, { type: file.mime.replace('-', '/') })
     const formData = new FormData()
     formData.append('file', fileContent)
-    return this.http.request<void>(updateContent ? 'patch' : overwrite ? 'put' : 'post', url, { body: formData })
+    return this.http.patch<void>(url, formData)
   }
 
   uploadNewFileContent(directoryPath: string, fileName: string, content: string) {
@@ -167,9 +166,10 @@ export class FilesUploadService {
     return this.http.post<void>(`${API_FILES_OPERATION_UPLOAD}/${directoryPath}/${fileName}`, formData)
   }
 
-  private uploadFiles(url: string, form: FormData, method: 'post' | 'put') {
+  private uploadFiles(url: string, form: FormData, method: 'post' | 'put', linkContext: AuthLinkContext | null) {
     return this.http.request(method, url, {
       body: form,
+      context: linkHttpContext(linkContext),
       reportUploadProgress: true,
       observe: 'events'
     })
@@ -177,25 +177,30 @@ export class FilesUploadService {
 
   private async uploadFileInChunks(
     file: FileUpload,
-    destination: string,
+    destination: FileUploadDestination,
     overwrite: boolean,
-    task: FileTask,
+    task: FileTaskClient,
     signal: AbortSignal,
     completedSize: number,
     totalSize: number,
     chunkSize: number
   ): Promise<void> {
     const uploadId = genRandomUUID()
-    const sessionUrl = `${API_FILES_OPERATION_UPLOAD_SESSION}/${encodeURIComponent(uploadId)}/${destination}`
+    const encodedPath = encodeUrl(`${destination.path.replace(/\/$/, '')}/${getUploadRelativePath(file)}`)
+    const sessionUrl = `${API_FILES_OPERATION_UPLOAD_SESSION}/${encodeURIComponent(uploadId)}/${encodedPath}`
+    // The interceptor uses the captured session to add linkContext and CSRF.
+    // This service handles retries for chunks, status checks, and cleanup.
+    const context = linkHttpContext(destination.linkContext).set(SKIP_TRANSPORT_RECOVERY, true)
     let offset = 0
     let recoveryAttempts = 0
     let reconcileSession = false
     let sessionCreated = false
     try {
       while (true) {
+        if (!this.canUseDestination(destination)) throw new Error('Cancelled')
         if (reconcileSession) {
           try {
-            const status = await this.getUploadSessionStatus(sessionUrl, file.size, signal)
+            const status = await this.getUploadSessionStatus(sessionUrl, file.size, signal, context)
             // HEAD is authoritative, including after a durability failure rolls the persisted payload back.
             if (status.offset > offset) recoveryAttempts = 0
             offset = status.offset
@@ -203,6 +208,7 @@ export class FilesUploadService {
             this.updateChunkProgress(task, totalSize, completedSize + offset, 0)
             reconcileSession = false
             if (status.state === 'complete') return
+            continue
           } catch (error) {
             if (!sessionCreated && this.isUploadSessionNotFoundError(error)) {
               reconcileSession = false
@@ -225,7 +231,8 @@ export class FilesUploadService {
             task,
             signal,
             completedSize,
-            totalSize
+            totalSize,
+            context
           )
           sessionCreated = true
           if (status.offset !== chunkEnd) throw new Error('Invalid upload offset response')
@@ -241,7 +248,8 @@ export class FilesUploadService {
         }
       }
     } catch (error) {
-      await this.cleanupUploadSession(uploadId, destination)
+      // An account switch can leave the browser with the wrong cookie for cleanup.
+      if (this.canUseDestination(destination)) await this.cleanupUploadSession(sessionUrl, context)
       throw error
     }
   }
@@ -252,14 +260,16 @@ export class FilesUploadService {
     offset: number,
     chunkEnd: number,
     method: 'patch' | 'post' | 'put',
-    task: FileTask,
+    task: FileTaskClient,
     signal: AbortSignal,
     completedSize: number,
-    totalSize: number
+    totalSize: number,
+    context: HttpContext
   ): Promise<FileUploadSessionStatus> {
     return this.runHttpRequest(
       this.http.request<void>(method, sessionUrl, {
         body: file.slice(offset, chunkEnd),
+        context,
         headers: {
           'Content-Type': 'application/octet-stream',
           'Upload-Length': String(file.size),
@@ -280,8 +290,13 @@ export class FilesUploadService {
     })
   }
 
-  private async getUploadSessionStatus(sessionUrl: string, expectedSize: number, signal: AbortSignal): Promise<FileUploadSessionStatus> {
-    const response = await this.runHttpRequest(this.http.head<void>(sessionUrl, { observe: 'response' }), signal)
+  private async getUploadSessionStatus(
+    sessionUrl: string,
+    expectedSize: number,
+    signal: AbortSignal,
+    context: HttpContext
+  ): Promise<FileUploadSessionStatus> {
+    const response = await this.runHttpRequest(this.http.head<void>(sessionUrl, { observe: 'response', context }), signal)
     return this.parseUploadSessionStatus(response, expectedSize)
   }
 
@@ -331,29 +346,26 @@ export class FilesUploadService {
     return this.isUploadSessionRetryableError(error) || this.isUploadSessionConflictError(error)
   }
 
-  private cleanupUploadSession(uploadId: string, destination: string): Promise<void> {
-    return this.retryUploadSessionRequest(
-      () =>
-        this.runHttpRequest(
-          this.http.delete<void>(`${API_FILES_OPERATION_UPLOAD_SESSION}/${encodeURIComponent(uploadId)}/${destination}`).pipe(
-            timeout(this.sessionCleanupTimeoutMilliSeconds),
-            catchError((error) =>
-              throwError(() => (error instanceof TimeoutError ? new HttpErrorResponse({ status: 0, statusText: 'Cleanup timed out' }) : error))
-            )
+  private cleanupUploadSession(sessionUrl: string, context: HttpContext): Promise<void> {
+    return this.retryUploadSessionRequest(() =>
+      this.runHttpRequest(
+        this.http.delete<void>(sessionUrl, { context }).pipe(
+          timeout(this.sessionCleanupTimeoutMilliSeconds),
+          catchError((error) =>
+            throwError(() => (error instanceof TimeoutError ? new HttpErrorResponse({ status: 0, statusText: 'Cleanup timed out' }) : error))
           )
-        ),
-      undefined,
-      this.sessionRetryCount
+        )
+      )
     ).catch(() => undefined)
   }
 
-  private async retryUploadSessionRequest<T>(request: () => Promise<T>, signal?: AbortSignal, retryCount = this.sessionRetryCount): Promise<T> {
+  private async retryUploadSessionRequest<T>(request: () => Promise<T>): Promise<T> {
     for (let attempt = 0; ; attempt++) {
       try {
         return await request()
       } catch (error) {
-        if (!this.isUploadSessionRetryableError(error) || attempt >= retryCount) throw error
-        await this.waitForUploadSessionRetry(error, attempt + 1, signal)
+        if (!this.isUploadSessionRetryableError(error) || attempt >= this.sessionRetryCount) throw error
+        await this.waitForUploadSessionRetry(error, attempt + 1)
       }
     }
   }
@@ -424,8 +436,8 @@ export class FilesUploadService {
     let failed = 0
     let cancelled = 0
     // A directory upload can partially succeed, so count task statuses rather than individual files.
-    for (const { task } of taskReqs) {
-      switch (task.status) {
+    for (const taskReq of taskReqs) {
+      switch (taskReq.task.status) {
         case FileTaskStatus.SUCCESS:
           succeeded++
           break
@@ -452,11 +464,10 @@ export class FilesUploadService {
   }
 
   private createUploadTaskRequest(
-    task: FileTask,
-    run: (task: FileTask, signal: AbortSignal) => Promise<void>,
+    task: FileTaskClient,
+    run: (task: FileTaskClient, signal: AbortSignal) => Promise<void>,
     notifyCompletion: boolean,
-    userId: FileUploadTaskRequest['userId'],
-    userImpersonate: boolean
+    destination: FileUploadDestination
   ): FileUploadTaskRequest {
     let resolveCompleted: () => void = () => undefined
     const completed = new Promise<void>((resolve) => {
@@ -465,15 +476,13 @@ export class FilesUploadService {
     return {
       completed,
       controller: new AbortController(),
-      discarded: false,
+      destination,
       done: false,
       notifyCompletion,
       resolveCompleted,
       run,
       started: false,
-      task,
-      userId,
-      userImpersonate
+      task
     }
   }
 
@@ -490,25 +499,24 @@ export class FilesUploadService {
   }
 
   private async runUploadTask(taskReq: FileUploadTaskRequest): Promise<void> {
-    const { controller, run, task } = taskReq
     if (taskReq.done) return
-    if (!this.isCurrentUploadIdentity(taskReq)) {
+    if (!this.canUseDestination(taskReq.destination)) {
       this.cancelUploadTask(taskReq, true)
       return
     }
     taskReq.started = true
-    task.status = FileTaskStatus.PENDING
-    task.startedAt = currentTimeStamp(null, true)
-    this.updateTask(task)
+    taskReq.task.status = FileTaskStatus.PENDING
+    taskReq.task.startedAt = currentTimeStamp(null, true)
+    this.filesTasksService.updateTask(taskReq.task)
     try {
-      await run(task, controller.signal)
-      task.props.progress = 100
-      task.status = FileTaskStatus.SUCCESS
+      await taskReq.run(taskReq.task, taskReq.controller.signal)
+      taskReq.task.props.progress = 100
+      taskReq.task.status = FileTaskStatus.SUCCESS
     } catch (e: any) {
       if (this.isUploadCancelled(e)) {
-        this.setUploadCancelled(task)
+        this.setUploadCancelled(taskReq.task)
       } else {
-        this.setUploadError(task, e)
+        this.setUploadError(taskReq.task, e)
       }
     } finally {
       this.finishUploadTask(taskReq)
@@ -522,24 +530,17 @@ export class FilesUploadService {
     if (taskReq.task.status !== FileTaskStatus.PENDING && taskReq.task.status !== FileTaskStatus.QUEUED) {
       taskReq.task.endedAt = currentTimeStamp(null, true)
     }
-    taskReq.discarded ||= !this.isCurrentUploadIdentity(taskReq)
     this.activeUploads.delete(taskReq)
-    this.filesTasksService.unregisterUploadCancellation(taskReq.task.id)
-    if (taskReq.discarded) {
-      this.store.filesActiveTasks.update((tasks) => tasks.filter((task: FileTask) => task.id !== taskReq.task.id))
-    } else {
-      this.updateTask(taskReq.task, taskReq.notifyCompletion)
+    this.filesTasksService.unregisterUploadCancellation(taskReq.task)
+    if (this.canUseDestination(taskReq.destination)) {
+      this.filesTasksService.updateTask(taskReq.task, taskReq.notifyCompletion)
     }
     taskReq.resolveCompleted()
   }
 
-  private cancelUploadTask(taskReq: FileUploadTaskRequest, discard = false) {
+  private cancelUploadTask(taskReq: FileUploadTaskRequest, clearProgress = false) {
     if (taskReq.done) return
-    taskReq.discarded ||= discard
-    if (discard) {
-      this.clearProgressUpdate(taskReq.task.id)
-      this.store.filesActiveTasks.update((tasks) => tasks.filter((task: FileTask) => task.id !== taskReq.task.id))
-    }
+    if (clearProgress) this.clearProgressUpdate(taskReq.task.id)
     taskReq.controller.abort(new Error('Cancelled'))
     if (!taskReq.started) {
       this.queuedUploads = this.queuedUploads.filter((queuedTaskReq: FileUploadTaskRequest) => queuedTaskReq !== taskReq)
@@ -548,31 +549,31 @@ export class FilesUploadService {
     }
   }
 
-  private isCurrentUploadIdentity(taskReq: FileUploadTaskRequest): boolean {
-    return taskReq.userId === this.store.user()?.id && taskReq.userImpersonate === this.store.userImpersonate()
+  private canUseDestination(destination: FileUploadDestination): boolean {
+    return !!destination.taskSession && destination.taskSession === this.filesTasksService.captureTaskSession()
   }
 
   private isUploadCancelled(e: any): boolean {
     return e?.message === 'Cancelled'
   }
 
-  private setUploadCancelled(task: FileTask) {
+  private setUploadCancelled(task: FileTaskClient) {
     task.status = FileTaskStatus.CANCELLED
     task.result = 'Cancelled'
   }
 
-  private setUploadError(task: FileTask, e: any) {
+  private setUploadError(task: FileTaskClient, e: any) {
     task.status = FileTaskStatus.ERROR
     task.result = e.status === 0 ? e.statusText : e.error?.message || e.message
   }
 
-  private updateChunkProgress(task: FileTask, totalSize: number, confirmedOffset: number, currentChunkLoaded: number) {
+  private updateChunkProgress(task: FileTaskClient, totalSize: number, confirmedOffset: number, currentChunkLoaded: number) {
     task.props.size = Math.min(totalSize, confirmedOffset + currentChunkLoaded)
     task.props.progress = totalSize ? Math.min(99, Math.round((100 * task.props.size) / totalSize)) : task.props.progress || 1
     this.scheduleProgressUpdate(task)
   }
 
-  private scheduleProgressUpdate(task: FileTask) {
+  private scheduleProgressUpdate(task: FileTaskClient) {
     const now = Date.now()
     const lastUpdate = this.progressUpdatedAt.get(task.id) || 0
     const elapsed = now - lastUpdate
@@ -588,9 +589,9 @@ export class FilesUploadService {
     this.progressUpdateTimers.set(task.id, timer)
   }
 
-  private emitProgressUpdate(task: FileTask) {
+  private emitProgressUpdate(task: FileTaskClient) {
     this.progressUpdatedAt.set(task.id, Date.now())
-    this.updateTask(task)
+    this.filesTasksService.updateTask(task)
   }
 
   private clearProgressUpdate(taskId: string) {
@@ -602,12 +603,13 @@ export class FilesUploadService {
     this.progressUpdatedAt.delete(taskId)
   }
 
-  private updateTask(task: FileTask, notifyCompletion = true) {
-    this.filesTasksService.updateTask(task, notifyCompletion)
-  }
-
-  private getUploadDestination(file: FileUpload, currentRoute: string): string {
-    return encodeUrl(`${currentRoute.replace(/\/$/, '')}/${getUploadRelativePath(file)}`)
+  private captureDestination(): FileUploadDestination {
+    // Keep the drop target and its identity across directory enumeration and overwrite prompts.
+    return {
+      path: this.filesService.currentRoute,
+      linkContext: this.authLink.context(),
+      taskSession: this.filesTasksService.captureTaskSession()
+    }
   }
 
   private groupFiles(files: FileUpload[], maxBatchSize: number | null): Map<string, FileUploadGroup> {
@@ -634,7 +636,7 @@ export class FilesUploadService {
     return groups
   }
 
-  private webkitReadDataTransfer(ev: any, destinationFiles: FileModel[]) {
+  private webkitReadDataTransfer(ev: any, destinationFiles: FileModel[], destination: FileUploadDestination) {
     let queue = ev.dataTransfer.items.length
     const files: FileUpload[] = []
     const readDirectory = (reader: any) => {
@@ -667,7 +669,7 @@ export class FilesUploadService {
     }
     const decrement = () => {
       if (--queue == 0) {
-        this.addFilesWithConflictResolution(files, destinationFiles).catch(console.error)
+        this.addFilesWithConflictResolution(files, destinationFiles, destination).catch(console.error)
       }
     }
 

@@ -6,6 +6,7 @@ import { PassportModule } from '@nestjs/passport'
 import { Test, TestingModule } from '@nestjs/testing'
 import { PinoLogger } from 'nestjs-pino'
 import crypto from 'node:crypto'
+import { LinksQueries } from '../../../../applications/links/services/links-queries.service.js'
 import { configuration } from '../../../../configuration/config.environment.js'
 import { AuthConfig } from '../../../auth.config.js'
 import { AuthManager } from '../../../auth.service.js'
@@ -30,6 +31,7 @@ describe(AuthTokenTwoFaGuard.name, () => {
         AuthTokenTwoFaGuard,
         AuthTokenTwoFaStrategy,
         AuthManager,
+        { provide: LinksQueries, useValue: {} },
         {
           provide: PinoLogger,
           useValue: {

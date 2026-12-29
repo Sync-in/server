@@ -7,7 +7,7 @@
   <div class="sidebar-component-title-label" l10nTranslate>Notifications</div>
   <div class="sidebar-component-title-side">
     @if (store.notifications().length) {
-      <button (click)="removeAll()"
+      <button (click)="remove()"
               class="btn btn-default"
               type="button">
         <svg [lucideIcon]="icons.LucideTrash"></svg>
@@ -28,7 +28,7 @@
           }
         </div>
         <div class="ms-auto align-self-center">
-          <i (click)="remove(n)" role="button" class="fs-md">
+          <i (click)="remove(n.id)" role="button" class="fs-md">
             <svg [lucideIcon]="icons.LucideX"></svg>
           </i>
         </div>

@@ -16,6 +16,7 @@ import { AutofocusDirective } from '../common/directives/auto-focus.directive'
 import type { AuthResult } from './auth.interface'
 import { AuthService } from './auth.service'
 import { getAuthRetryAfter } from './auth.utils'
+import { createRetryCountdown } from './utils/retry-countdown'
 
 @Component({
   selector: 'app-auth',
@@ -27,7 +28,7 @@ export class AuthComponent implements OnDestroy {
   protected readonly icons = { LucideLock, LucideUserRound, LucideKeyRound, LucideQrCode }
   protected twoFaCodelength = TWO_FA_CODE_LENGTH
   protected readonly hasError = signal<any>(null)
-  protected readonly retryAfter = signal(0)
+  protected readonly retryCountdown = createRetryCountdown(() => this.locale.language)
   protected readonly submitted = signal(false)
   protected readonly twoFaVerify = signal(false)
   private route = inject(ActivatedRoute)
@@ -35,7 +36,6 @@ export class AuthComponent implements OnDestroy {
   private readonly router = inject(Router)
   private readonly auth = inject(AuthService)
   private readonly fb = inject(UntypedFormBuilder)
-  private retryTimer: ReturnType<typeof setInterval> | null = null
   protected loginForm: FormGroup = this.fb.group({
     username: this.fb.control('', [Validators.required]),
     password: this.fb.control('', [Validators.required])
@@ -56,11 +56,11 @@ export class AuthComponent implements OnDestroy {
   }
 
   ngOnDestroy() {
-    this.clearRetryCountdown()
+    this.retryCountdown.clear()
   }
 
   onSubmit() {
-    if (this.retryAfter() > 0) return
+    if (this.retryCountdown.remaining() > 0) return
     this.submitted.set(true)
     this.auth
       .login(this.loginForm.value.username, this.loginForm.value.password)
@@ -72,7 +72,7 @@ export class AuthComponent implements OnDestroy {
   }
 
   async onSubmit2Fa() {
-    if (this.retryAfter() > 0) return
+    if (this.retryCountdown.remaining() > 0) return
     this.submitted.set(true)
     const code = this.isRecoveryCode() ? this.twoFaForm.value.recoveryCode : this.twoFaForm.value.totpCode
 
@@ -105,7 +105,7 @@ export class AuthComponent implements OnDestroy {
     this.twoFaVerify.set(false)
     this.submitted.set(false)
     this.hasError.set(null)
-    this.clearRetryCountdown()
+    this.retryCountdown.clear()
   }
 
   async loginWithOIDC() {
@@ -148,7 +148,7 @@ export class AuthComponent implements OnDestroy {
 
   private is2FaVerified(res: TwoFaResponseDto & Partial<AuthResult>) {
     if (res.success) {
-      this.clearRetryCountdown()
+      this.retryCountdown.clear()
       if (!this.auth.electron.enabled) {
         // Web: in this case, the user and tokens are provided
         this.auth.initUserFromResponse(res)
@@ -161,13 +161,9 @@ export class AuthComponent implements OnDestroy {
     this.twoFaForm.patchValue({ totpCode: '', recoveryCode: '' })
   }
 
-  protected retryDelayLabel(): string {
-    return new Intl.RelativeTimeFormat(this.locale.language, { numeric: 'always' }).format(this.retryAfter(), 'second')
-  }
-
   private isLogged(res: AuthResult) {
     if (res.success) {
-      this.clearRetryCountdown()
+      this.retryCountdown.clear()
       this.hasError.set(null)
       if (res.twoFaEnabled) {
         this.twoFaVerify.set(true)
@@ -191,25 +187,12 @@ export class AuthComponent implements OnDestroy {
   }
 
   private setAuthError(message: any, retryAfter?: number) {
-    this.clearRetryCountdown()
-    this.hasError.set(retryAfter ? 'Too many login attempts' : message)
-    if (!retryAfter) return
-
-    const retryAt = Date.now() + retryAfter * 1000
-    const updateRetryAfter = () => {
-      this.retryAfter.set(Math.max(0, Math.ceil((retryAt - Date.now()) / 1000)))
-      if (this.retryAfter() === 0) {
-        this.clearRetryCountdown()
-        this.hasError.set(null)
-      }
+    if (retryAfter) {
+      this.hasError.set('Too many login attempts')
+      this.retryCountdown.start(retryAfter, () => this.hasError.set(null))
+    } else {
+      this.retryCountdown.clear()
+      this.hasError.set(message)
     }
-    updateRetryAfter()
-    if (this.retryAfter() > 0) this.retryTimer = setInterval(updateRetryAfter, 1000)
-  }
-
-  private clearRetryCountdown() {
-    if (this.retryTimer !== null) clearInterval(this.retryTimer)
-    this.retryTimer = null
-    this.retryAfter.set(0)
   }
 }

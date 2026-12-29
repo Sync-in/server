@@ -6,6 +6,7 @@ import { PassportModule } from '@nestjs/passport'
 import { FastifyAdapter, NestFastifyApplication } from '@nestjs/platform-fastify'
 import { Test, TestingModule } from '@nestjs/testing'
 import { PinoLogger } from 'nestjs-pino'
+import { LinksQueries } from '../applications/links/services/links-queries.service.js'
 import { NotificationsManager } from '../applications/notifications/services/notifications-manager.service.js'
 import { USER_ROLE } from '../applications/users/constants/user.js'
 import { UserRolesGuard } from '../applications/users/guards/roles.guard.js'
@@ -22,7 +23,6 @@ import { AuthController } from './auth.controller.js'
 import { AuthManager } from './auth.service.js'
 import { ACCESS_KEY, CSRF_KEY, TOKEN_PATHS, TWO_FA_HEADER_CODE, TWO_FA_HEADER_PASSWORD } from './constants/auth.js'
 import {
-  API_AUTH_REFRESH,
   API_AUTH_SETTINGS,
   API_AUTH_TOKEN,
   API_AUTH_TOKEN_REFRESH,
@@ -57,6 +57,7 @@ describe(AuthController.name, () => {
       controllers: [AuthController],
       providers: [
         AuthManager,
+        { provide: LinksQueries, useValue: {} },
         JwtService,
         AuthProvider2FA,
         AuthTwoFaVerificationGuard,
@@ -290,6 +291,7 @@ describe(`${AuthController.name} HTTP`, () => {
       controllers: [AuthController],
       providers: [
         AuthManager,
+        { provide: LinksQueries, useValue: {} },
         JwtService,
         AuthProvider2FA,
         AuthTwoFaVerificationGuard,
@@ -366,8 +368,7 @@ describe(`${AuthController.name} HTTP`, () => {
 
   it.each([
     [API_AUTH_TOKEN, 403],
-    [API_AUTH_TOKEN_REFRESH, 403],
-    [API_AUTH_REFRESH, 201]
+    [API_AUTH_TOKEN_REFRESH, 403]
   ])('%s should return %i for a link user', async (url, status) => {
     userTest.role = USER_ROLE.LINK
     userTest.exp = currentTimeStamp() + 60

@@ -23,10 +23,10 @@ export class CommentRecentModel implements CommentRecent {
   repositoryTitle: string
   inTrash: boolean
 
-  constructor(props: CommentRecent) {
+  constructor(props: CommentRecent, linkUuid: string | null) {
     Object.assign(this, props)
     if (this.author) {
-      this.author.avatarUrl = userAvatarUrl(this.author.login)
+      this.author.avatarUrl = userAvatarUrl(this.author.login, linkUuid)
     }
     this.mimeUrl = getAssetsMimeUrl(this.file.mime)
     const location = resolveFileLocation(this.file.path, {

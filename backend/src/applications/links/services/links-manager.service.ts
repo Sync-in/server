@@ -1,9 +1,9 @@
 import { toErrorMessage } from '../../../common/errors.js'
 import { HttpException, HttpStatus, Injectable, Logger, StreamableFile } from '@nestjs/common'
-import { FastifyReply, FastifyRequest } from 'fastify'
+import type { FastifyReply } from 'fastify'
 import { AuthManager } from '../../../authentication/auth.service.js'
-import { LoginResponseDto } from '../../../authentication/dto/login-response.dto.js'
-import type { JwtIdentityPayload } from '../../../authentication/interfaces/jwt-payload.interface.js'
+import type { AuthLinkResponse } from '../../../authentication/interfaces/auth-link.interface.js'
+import type { FastifyAuthenticatedRequest } from '../../../authentication/interfaces/auth-request.interface.js'
 import { serverConfig } from '../../../configuration/config.environment.js'
 import { FilesManager } from '../../files/core/services/files-manager.service.js'
 import { SendFile } from '../../files/core/utils/send-file.js'
@@ -17,7 +17,7 @@ import { getAvatarBase64 } from '../../users/utils/avatar.js'
 import { LINK_ERROR } from '../constants/links.js'
 import type { LinkEnv } from '../interfaces/link-env.interface.js'
 import { LinkAsUser } from '../interfaces/link-guest.interface.js'
-import { SpaceLink } from '../interfaces/link-space.interface.js'
+import type { LinkValidationResponse, SpaceLink } from '../interfaces/link-space.interface.js'
 import { LinksQueries } from './links-queries.service.js'
 
 @Injectable()
@@ -32,67 +32,53 @@ export class LinksManager {
     private readonly linksQueries: LinksQueries
   ) {}
 
-  async linkValidation(identity: JwtIdentityPayload, uuid: string): Promise<{ ok: boolean; error: string | null; link: SpaceLink | null }> {
-    const [_link, check, ok] = await this.linkEnv(identity, uuid)
-    if (!ok) {
-      this.logger.warn({ tag: this.linkValidation.name, msg: `${uuid} : ${check}` })
+  async linkValidation(uuid: string, req: FastifyAuthenticatedRequest): Promise<LinkValidationResponse> {
+    // When a link session was selected, the guard already checked the link UUID, status and attachment.
+    const accessError = req.linkSession ? null : (await this.linkEnv(uuid)).error
+    const spaceLink = accessError === null ? await this.linksQueries.spaceLink(uuid) : undefined
+    // The target may be deleted between validating access and fetching the public metadata.
+    if (!spaceLink || (!spaceLink.space && !spaceLink.share)) {
+      const error = accessError ?? LINK_ERROR.NOT_FOUND
+      this.logger.warn({ tag: this.linkValidation.name, msg: `${uuid} : ${error}` })
+      return { ok: false, error, link: null }
     }
-    const spaceLink = ok ? ((await this.linksQueries.spaceLink(uuid)) ?? null) : null
-    if (ok) {
-      if (spaceLink?.owner?.login) {
-        spaceLink.owner.avatar = await getAvatarBase64(spaceLink.owner.login)
-        // For security reasons
-        delete spaceLink.owner.login
-      }
-      if (spaceLink?.share) {
-        // Only used when the link is a file or a directory
-        spaceLink.fileEditors = serverConfig.files.editors
-      }
+    if (spaceLink.owner?.login) {
+      spaceLink.owner.avatar = await getAvatarBase64(spaceLink.owner.login)
+      // For security reasons
+      delete spaceLink.owner.login
     }
-    return { ok: ok, error: ok ? null : check, link: spaceLink }
+    if (spaceLink.share) {
+      // Only used when the link is a file or a directory
+      spaceLink.fileEditors = serverConfig.files.editors
+    }
+    return { ok: true, error: null, link: spaceLink }
   }
 
-  async linkAccess(
-    identity: JwtIdentityPayload,
-    uuid: string,
-    req: FastifyRequest,
-    res: FastifyReply
-  ): Promise<LoginResponseDto | Omit<LoginResponseDto, 'token'>> {
-    const [link, check, ok] = await this.linkEnv(identity, uuid)
-    if (!ok) {
-      this.logger.warn({ tag: this.linkAccess.name, msg: `${link ? `*${link.user.login}* (${link.user.id})` : uuid} : ${check}` })
-      throw new HttpException(check, HttpStatus.BAD_REQUEST)
+  async linkAccess(uuid: string, req: FastifyAuthenticatedRequest, res: FastifyReply): Promise<AuthLinkResponse> {
+    if (req.linkSession) {
+      // Resuming an existing session preserves its deadline and leaves the access counter unchanged.
+      return this.authManager.resumeLinkSession(req.user, req.linkSession)
     }
+    const link = await this.requireLink(uuid, this.linkAccess.name)
+    this.ensureAttachedLink(link)
     const user = new UserModel(link.user)
-    if (link.user.id !== identity.id) {
-      // Authenticate the link user for subsequent access
-      await this.consumeLinkAccess(link)
-      this.logger.log({ tag: this.linkAccess.name, msg: `*${user.login}* (${user.id}) is logged` })
-      this.usersManager
-        .updateAccesses(user, req.ip, true)
-        .catch((e: Error) => this.logger.error({ tag: this.linkAccess.name, msg: toErrorMessage(e) }))
-      // bound the whole session to the link expiration
-      return this.authManager.setCookies(user, res, false, undefined, link.expiresAt)
-    }
-    // Already authenticated
-    return { user: user, server: serverConfig }
+    await this.consumeLinkAccess(link)
+    this.logger.log({ tag: this.linkAccess.name, msg: `*${user.login}* (${user.id}) is logged` })
+    this.usersManager.updateAccesses(user, req.ip, true).catch((e: Error) => this.logger.error({ tag: this.linkAccess.name, msg: toErrorMessage(e) }))
+    return this.authManager.createLinkSession(user, link.uuid, link.expiresAt, res)
   }
 
-  async linkDownload(identity: JwtIdentityPayload, uuid: string, req: FastifyRequest, res: FastifyReply): Promise<StreamableFile> {
-    const [link, check, ok] = await this.linkEnv(identity, uuid)
-    if (!ok) {
-      this.logger.warn({ tag: this.linkDownload.name, msg: `${link ? `*${link.user.login}* (${link.user.id})` : uuid} : ${check}` })
-      throw new HttpException(check, HttpStatus.BAD_REQUEST)
-    }
+  async linkDownload(uuid: string, req: FastifyAuthenticatedRequest, res: FastifyReply): Promise<StreamableFile> {
+    const link = req.linkSession ? undefined : await this.requireLink(uuid, this.linkDownload.name)
     const spaceLink = await this.linksQueries.spaceLink(uuid)
     if (!spaceLink || spaceLink.space || !spaceLink.share || spaceLink.share.isDir) {
       this.logger.error({ tag: this.linkDownload.name, msg: `the provided link does not reference a downloadable file` })
       throw new HttpException('This link does not allow file download', HttpStatus.BAD_REQUEST)
     }
-    const user = new UserModel(link.user)
+    const user = link ? new UserModel(link.user) : req.user
     const spaceEnv = await this.spaceEnvFromLink(user, spaceLink.share)
-    // A direct download without an existing link session consumes an access
-    if (link.user.id !== identity.id) {
+    // A direct download without a link session consumes an access.
+    if (link) {
       await this.consumeLinkAccess(link)
     }
     this.logger.log({ tag: this.linkDownload.name, msg: `*${user.login}* (${user.id}) downloading ${spaceLink.share.name}` })
@@ -106,12 +92,17 @@ export class LinksManager {
     }
   }
 
-  async linkAuthentication(identity: JwtIdentityPayload, uuid: string, linkPasswordDto: UserPasswordDto, req: FastifyRequest, res: FastifyReply) {
-    const [link, check, ok] = await this.linkEnv(identity, uuid, true)
-    if (!ok) {
-      this.logger.warn({ tag: this.linkAuthentication.name, msg: `${link ? `*${link.user.login}* (${link.user.id})` : uuid} : ${check}` })
-      throw new HttpException(check, HttpStatus.BAD_REQUEST)
+  async linkAuthentication(
+    uuid: string,
+    linkPasswordDto: UserPasswordDto,
+    req: FastifyAuthenticatedRequest,
+    res: FastifyReply
+  ): Promise<AuthLinkResponse> {
+    if (req.linkSession) {
+      return this.authManager.resumeLinkSession(req.user, req.linkSession)
     }
+    const link = await this.requireLink(uuid, this.linkAuthentication.name, true)
+    this.ensureAttachedLink(link)
     const user = new UserModel(link.user)
     await this.usersManager.validatePasswordAttempts(user)
     const authSuccess: boolean = await this.usersManager.compareUserPassword(link.user.id, linkPasswordDto.password)
@@ -123,10 +114,8 @@ export class LinksManager {
       throw new HttpException(LINK_ERROR.UNAUTHORIZED, HttpStatus.FORBIDDEN)
     }
     await this.consumeLinkAccess(link)
-    // authenticate user to allow access
     this.logger.log({ tag: this.linkAuthentication.name, msg: `*${user.login}* (${user.id}) is logged` })
-    // bound the whole session to the link expiration
-    return this.authManager.setCookies(user, res, false, undefined, link.expiresAt)
+    return this.authManager.createLinkSession(user, link.uuid, link.expiresAt, res)
   }
 
   private async spaceEnvFromLink(user: UserModel, share: NonNullable<SpaceLink['share']>): Promise<SpaceEnv> {
@@ -145,40 +134,58 @@ export class LinksManager {
     }
   }
 
-  private async linkEnv(identity: JwtIdentityPayload, uuid: string, ignoreAuth: boolean = false): Promise<LinkEnv> {
+  private async linkEnv(uuid: string, ignoreAuth = false): Promise<LinkEnv> {
     const link = await this.linksQueries.linkFromUUID(uuid)
     if (!link) {
-      return [link, LINK_ERROR.NOT_FOUND, false]
+      return { link, error: LINK_ERROR.NOT_FOUND }
     }
-    const check = this.checkLink(identity, link, ignoreAuth)
-    return check === true ? [link, true, true] : [link, check, false]
+    return { link, error: this.linkAccessError(link, ignoreAuth) }
   }
 
-  private checkLink(identity: JwtIdentityPayload, link: LinkAsUser, ignoreAuth: boolean = false): string | true {
-    if (!link.user.isActive) {
+  private async requireLink(uuid: string, tag: string, ignoreAuth = false) {
+    const { link, error } = await this.linkEnv(uuid, ignoreAuth)
+    if (error === null && this.hasLinkUser(link)) return link
+    const reason = error ?? LINK_ERROR.NOT_FOUND
+    this.logger.warn({ tag, msg: `${link?.user ? `*${link.user.login}* (${link.user.id})` : uuid} : ${reason}` })
+    throw new HttpException(reason, HttpStatus.BAD_REQUEST)
+  }
+
+  private hasLinkUser(link: LinkAsUser | undefined): link is LinkAsUser & { user: NonNullable<LinkAsUser['user']> } {
+    return !!link?.user
+  }
+
+  private linkAccessError(link: LinkAsUser, ignoreAuth: boolean): string | null {
+    if (!link.user?.isActive) {
       return LINK_ERROR.DISABLED
     }
-    if (link.user.id !== identity.id && link.limitAccess !== 0 && link.nbAccess >= link.limitAccess) {
+    if (link.limitAccess !== 0 && link.nbAccess >= link.limitAccess) {
       return LINK_ERROR.EXCEEDED
     }
     if (this.isLinkExpired(link)) {
       return LINK_ERROR.EXPIRED
     }
-    if (!ignoreAuth && link.requireAuth && link.user.id !== identity.id) {
+    if (!ignoreAuth && link.requireAuth) {
       return LINK_ERROR.UNAUTHORIZED
     }
-    return true
+    return null
   }
 
   private async consumeLinkAccess(link: LinkAsUser): Promise<void> {
     if (this.isLinkExpired(link)) {
       throw new HttpException(LINK_ERROR.EXPIRED, HttpStatus.BAD_REQUEST)
     }
+    // The conditional update enforces the limit when several requests try to consume the last access.
     if (!(await this.linksQueries.consumeLinkAccess(link.uuid))) {
       if (this.isLinkExpired(link)) {
         throw new HttpException(LINK_ERROR.EXPIRED, HttpStatus.BAD_REQUEST)
       }
       throw new HttpException(LINK_ERROR.EXCEEDED, HttpStatus.BAD_REQUEST)
+    }
+  }
+
+  private ensureAttachedLink(link: LinkAsUser): void {
+    if (!link.isAttached) {
+      throw new HttpException(LINK_ERROR.NOT_FOUND, HttpStatus.BAD_REQUEST)
     }
   }
 

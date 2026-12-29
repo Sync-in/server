@@ -5,6 +5,7 @@ export enum TOKEN_TYPE {
   WS = 'ws',
   CSRF = 'csrf',
   CSRF_2FA = 'csrf_2fa',
+  LINK_SESSION = 'link_session',
   COLLABORA_ONLINE = 'collabora_online',
   ONLY_OFFICE = 'only_office'
 }

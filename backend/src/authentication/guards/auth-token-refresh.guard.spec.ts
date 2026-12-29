@@ -6,6 +6,7 @@ import { PassportModule } from '@nestjs/passport'
 import { Test, TestingModule } from '@nestjs/testing'
 import { PinoLogger } from 'nestjs-pino'
 import crypto from 'node:crypto'
+import { LinksQueries } from '../../applications/links/services/links-queries.service.js'
 import { UserModel } from '../../applications/users/models/user.model.js'
 import { UsersManager } from '../../applications/users/services/users-manager.service.js'
 import { configuration } from '../../configuration/config.environment.js'
@@ -37,6 +38,7 @@ describe(AuthTokenRefreshGuard.name, () => {
         AuthTokenRefreshGuard,
         AuthTokenRefreshStrategy,
         AuthManager,
+        { provide: LinksQueries, useValue: {} },
         { provide: UsersManager, useValue: usersManager },
         {
           provide: PinoLogger,

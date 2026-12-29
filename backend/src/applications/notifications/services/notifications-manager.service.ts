@@ -77,10 +77,13 @@ export class NotificationsManager {
     }
   }
 
-  wasRead(user: UserModel, notificationId: Notification['id']): void {
-    this.notificationsQueries
-      .wasRead(user.id, notificationId)
-      .catch((e: Error) => this.logger.error({ tag: this.wasRead.name, msg: toErrorMessage(e) }))
+  async wasRead(user: UserModel, notificationId: Notification['id']): Promise<void> {
+    try {
+      await this.notificationsQueries.wasRead(user.id, notificationId)
+    } catch (e) {
+      this.logger.error({ tag: this.wasRead.name, msg: toErrorMessage(e) })
+      throw e
+    }
   }
 
   async delete(user: UserModel, notificationId?: Notification['id']): Promise<void> {

@@ -73,6 +73,7 @@ import { FilesCompressionDialogComponent } from '../../files/components/dialogs/
 import { FilesNewDialogComponent } from '../../files/components/dialogs/files-new-dialog.component'
 import { FilesTrashDialogComponent } from '../../files/components/dialogs/files-trash-dialog.component'
 import { FileLockFormatPipe } from '../../files/components/utils/file-lock.utils'
+import { FileThumbnailUrlPipe } from '../../files/components/utils/file-thumbnail-url.pipe'
 import { FileEvent } from '../../files/interfaces/file-event.interface'
 import { FileModel } from '../../files/models/file.model'
 import { FilesUploadService } from '../../files/services/files-upload.service'
@@ -114,7 +115,8 @@ const keyboardNavigationKeys: ReadonlySet<string> = new Set<KeyboardNavigationKe
     UploadFilesDirective,
     BadgePermissionsComponent,
     TapDirective,
-    FileLockFormatPipe
+    FileLockFormatPipe,
+    FileThumbnailUrlPipe
   ],
   templateUrl: 'spaces-browser.component.html',
   styleUrl: 'spaces-browser.component.scss'
@@ -180,9 +182,9 @@ export class SpacesBrowserComponent implements OnInit, AfterViewInit, OnDestroy 
   protected readonly isTrashRepo = signal(false)
   protected readonly inSharesList = signal(false)
   protected readonly hasRoots = signal(false)
-  protected readonly canShare = signal({ inside: false, outside: false })
-  protected readonly canAdminShares = signal(false)
   protected readonly spacePermissions = signal('')
+  protected readonly canAdminShares = computed(() => !!this.store.user() && this.userService.userHavePermission(USER_PERMISSION.SHARES_ADMIN))
+  protected readonly canShareOutside = computed(() => this.canAdminShares() && this.spacePermissions().includes(SPACE_OPERATION.SHARE_OUTSIDE))
   // Actions
   protected readonly multipleSelection = signal(false)
   protected readonly hasSelection = signal(false)
@@ -259,6 +261,7 @@ export class SpacesBrowserComponent implements OnInit, AfterViewInit, OnDestroy 
   protected readonly isPersonalSpace = signal(false)
   // Others
   private subscriptions: Subscription[] = []
+  private loadFilesSubscription?: Subscription
   private focusOnSelect: string
   private openOnSelect: string
   private openAfterReload: string
@@ -293,7 +296,6 @@ export class SpacesBrowserComponent implements OnInit, AfterViewInit, OnDestroy 
   private galleryModeEnabled = this.navigationView.currentView().enabled
 
   ngOnInit() {
-    this.canAdminShares.set(this.userService.userHavePermission(USER_PERMISSION.SHARES_ADMIN))
     this.supportUploadFolder.set(this.filesUpload.supportUploadDirectory)
     this.activatedRoute.queryParamMap.subscribe((params) => {
       this.setQueryParams(params.get('select'), params.get('open'))
@@ -325,12 +327,14 @@ export class SpacesBrowserComponent implements OnInit, AfterViewInit, OnDestroy 
   }
 
   ngOnDestroy() {
+    this.loadFilesSubscription?.unsubscribe()
     this.destroyEventHandlers()
     this.resetFilesSelection()
     this.subscriptions.forEach((s) => s.unsubscribe())
   }
 
   loadFiles(focusView = false) {
+    this.loadFilesSubscription?.unsubscribe()
     // Preserve the initial focus to avoid stealing it if the user interacts while files are loading.
     const focusOrigin = focusView ? document.activeElement : null
     this.loading.set(true)
@@ -339,15 +343,10 @@ export class SpacesBrowserComponent implements OnInit, AfterViewInit, OnDestroy 
     this.serviceError.set(false)
     this.navbarSearch.clearViewFilter()
     this.resetFilesSelection()
-    this.spacesBrowser.loadFiles().subscribe({
+    this.loadFilesSubscription = this.spacesBrowser.loadFiles().subscribe({
       next: (spacesFiles) => {
         this.spacePermissions.set(spacesFiles.permissions)
         this.canManageFavorite.set(!this.store.user()?.isLink && !this.isTrashRepo())
-        this.canShare.set({
-          outside: this.canAdminShares() && this.spacePermissions().indexOf(SPACE_OPERATION.SHARE_OUTSIDE) > -1,
-          // todo: share inside is not used, this should allow the file anchor dialog to add a personal file to the current space (?)
-          inside: this.spacePermissions().indexOf(SPACE_OPERATION.SHARE_INSIDE) > -1
-        })
         this.hasRoots.set(spacesFiles.hasRoots)
         this.tableHeaders.anchored.show = spacesFiles.hasRoots
         this.tableHeaders.anchored.label = this.isSharesRepo() ? 'Owner' : 'Anchored by'
@@ -356,7 +355,7 @@ export class SpacesBrowserComponent implements OnInit, AfterViewInit, OnDestroy 
         this.sortBy(
           this.sortTable.sortParam.column,
           false,
-          spacesFiles.files.map((f) => new FileModel(f, this.baseRepoUrl, this.isSharesRepo(), this.store.server().files.editors))
+          spacesFiles.files.map((file) => this.filesService.createFileModel(file, this.baseRepoUrl, this.isSharesRepo()))
         )
         this.updateFilesStats(this.files())
         this.loading.set(false)

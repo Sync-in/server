@@ -15,9 +15,9 @@ export class UserOnlineModel implements UserOnline {
   avatarUrl: string
   onlineTextStatus: string
 
-  constructor(props: UserOnline) {
+  constructor(props: UserOnline, linkUuid: string | null = null) {
     this.setOnlineStatus(popFromObject('status', props))
-    this.avatarUrl = userAvatarUrl(props.login)
+    this.avatarUrl = userAvatarUrl(props.login, linkUuid)
     Object.assign(this, props)
   }
 

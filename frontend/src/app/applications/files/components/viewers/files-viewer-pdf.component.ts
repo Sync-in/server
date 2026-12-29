@@ -26,7 +26,7 @@ export class FilesViewerPdfComponent {
   private readonly pdfjsUrl = `${assetsUrl}/pdfjs/web/viewer.html?file=`
   readonly url = computed<SafeResourceUrl | null>(() => {
     if (!this.file()) return null
-    const dataUrl = this.file().revisionPreview ? encodeURIComponent(this.file().dataUrl) : this.file().dataUrl
+    const dataUrl = encodeURIComponent(this.file().browserDataUrl())
     return this.sanitizer.bypassSecurityTrustResourceUrl(`${this.pdfjsUrl}${dataUrl}`)
   })
 

@@ -37,7 +37,7 @@
             @switch (f.shortMime) {
               @case ('image') {
                 <div class="d-flex align-items-center" [style.height.px]="cardImageSize">
-                  <img src="{{f.thumbnailUrl}}?size=256" alt="" class="img-fluid" [style.max-height.px]="cardImageSize">
+                  <img [src]="f.thumbnailUrl | fileThumbnailUrl:256:f.linkUuid" alt="" class="img-fluid" [style.max-height.px]="cardImageSize">
                 </div>
               }
               @case ('media') {

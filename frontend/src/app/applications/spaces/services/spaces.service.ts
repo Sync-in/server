@@ -17,6 +17,7 @@ import type { CheckRootExternalPathDto } from '@sync-in-server/backend/src/appli
 import type { SpaceTrash } from '@sync-in-server/backend/src/applications/spaces/interfaces/space-trash.interface'
 import type { SpaceProps } from '@sync-in-server/backend/src/applications/spaces/models/space-props.model'
 import { map, Observable, Subject } from 'rxjs'
+import { AuthLinkService } from '../../../auth/auth-link.service'
 import { ShareLinkModel } from '../../links/models/share-link.model'
 import { ShareModel } from '../../shares/models/share.model'
 import { SpaceModel, SpaceRootModel } from '../models/space.model'
@@ -24,6 +25,7 @@ import { SpaceModel, SpaceRootModel } from '../models/space.model'
 @Injectable({ providedIn: 'root' })
 export class SpacesService {
   private readonly http = inject(HttpClient)
+  private readonly authLink = inject(AuthLinkService)
   private readonly spaceModelChangedSubject = new Subject<SpaceModel>()
   readonly spaceModelChanged = this.spaceModelChangedSubject.asObservable()
 
@@ -32,7 +34,9 @@ export class SpacesService {
   }
 
   listSpaces(): Observable<SpaceModel[]> {
-    return this.http.get<SpaceProps[]>(API_SPACES_LIST).pipe(map((sps: SpaceProps[]) => sps.map((s: SpaceProps) => new SpaceModel(s))))
+    return this.http
+      .get<SpaceProps[]>(API_SPACES_LIST)
+      .pipe(map((spaces) => spaces.map((space) => new SpaceModel(space, this.authLink.context()?.uuid ?? null))))
   }
 
   getSpace(spaceId: SpaceProps['id']): Observable<SpaceModel> {

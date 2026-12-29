@@ -151,7 +151,7 @@ export abstract class FilesViewerEditableBase implements OnDestroy {
       return
     }
     this.isSaving.set(true)
-    this.filesUpload.uploadFileContent(this.file(), content, true).subscribe({
+    this.filesUpload.uploadFileContent(this.file(), content).subscribe({
       next: () => {
         if (this.isDestroyed) return
         this.onContentSaved(content)

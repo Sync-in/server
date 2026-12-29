@@ -19,6 +19,7 @@ import { AuthLocalStrategy } from './guards/auth-local.strategy.js'
 import { AuthRateLimitGuard } from './guards/auth-rate-limit.guard.js'
 import { AuthTokenAccessGuard } from './guards/auth-token-access.guard.js'
 import { AuthTokenAccessStrategy } from './guards/auth-token-access.strategy.js'
+import { AuthTokenOptionalGuard } from './guards/auth-token-optional.guard.js'
 import { AuthTokenRefreshGuard } from './guards/auth-token-refresh.guard.js'
 import { AuthTokenRefreshStrategy } from './guards/auth-token-refresh.strategy.js'
 import type { AUTH_PROVIDER } from './providers/auth-providers.constants.js'
@@ -39,6 +40,7 @@ export class AuthModule {
         useClass: AuthTokenAccessGuard
       },
       AuthRateLimitGuard,
+      AuthTokenOptionalGuard,
       AuthTokenRefreshGuard,
       AuthTokenTwoFaGuard,
       AuthLocalGuard,
@@ -74,7 +76,7 @@ export class AuthModule {
       ],
       controllers: [AuthController, ...providerControllers],
       providers,
-      exports: [AuthManager, AuthProvider, AuthProvider2FA, AuthRateLimitGuard]
+      exports: [AuthManager, AuthProvider, AuthProvider2FA, AuthRateLimitGuard, AuthTokenOptionalGuard]
     }
   }
 }

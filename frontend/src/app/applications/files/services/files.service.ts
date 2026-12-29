@@ -23,7 +23,11 @@ import type {
   SearchFilesDto
 } from '@sync-in-server/backend/src/applications/files/operations/dto/file-operations.dto'
 import type { CopyMoveFileResponse } from '@sync-in-server/backend/src/applications/files/core/interfaces/copy-move-file.interface'
-import type { FileLockProps, FilePropsWithPermissions } from '@sync-in-server/backend/src/applications/files/core/interfaces/file-props.interface'
+import type {
+  FileLockProps,
+  FileProps,
+  FilePropsWithPermissions
+} from '@sync-in-server/backend/src/applications/files/core/interfaces/file-props.interface'
 import type { FileTree } from '@sync-in-server/backend/src/applications/files/core/interfaces/file-tree.interface'
 import type { FileTask } from '@sync-in-server/backend/src/applications/files/tasks/models/file-task'
 import {
@@ -59,6 +63,7 @@ import { BsModalRef } from 'ngx-bootstrap/modal'
 import {
   BehaviorSubject,
   catchError,
+  defer,
   EMPTY,
   filter,
   firstValueFrom,
@@ -72,6 +77,8 @@ import {
   tap,
   timer
 } from 'rxjs'
+import { AuthLinkService } from '../../../auth/auth-link.service'
+import { linkRequestUrl } from '../../../auth/utils/link-session'
 import { downloadWithAnchor, uniqueNameFromCollection } from '../../../common/utils/functions'
 import { TAB_MENU } from '../../../layout/layout.interfaces'
 import { LayoutService } from '../../../layout/layout.service'
@@ -118,6 +125,11 @@ export class FilesService {
   private readonly store = inject(StoreService)
   private readonly filesTasksService = inject(FilesTasksService)
   private readonly userService = inject(UserService)
+  private readonly authLink = inject(AuthLinkService)
+
+  createFileModel(props: FileProps, basePath: string, inShare: boolean): FileModel {
+    return new FileModel(props, basePath, inShare, this.store.server().files.editors, this.authLink.context()?.uuid ?? null)
+  }
 
   openTreeCopyMove() {
     this.layout.showRSideBarTab(TAB_MENU.TREE, true)
@@ -167,7 +179,7 @@ export class FilesService {
   }
 
   download(file: FileModel) {
-    downloadWithAnchor(file.dataUrl)
+    downloadWithAnchor(file.browserDataUrl())
   }
 
   listVersions(encodedPath: string, limit: number, before?: string) {
@@ -248,6 +260,9 @@ export class FilesService {
   }
 
   async copyMove(files: FileModel[], dstDirectory: string, type: FILE_OPERATION.COPY | FILE_OPERATION.MOVE): Promise<void> {
+    if (!files.length) return
+    const taskSession = this.filesTasksService.captureTaskSession()
+    if (!taskSession) return
     let overwrite = false
     let filesToProcess = files
     const renamedDestinationNames = new Map<FileModel, string>()
@@ -274,12 +289,13 @@ export class FilesService {
         }
       }
     }
+    if (taskSession !== this.filesTasksService.captureTaskSession()) return
     const isMove = type === FILE_OPERATION.MOVE
     for (const file of filesToProcess) {
       if (isMove) file.isBeingDeleted = true
       const op: CopyMoveFileDto = { dstDirectory: dstDirectory, dstName: renamedDestinationNames.get(file), overwrite: overwrite }
       this.http.request<FileTask>(type, file.taskUrl, { body: op }).subscribe({
-        next: (t: FileTask) => this.filesTasksService.addTask(t),
+        next: (t: FileTask) => this.filesTasksService.addTask(t, taskSession),
         error: (e: HttpErrorResponse) => {
           if (isMove) file.isBeingDeleted = false
           this.layout.sendNotification('error', type === 'move' ? 'Move failed' : 'Copy failed', file.name, e)
@@ -296,10 +312,11 @@ export class FilesService {
   }
 
   delete(files: FileModel[]) {
+    const taskSession = this.filesTasksService.captureTaskSession()
     for (const file of files) {
       file.isBeingDeleted = true
       this.http.delete<FileTask>(file.taskUrl).subscribe({
-        next: (t: FileTask) => this.filesTasksService.addTask(t),
+        next: (t: FileTask) => this.filesTasksService.addTask(t, taskSession),
         error: (e: HttpErrorResponse) => {
           file.isBeingDeleted = false
           this.layout.sendNotification('error', 'Deletion failed', file.name, e)
@@ -309,9 +326,10 @@ export class FilesService {
   }
 
   emptyTrash(alias: string, displayName: string): Observable<FileTask> {
-    return this.http
-      .delete<FileTask>(`${API_FILES_TASK_OPERATION}/${SPACE_REPOSITORY.TRASH}/${encodeURIComponent(alias)}`)
-      .pipe(tap((task: FileTask) => this.filesTasksService.addTask(task, displayName)))
+    return this.trackCreatedTask(
+      () => this.http.delete<FileTask>(`${API_FILES_TASK_OPERATION}/${SPACE_REPOSITORY.TRASH}/${encodeURIComponent(alias)}`),
+      displayName
+    )
   }
 
   make(type: 'file' | 'directory', name: string, dirPath: string, asCallBack: true): Observable<any>
@@ -330,32 +348,31 @@ export class FilesService {
     }
   }
 
-  compress(op: CompressFileDto) {
+  compress(op: CompressFileDto, directoryPath: string) {
     const outputExtension = op.extension === TAR_EXTENSION && op.compression ? TAR_GZ_EXTENSION : op.extension
-    this.http.post<FileTask>(`${API_FILES_TASK_OPERATION_COMPRESS}/${this.currentRoute}/${op.name}.${outputExtension}`, op).subscribe({
-      next: (t: FileTask) => this.filesTasksService.addTask(t),
+    this.trackCreatedTask(() =>
+      this.http.post<FileTask>(`${API_FILES_TASK_OPERATION_COMPRESS}/${directoryPath}/${op.name}.${outputExtension}`, op)
+    ).subscribe({
       error: (e: HttpErrorResponse) => this.layout.sendNotification('error', 'Compression failed', op.name, e)
     })
   }
 
   decompress(file: FileModel) {
-    this.http.post<FileTask>(`${API_FILES_TASK_OPERATION_DECOMPRESS}/${this.currentRoute}/${file.name}`, null).subscribe({
-      next: (t: FileTask) => this.filesTasksService.addTask(t),
+    this.trackCreatedTask(() => this.http.post<FileTask>(`${API_FILES_TASK_OPERATION_DECOMPRESS}/${file.encodedPath}`, null)).subscribe({
       error: (e: HttpErrorResponse) => this.layout.sendNotification('error', 'Compression failed', file.name, e)
     })
   }
 
-  downloadFromUrl(url: string, name: string) {
+  downloadFromUrl(url: string, name: string, directoryPath: string) {
     if (!this.isValidName(name)) return
     const op: DownloadFileDto = { url: url }
-    this.http.post<FileTask>(`${API_FILES_TASK_OPERATION_DOWNLOAD}/${this.currentRoute}/${name}`, op).subscribe({
-      next: (t: FileTask) => this.filesTasksService.addTask(t),
+    this.trackCreatedTask(() => this.http.post<FileTask>(`${API_FILES_TASK_OPERATION_DOWNLOAD}/${directoryPath}/${name}`, op)).subscribe({
       error: (e: HttpErrorResponse) => this.layout.sendNotification('error', 'Download failed', url, e)
     })
   }
 
   downloadTaskArchive(taskId: string) {
-    downloadWithAnchor(`${API_FILES_TASKS_DOWNLOAD}/${taskId}`)
+    downloadWithAnchor(linkRequestUrl(`${API_FILES_TASKS_DOWNLOAD}/${taskId}`, this.authLink.context()?.uuid ?? null))
   }
 
   listFavorites(): Observable<FileFavoriteModel[]> {
@@ -420,7 +437,7 @@ export class FilesService {
   }
 
   unlockRequest(file: FileModel): Observable<void> {
-    return this.http.request<void>(FILE_OPERATION.UNLOCK, `${API_FILES_OPERATION}/${FILE_OPERATION.UNLOCK_REQUEST}/${file.path}`)
+    return this.http.request<void>(FILE_OPERATION.UNLOCK, `${API_FILES_OPERATION}/${FILE_OPERATION.UNLOCK_REQUEST}/${file.encodedPath}`)
   }
 
   getFileProps(filePath: string): Observable<FilePropsWithPermissions> {
@@ -445,7 +462,7 @@ export class FilesService {
   }
 
   getSize(file: Pick<FileModel, 'path'>): Observable<number> {
-    return this.http.get<{ size: number }>(`${API_FILES_OPERATION}/${FILE_OPERATION.GET_SIZE}/${file.path}`).pipe(map((r) => r.size))
+    return this.http.get<{ size: number }>(`${API_FILES_OPERATION}/${FILE_OPERATION.GET_SIZE}/${encodeUrl(file.path)}`).pipe(map((r) => r.size))
   }
 
   getSizeLazy(file: FileModel): Observable<number | undefined> {
@@ -705,17 +722,24 @@ export class FilesService {
     this.layout.sendNotification('error', 'Unable to open document', typeof file === 'string' ? file : file.name, e)
   }
 
+  private trackCreatedTask(request: () => Observable<FileTask>, displayName?: string): Observable<FileTask> {
+    return defer(() => {
+      const taskSession = this.filesTasksService.captureTaskSession()
+      return request().pipe(tap((task) => this.filesTasksService.addTask(task, taskSession, displayName)))
+    })
+  }
+
   private async resolveFile(filePath: string): Promise<ResolvedFile> {
     const pathSegments = filePath.split('/')
     const inSharesRepository = pathSegments[0] === SPACE_REPOSITORY.SHARES
     const basePath = inSharesRepository && pathSegments.length === 2 ? SPACE_REPOSITORY.SHARES : pathSegments.slice(0, 2).join('/')
-    const { file: fileProps, permissions, root } = await firstValueFrom(this.getFileProps(filePath))
-    const file = new FileModel(fileProps, basePath, inSharesRepository, this.store.server().files.editors)
+    const response = await firstValueFrom(this.getFileProps(filePath))
+    const file = this.createFileModel(response.file, basePath, inSharesRepository)
     // Anchored roots and shares can expose a DB path different from the visible requested path.
     file.path = filePath
-    file.isRoot = Boolean(root)
-    file.rootAlias = root?.alias
-    return { file, permissions: pathSegments[0] === SPACE_REPOSITORY.TRASH ? '' : permissions }
+    file.isRoot = Boolean(response.root)
+    file.rootAlias = response.root?.alias
+    return { file, permissions: pathSegments[0] === SPACE_REPOSITORY.TRASH ? '' : response.permissions }
   }
 
   private syncFileMetadata(file: FileModel, response: HttpResponse<unknown>): boolean {

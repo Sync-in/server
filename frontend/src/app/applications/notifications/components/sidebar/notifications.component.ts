@@ -1,7 +1,7 @@
 import { HttpErrorResponse } from '@angular/common/http'
-import { AfterViewInit, Component, effect, ElementRef, inject, viewChildren } from '@angular/core'
+import { AfterViewInit, Component, effect, ElementRef, inject, OnDestroy, viewChildren } from '@angular/core'
 import { Router } from '@angular/router'
-import { LucideCheck, LucideDynamicIcon, LucideInfo, LucideSearch, LucideTrash, LucideX } from '@lucide/angular'
+import { LucideDynamicIcon, LucideTrash, LucideX } from '@lucide/angular'
 import { NOTIFICATION_APP } from '@sync-in-server/backend/src/applications/notifications/constants/notifications'
 import { L10nTranslateDirective } from 'angular-l10n'
 import { AutoResizeDirective } from '../../../../common/directives/auto-resize.directive'
@@ -18,14 +18,14 @@ import { NotificationsService } from '../../notifications.service'
   imports: [L10nTranslateDirective, AutoResizeDirective, LucideDynamicIcon, TimeAgoPipe, UserAvatarComponent],
   templateUrl: 'notifications.component.html'
 })
-export class NotificationsComponent implements AfterViewInit {
+export class NotificationsComponent implements AfterViewInit, OnDestroy {
   private readonly notificationsHtml = viewChildren<ElementRef<HTMLElement>>('notificationsHtml')
   protected readonly store = inject(StoreService)
-  protected readonly icons = { LucideCheck, LucideX, LucideSearch, LucideTrash, LucideInfo }
+  protected readonly icons = { LucideX, LucideTrash }
   private readonly router = inject(Router)
   private readonly layout = inject(LayoutService)
   private readonly notificationsService = inject(NotificationsService)
-  private observer!: IntersectionObserver
+  private observer?: IntersectionObserver
 
   constructor() {
     // Re-observe the elements if notifications array has changes
@@ -49,8 +49,11 @@ export class NotificationsComponent implements AfterViewInit {
                 notification.wasRead = true
                 notification.soonRead = true
                 this.store.notifications.update((notifications) => [...notifications])
-                this.observer.unobserve(element)
-                setTimeout(() => this.wasRead(notification), 2000)
+                const userId = this.store.user()?.id
+                // This delayed update belongs to the identity that saw the notification.
+                setTimeout(() => {
+                  if (userId === this.store.user()?.id) this.wasRead(notification, element)
+                }, 2000)
               }
             }
           }
@@ -62,19 +65,13 @@ export class NotificationsComponent implements AfterViewInit {
     )
   }
 
-  removeAll() {
-    this.notificationsService.deleteNotification().subscribe({
-      next: () => this.store.notifications.set([]),
-      error: (e: HttpErrorResponse) => this.layout.sendNotification('error', 'Notifications', 'Unable to delete', e)
-    })
+  ngOnDestroy() {
+    this.observer?.disconnect()
+    this.observer = undefined
   }
 
-  remove(notification: NotificationModel) {
-    this.notificationsService.deleteNotification(notification.id).subscribe({
-      next: () =>
-        this.store.notifications.update((notifications: NotificationModel[]) => {
-          return notifications.filter((n) => notification.id !== n.id)
-        }),
+  remove(notificationId?: NotificationModel['id']) {
+    this.notificationsService.deleteNotification(notificationId).subscribe({
       error: (e: HttpErrorResponse) => this.layout.sendNotification('error', 'Notifications', 'Unable to delete', e)
     })
   }
@@ -99,20 +96,18 @@ export class NotificationsComponent implements AfterViewInit {
     })
   }
 
-  private wasRead(notification: NotificationModel) {
+  private wasRead(notification: NotificationModel, element: HTMLElement) {
     this.notificationsService.wasReadNotification(notification.id).subscribe({
-      next: () => {
-        this.store.notifications.update((notifications: NotificationModel[]) => {
-          const updatedNotifications = [...notifications]
-          const item = updatedNotifications.find(({ id }) => id === notification.id)
-          if (item) {
-            item.soonRead = false
-            item.wasRead = true
-          }
-          return updatedNotifications
+      next: () => this.observer?.unobserve(element),
+      error: (e: HttpErrorResponse) => {
+        this.store.notifications.update((notifications) => {
+          if (!notifications.includes(notification) || !notification.soonRead) return notifications
+          notification.wasRead = false
+          notification.soonRead = false
+          return [...notifications]
         })
-      },
-      error: (e: HttpErrorResponse) => this.layout.sendNotification('error', 'Notifications', 'Mark as read', e)
+        this.layout.sendNotification('error', 'Notifications', 'Mark as read', e)
+      }
     })
   }
 }
