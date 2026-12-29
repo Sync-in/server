@@ -23,7 +23,6 @@
         (touchstart)="onGalleryMultiTouch($event)"
         class="app-viewer-image-gallery">
         @for (galleryFile of directoryImages(); track galleryFile.id) {
-          @let thumbnailUrl = galleryFile.thumbnailUrl;
           <button
             (click)="selectGalleryImage(galleryFile)"
             [attr.aria-current]="galleryFile.id === currentFile.id ? 'true' : null"
@@ -35,10 +34,13 @@
             @if (failedThumbnailIds.has(galleryFile.id)) {
               <span class="app-viewer-image-gallery-fallback">{{ galleryFile.name }}</span>
             } @else {
+              @let thumbnailUrl = galleryFile.thumbnailUrl;
+              @let thumbnailSrc = thumbnailUrl | fileThumbnailUrl:256:galleryFile.linkUuid;
+              @let thumbnailSrc2x = thumbnailUrl | fileThumbnailUrl:512:galleryFile.linkUuid;
               <img
                 (error)="onGalleryThumbnailError(galleryFile.id)"
-                [attr.srcset]="thumbnailUrl + '?size=256 1x, ' + thumbnailUrl + '?size=512 2x'"
-                [src]="thumbnailUrl + '?size=256'"
+                [attr.srcset]="thumbnailSrc + ' 1x, ' + thumbnailSrc2x + ' 2x'"
+                [src]="thumbnailSrc"
                 alt=""
                 class="app-viewer-image-gallery-thumbnail"
                 decoding="async"
@@ -58,7 +60,7 @@
            [alt]="currentFile.name"
            [class.is-pannable]="isImagePannable()"
            [class.is-panning]="isImagePanning()"
-           [src]="currentFile.dataUrl"
+           [src]="currentFile.browserDataUrl()"
            [style.transform]="imageTransform()"
            class="app-viewer-image-media"
            decoding="async"

@@ -3,6 +3,7 @@ import { HttpException, HttpStatus } from '@nestjs/common'
 import { JwtService } from '@nestjs/jwt'
 import { Test, TestingModule } from '@nestjs/testing'
 import { AuthManager } from '../../../authentication/auth.service.js'
+import type { FastifyAuthenticatedRequest } from '../../../authentication/interfaces/auth-request.interface.js'
 import { Cache } from '../../../infrastructure/cache/cache.service.js'
 import { DB_TOKEN_PROVIDER } from '../../../infrastructure/database/constants.js'
 import { FilesLockManager } from '../../files/locks/services/files-lock-manager.service.js'
@@ -14,6 +15,7 @@ import { SharesQueries } from '../../shares/services/shares-queries.service.js'
 import { SpaceEnv } from '../../spaces/models/space-env.model.js'
 import { SpacesManager } from '../../spaces/services/spaces-manager.service.js'
 import { SpacesQueries } from '../../spaces/services/spaces-queries.service.js'
+import { UserModel } from '../../users/models/user.model.js'
 import { AdminUsersManager } from '../../users/services/admin-users-manager.service.js'
 import { AdminUsersQueries } from '../../users/services/admin-users-queries.service.js'
 import { UsersManager } from '../../users/services/users-manager.service.js'
@@ -37,15 +39,17 @@ describe(LinksManager.name, () => {
   let spacesManagerMock: Mocked<SpacesManager>
   let authManagerMock: Mocked<AuthManager>
 
-  const identity: any = { id: '42', login: 'visitor' }
+  const visitorRequest = { user: { id: '42', login: 'visitor' } } as FastifyAuthenticatedRequest
   const baseLink: any = {
     uuid: 'uuid-123',
     user: { id: '7', login: 'john', isActive: true },
     requireAuth: false,
+    isAttached: true,
     limitAccess: 0,
     nbAccess: 0,
     expiresAt: null
   }
+  const linkSession = { csrf: 'csrf', uuid: baseLink.uuid, userId: baseLink.user.id, expiresAt: 123 }
 
   beforeAll(async () => {
     linksQueriesMock = {
@@ -69,7 +73,8 @@ describe(LinksManager.name, () => {
     } as any
 
     authManagerMock = {
-      setCookies: vi.fn()
+      createLinkSession: vi.fn(),
+      resumeLinkSession: vi.fn()
     } as any
 
     const module: TestingModule = await Test.createTestingModule({
@@ -119,9 +124,9 @@ describe(LinksManager.name, () => {
   })
 
   describe('linkValidation', () => {
-    it('returns ok with sanitized owner and avatar when link is valid', async () => {
+    it.each([false, true])('returns ok with sanitized owner and avatar with an established session set to %s', async (hasSession) => {
       const link = { ...baseLink }
-      linksQueriesMock.linkFromUUID.mockResolvedValueOnce(link)
+      if (!hasSession) linksQueriesMock.linkFromUUID.mockResolvedValueOnce(link)
       const spaceLink = {
         owner: { login: 'jane' },
         share: { isDir: true, alias: 's-alias', name: 'Docs' },
@@ -130,50 +135,44 @@ describe(LinksManager.name, () => {
       linksQueriesMock.spaceLink.mockResolvedValueOnce(spaceLink)
       vi.mocked(getAvatarBase64).mockResolvedValueOnce('base64-xxx')
 
-      const res = await service.linkValidation(identity, link.uuid)
+      const req = hasSession ? { ...visitorRequest, user: new UserModel(link.user), linkSession } : visitorRequest
+      const res = await service.linkValidation(link.uuid, req)
 
       expect(res.ok).toBe(true)
       expect(res.error).toBeNull()
       expect(res.link).toBe(spaceLink)
       expect((spaceLink.owner as any).login).toBeUndefined()
+      expect(linksQueriesMock.linkFromUUID).toHaveBeenCalledTimes(hasSession ? 0 : 1)
       expect(linksQueriesMock.spaceLink).toHaveBeenCalledWith(link.uuid)
       expect(getAvatarBase64).toHaveBeenCalledWith('jane')
-
-      // extra coverage: directly assert private checkLink with default ignoreAuth=false
-      const directCheck = (service as any).checkLink(identity, link)
-      expect(directCheck).toBe(true)
     })
 
     it('returns error and null link when uuid is not found', async () => {
       linksQueriesMock.linkFromUUID.mockResolvedValueOnce(undefined)
 
-      const res = await service.linkValidation(identity, 'missing-uuid')
+      const res = await service.linkValidation('missing-uuid', visitorRequest)
 
       expect(res.ok).toBe(false)
       expect(res.error).toBeDefined()
       expect(res.link).toBeNull()
     })
 
-    it('returns unauthorized when auth is required and identity differs', async () => {
+    it('returns unauthorized for a protected link without a session', async () => {
       const link = { ...baseLink, requireAuth: true }
       linksQueriesMock.linkFromUUID.mockResolvedValueOnce(link)
 
-      const res = await service.linkValidation(identity, link.uuid)
+      const res = await service.linkValidation(link.uuid, visitorRequest)
 
       expect(res.ok).toBe(false)
       expect(String(res.error).toLowerCase()).toContain('unauthorized')
       expect(res.link).toBeNull()
-
-      // extra coverage: directly assert private checkLink with default ignoreAuth=false
-      const directCheck = (service as any).checkLink(identity, link)
-      expect(String(directCheck).toLowerCase()).toContain('unauthorized')
     })
 
     it('returns exceeded when nbAccess >= limitAccess', async () => {
       const link = { ...baseLink, limitAccess: 5, nbAccess: 5 }
       linksQueriesMock.linkFromUUID.mockResolvedValueOnce(link)
 
-      const res = await service.linkValidation(identity, link.uuid)
+      const res = await service.linkValidation(link.uuid, visitorRequest)
 
       expect(res.ok).toBe(false)
       expect(String(res.error).toLowerCase()).toContain('exceeded')
@@ -181,7 +180,7 @@ describe(LinksManager.name, () => {
   })
 
   describe('linkAccess', () => {
-    const req: any = { ip: '127.0.0.1' }
+    const req = { ...visitorRequest, ip: '127.0.0.1' }
     const res: any = {}
     const fileLink = {
       space: null,
@@ -200,7 +199,7 @@ describe(LinksManager.name, () => {
         stream: vi.fn().mockResolvedValueOnce(streamable)
       } as any)
 
-      const result = await service.linkDownload(identity, link.uuid, req, res)
+      const result = await service.linkDownload(link.uuid, req, res)
 
       expect(result).toBe(streamable)
       expect(filesManagerMock.sendFileFromSpace).toHaveBeenCalledWith(fileSpace, fileLink.share.name)
@@ -216,7 +215,7 @@ describe(LinksManager.name, () => {
       linksQueriesMock.spaceLink.mockResolvedValueOnce(fileLink)
       spacesManagerMock.resolveAccessibleSpace.mockRejectedValueOnce(new HttpException('Unable to access space', status))
 
-      await expect(service.linkDownload(identity, baseLink.uuid, req, res)).rejects.toMatchObject({ status: HttpStatus.BAD_REQUEST, response })
+      await expect(service.linkDownload(baseLink.uuid, req, res)).rejects.toMatchObject({ status: HttpStatus.BAD_REQUEST, response })
 
       expect(linksQueriesMock.consumeLinkAccess).not.toHaveBeenCalled()
       expect(filesManagerMock.sendFileFromSpace).not.toHaveBeenCalled()
@@ -228,7 +227,7 @@ describe(LinksManager.name, () => {
       const error = new HttpException('Service unavailable', HttpStatus.SERVICE_UNAVAILABLE)
       spacesManagerMock.resolveAccessibleSpace.mockRejectedValueOnce(error)
 
-      await expect(service.linkDownload(identity, baseLink.uuid, req, res)).rejects.toBe(error)
+      await expect(service.linkDownload(baseLink.uuid, req, res)).rejects.toBe(error)
 
       expect(linksQueriesMock.consumeLinkAccess).not.toHaveBeenCalled()
       expect(filesManagerMock.sendFileFromSpace).not.toHaveBeenCalled()
@@ -241,7 +240,7 @@ describe(LinksManager.name, () => {
       spacesManagerMock.resolveAccessibleSpace.mockResolvedValueOnce(fileSpace)
       linksQueriesMock.consumeLinkAccess.mockResolvedValueOnce(false)
 
-      await expect(service.linkDownload(identity, link.uuid, req, res)).rejects.toMatchObject({
+      await expect(service.linkDownload(link.uuid, req, res)).rejects.toMatchObject({
         status: HttpStatus.BAD_REQUEST,
         response: LINK_ERROR.EXCEEDED
       })
@@ -251,54 +250,59 @@ describe(LinksManager.name, () => {
       expect(filesManagerMock.sendFileFromSpace).not.toHaveBeenCalled()
     })
 
-    it('authenticates and returns cookies when link targets a directory and user is different', async () => {
+    it('issues a new session and consumes an access for an unprotected link', async () => {
       const expiresAt = new Date(Date.now() + 3_600_000)
       const link = { ...baseLink, requireAuth: false, expiresAt, user: { id: '7', login: 'john', isActive: true } }
       linksQueriesMock.linkFromUUID.mockResolvedValueOnce(link)
 
-      const loginDto: any = { token: 'jwt' }
-      authManagerMock.setCookies.mockResolvedValueOnce(loginDto)
+      const loginDto: any = { linkContext: link.uuid }
+      authManagerMock.createLinkSession.mockResolvedValueOnce(loginDto)
 
       // cover: usersManager.updateAccesses.catch(...) should log an error when updateAccesses rejects
       const logErrorSpy = vi.spyOn((service as any).logger, 'error').mockImplementation(() => undefined as any)
       usersManagerMock.updateAccesses.mockRejectedValueOnce(new Error('updateAccesses boom'))
 
-      const result = await service.linkAccess(identity, link.uuid, req, res)
+      const result = await service.linkAccess(link.uuid, req, res)
 
       expect(result).toBe(loginDto)
       expect(linksQueriesMock.consumeLinkAccess).toHaveBeenCalledWith(link.uuid)
       expect(usersManagerMock.updateAccesses).toHaveBeenCalledWith(expect.anything(), req.ip, true)
-      expect(authManagerMock.setCookies).toHaveBeenCalledWith(expect.objectContaining({ id: link.user.id }), res, false, undefined, expiresAt)
+      expect(authManagerMock.createLinkSession).toHaveBeenCalledWith(expect.objectContaining({ id: link.user.id }), link.uuid, expiresAt, res)
       // should log error when updateAccesses fails
       expect(logErrorSpy).toHaveBeenCalled()
     })
 
-    it('throws BAD_REQUEST when link is invalid', async () => {
-      const disabledLink = { ...baseLink, user: { id: '7', login: 'john', isActive: false } }
-      linksQueriesMock.linkFromUUID.mockResolvedValueOnce(disabledLink)
-
-      await expect(service.linkAccess(identity, disabledLink.uuid, req, res)).rejects.toMatchObject({
-        status: 400
-      })
-    })
-
-    it('keeps an authenticated directory session after the limit is reached without consuming another access', async () => {
-      const sameUserIdentity = { id: baseLink.user.id, login: 'john' }
-      const link = { ...baseLink, requireAuth: true, limitAccess: 1, nbAccess: 1 }
+    it.each([
+      { link: { ...baseLink, user: { ...baseLink.user, isActive: false } }, response: LINK_ERROR.DISABLED },
+      { link: { ...baseLink, isAttached: false }, response: LINK_ERROR.NOT_FOUND }
+    ])('rejects a link with status $response before issuing a session', async ({ link, response }) => {
       linksQueriesMock.linkFromUUID.mockResolvedValueOnce(link)
 
-      const result = await service.linkAccess(sameUserIdentity as any, link.uuid, req, res)
-
-      expect(result.user.id).toEqual(baseLink.user.id)
-      expect(authManagerMock.setCookies).not.toHaveBeenCalled()
+      await expect(service.linkAccess(link.uuid, req, res)).rejects.toMatchObject({
+        status: HttpStatus.BAD_REQUEST,
+        response
+      })
+      expect(authManagerMock.createLinkSession).not.toHaveBeenCalled()
       expect(linksQueriesMock.consumeLinkAccess).not.toHaveBeenCalled()
     })
 
-    it('downloads through an existing link session after the limit is reached without consuming another access', async () => {
-      const sameUserIdentity = { id: baseLink.user.id, login: 'john' }
-      const link = { ...baseLink, requireAuth: true, limitAccess: 1, nbAccess: 1 }
+    it('keeps an authenticated directory session after the limit is reached without consuming another access', async () => {
+      const user = new UserModel({ ...baseLink.user, exp: linkSession.expiresAt })
+      const response: any = { user, linkContext: linkSession.uuid }
+      authManagerMock.resumeLinkSession.mockReturnValueOnce(response)
+
+      const result = await service.linkAccess(linkSession.uuid, { ...req, user, linkSession }, res)
+
+      expect(result).toBe(response)
+      expect(authManagerMock.resumeLinkSession).toHaveBeenCalledWith(user, linkSession)
+      expect(linksQueriesMock.linkFromUUID).not.toHaveBeenCalled()
+      expect(authManagerMock.createLinkSession).not.toHaveBeenCalled()
+      expect(linksQueriesMock.consumeLinkAccess).not.toHaveBeenCalled()
+    })
+
+    it('downloads with an existing link session without consuming another access', async () => {
+      const user = new UserModel({ ...baseLink.user, exp: linkSession.expiresAt })
       const streamable = { some: 'stream' } as any
-      linksQueriesMock.linkFromUUID.mockResolvedValueOnce(link)
       linksQueriesMock.spaceLink.mockResolvedValueOnce(fileLink)
       spacesManagerMock.resolveAccessibleSpace.mockResolvedValueOnce(fileSpace)
       filesManagerMock.sendFileFromSpace.mockReturnValueOnce({
@@ -306,10 +310,12 @@ describe(LinksManager.name, () => {
         stream: vi.fn().mockResolvedValueOnce(streamable)
       } as any)
 
-      const result = await service.linkDownload(sameUserIdentity as any, link.uuid, req, res)
+      const result = await service.linkDownload(linkSession.uuid, { ...req, user, linkSession }, res)
 
       expect(result).toBe(streamable)
+      expect(linksQueriesMock.linkFromUUID).not.toHaveBeenCalled()
       expect(linksQueriesMock.consumeLinkAccess).not.toHaveBeenCalled()
+      expect(spacesManagerMock.resolveAccessibleSpace).toHaveBeenCalledWith(user, ['shares', fileLink.share.alias])
     })
 
     it('throws INTERNAL_SERVER_ERROR when file checks fail during streaming', async () => {
@@ -328,7 +334,7 @@ describe(LinksManager.name, () => {
         stream: vi.fn()
       } as any)
 
-      await expect(service.linkDownload(identity, link.uuid, req, res)).rejects.toMatchObject({
+      await expect(service.linkDownload(link.uuid, req, res)).rejects.toMatchObject({
         status: 500
       })
       expect(linksQueriesMock.consumeLinkAccess).toHaveBeenCalledWith(link.uuid)
@@ -339,11 +345,11 @@ describe(LinksManager.name, () => {
       linksQueriesMock.linkFromUUID.mockResolvedValueOnce(link)
       linksQueriesMock.consumeLinkAccess.mockResolvedValueOnce(false)
 
-      await expect(service.linkAccess(identity, link.uuid, req, res)).rejects.toMatchObject({
+      await expect(service.linkAccess(link.uuid, req, res)).rejects.toMatchObject({
         status: HttpStatus.BAD_REQUEST,
         response: 'exceeded'
       })
-      expect(authManagerMock.setCookies).not.toHaveBeenCalled()
+      expect(authManagerMock.createLinkSession).not.toHaveBeenCalled()
     })
 
     it('reports expiration when the link expires during atomic access consumption', async () => {
@@ -354,17 +360,17 @@ describe(LinksManager.name, () => {
         return false
       })
 
-      await expect(service.linkAccess(identity, link.uuid, req, res)).rejects.toMatchObject({
+      await expect(service.linkAccess(link.uuid, req, res)).rejects.toMatchObject({
         status: HttpStatus.BAD_REQUEST,
         response: LINK_ERROR.EXPIRED
       })
 
-      expect(authManagerMock.setCookies).not.toHaveBeenCalled()
+      expect(authManagerMock.createLinkSession).not.toHaveBeenCalled()
     })
   })
 
   describe('linkAuthentication', () => {
-    const req: any = { ip: '10.0.0.1' }
+    const req = { ...visitorRequest, ip: '10.0.0.1' }
     const res: any = {}
 
     it('returns cookies when password is correct', async () => {
@@ -373,21 +379,21 @@ describe(LinksManager.name, () => {
       linksQueriesMock.linkFromUUID.mockResolvedValueOnce(link)
       usersManagerMock.compareUserPassword.mockResolvedValueOnce(true)
       // usersManagerMock.updateAccesses.mockResolvedValueOnce(undefined) // removed to ensure rejection is hit
-      const loginDto: any = { token: 'abc' }
-      authManagerMock.setCookies.mockResolvedValueOnce(loginDto)
+      const loginDto: any = { linkContext: link.uuid }
+      authManagerMock.createLinkSession.mockResolvedValueOnce(loginDto)
 
       // cover: usersManager.updateAccesses.catch(...) should log an error when updateAccesses rejects (success flow)
       const logErrorSpy = vi.spyOn((service as any).logger, 'error').mockImplementation(() => undefined as any)
       usersManagerMock.updateAccesses.mockRejectedValueOnce(new Error('updateAccesses auth success boom'))
 
-      const result = await service.linkAuthentication(identity, link.uuid, { password: 'secret' } as any, req, res)
+      const result = await service.linkAuthentication(link.uuid, { password: 'secret' }, req, res)
 
       expect(result).toBe(loginDto)
       expect(usersManagerMock.validatePasswordAttempts).toHaveBeenCalledWith(expect.objectContaining({ id: link.user.id }))
       expect(usersManagerMock.compareUserPassword).toHaveBeenCalledWith(link.user.id, 'secret')
       expect(linksQueriesMock.consumeLinkAccess).toHaveBeenCalledWith(link.uuid)
       expect(usersManagerMock.updateAccesses).toHaveBeenCalledWith(expect.anything(), req.ip, true)
-      expect(authManagerMock.setCookies).toHaveBeenCalledWith(expect.objectContaining({ id: link.user.id }), res, false, undefined, expiresAt)
+      expect(authManagerMock.createLinkSession).toHaveBeenCalledWith(expect.objectContaining({ id: link.user.id }), link.uuid, expiresAt, res)
       // should log error when updateAccesses fails in successful authentication
       expect(logErrorSpy).toHaveBeenCalled()
     })
@@ -401,13 +407,13 @@ describe(LinksManager.name, () => {
       })
       usersManagerMock.updateAccesses.mockResolvedValueOnce(undefined)
 
-      await expect(service.linkAuthentication(identity, link.uuid, { password: 'secret' } as any, req, res)).rejects.toMatchObject({
+      await expect(service.linkAuthentication(link.uuid, { password: 'secret' }, req, res)).rejects.toMatchObject({
         status: HttpStatus.BAD_REQUEST,
         response: LINK_ERROR.EXPIRED
       })
 
       expect(linksQueriesMock.consumeLinkAccess).not.toHaveBeenCalled()
-      expect(authManagerMock.setCookies).not.toHaveBeenCalled()
+      expect(authManagerMock.createLinkSession).not.toHaveBeenCalled()
     })
 
     it('throws FORBIDDEN when password is incorrect', async () => {
@@ -416,7 +422,7 @@ describe(LinksManager.name, () => {
       usersManagerMock.compareUserPassword.mockResolvedValueOnce(false)
       usersManagerMock.updateAccesses.mockResolvedValueOnce(undefined)
 
-      await expect(service.linkAuthentication(identity, link.uuid, { password: 'bad' } as any, req, res)).rejects.toMatchObject({ status: 403 })
+      await expect(service.linkAuthentication(link.uuid, { password: 'bad' }, req, res)).rejects.toMatchObject({ status: 403 })
     })
 
     it('rejects a temporarily locked link before comparing its password', async () => {
@@ -424,7 +430,7 @@ describe(LinksManager.name, () => {
       linksQueriesMock.linkFromUUID.mockResolvedValueOnce(link)
       usersManagerMock.validatePasswordAttempts.mockRejectedValueOnce(new HttpException('Account locked', HttpStatus.FORBIDDEN))
 
-      await expect(service.linkAuthentication(identity, link.uuid, { password: 'secret' } as any, req, res)).rejects.toMatchObject({ status: 403 })
+      await expect(service.linkAuthentication(link.uuid, { password: 'secret' }, req, res)).rejects.toMatchObject({ status: 403 })
       expect(usersManagerMock.compareUserPassword).not.toHaveBeenCalled()
       expect(usersManagerMock.updateAccesses).not.toHaveBeenCalled()
     })
@@ -433,7 +439,7 @@ describe(LinksManager.name, () => {
       const expired = { ...baseLink, expiresAt: new Date(Date.now() - 60_000) }
       linksQueriesMock.linkFromUUID.mockResolvedValueOnce(expired)
 
-      await expect(service.linkAuthentication(identity, expired.uuid, { password: 'whatever' } as any, req, res)).rejects.toMatchObject({
+      await expect(service.linkAuthentication(expired.uuid, { password: 'whatever' }, req, res)).rejects.toMatchObject({
         status: 400
       })
     })

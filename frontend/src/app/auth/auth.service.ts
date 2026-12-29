@@ -4,6 +4,7 @@ import { Router } from '@angular/router'
 import { CLIENT_MISSING_ERROR, CLIENT_TOKEN_EXPIRED_ERROR } from '@sync-in-server/backend/src/applications/sync/constants/auth'
 import type { SyncClientAuthenticatedRegistration } from '@sync-in-server/backend/src/applications/sync/interfaces/sync-client-auth.interface'
 import { API_ADMIN_IMPERSONATE_LOGOUT } from '@sync-in-server/backend/src/applications/users/constants/routes'
+import { CSRF_ERROR } from '@sync-in-server/backend/src/authentication/constants/auth'
 import {
   API_AUTH_LOGIN,
   API_AUTH_LOGOUT,
@@ -12,13 +13,15 @@ import {
   API_TWO_FA_LOGIN_VERIFY
 } from '@sync-in-server/backend/src/authentication/constants/routes'
 import type { LoginResponseDto } from '@sync-in-server/backend/src/authentication/dto/login-response.dto'
+import type { AuthLinkResponse } from '@sync-in-server/backend/src/authentication/interfaces/auth-link.interface'
 import type { AuthOIDCSettings } from '@sync-in-server/backend/src/authentication/providers/oidc/auth-oidc.interfaces'
 import type { TwoFaResponseDto, TwoFaVerifyDto } from '@sync-in-server/backend/src/authentication/providers/two-fa/auth-two-fa.dtos'
 import { currentTimeStamp } from '@sync-in-server/backend/src/common/shared'
 import { RETRYABLE_CONNECTION_ERROR_CODES } from '@sync-in-server/backend/src/infrastructure/constants'
-import { catchError, finalize, map, Observable, of, throwError } from 'rxjs'
+import { catchError, EMPTY, finalize, map, Observable, of, shareReplay, throwError } from 'rxjs'
 import { switchMap, tap } from 'rxjs/operators'
 import { SERVICE_INTERRUPTION_ERROR, SERVICE_UNAVAILABLE_ERROR } from '../app.constants'
+import { LINKS_PATH } from '../applications/links/links.constants'
 import { USER_PATH } from '../applications/users/user.constants'
 import { UserService } from '../applications/users/user.service'
 import { EVENT } from '../electron/constants/events'
@@ -28,6 +31,9 @@ import { StoreService } from '../store/store.service'
 import { AUTH_PATHS } from './auth.constants'
 import type { AuthOIDCQueryParams, AuthResult } from './auth.interface'
 import { AUTH_RATE_LIMIT_ERROR_MESSAGE, getAuthRetryAfter, isDesktopRateLimitError } from './auth.utils'
+import type { AuthLinkContext } from './interfaces/auth-link.interface'
+import { AuthLinkService } from './auth-link.service'
+import { linkHttpContext } from './utils/link-session'
 
 @Injectable({
   providedIn: 'root'
@@ -36,11 +42,14 @@ export class AuthService {
   public returnUrl: string
   public electron = inject(Electron)
   private authSettings: AuthOIDCSettings | false = null
+  private exitingLink = false
   private readonly http = inject(HttpClient)
   private readonly router = inject(Router)
   private readonly store = inject(StoreService)
   private readonly userService = inject(UserService)
   private readonly layout = inject(LayoutService)
+  private readonly authLink = inject(AuthLinkService)
+  private readonly linkSessionResumes = new WeakMap<AuthLinkContext, Observable<void>>()
 
   private _refreshExpiration = parseInt(localStorage.getItem('refresh_expiration') || '0', 10) || 0
 
@@ -67,7 +76,7 @@ export class AuthService {
   }
 
   login(login: string, password: string): Observable<AuthResult> {
-    return this.http.post<LoginResponseDto>(API_AUTH_LOGIN, { login, password }).pipe(
+    return this.http.post<LoginResponseDto>(API_AUTH_LOGIN, { login, password }, { context: linkHttpContext(null) }).pipe(
       switchMap((r: LoginResponseDto) => {
         // 2FA - first step (code page)
         if (r.server.twoFaEnabled && r.user.twoFaEnabled) {
@@ -95,26 +104,37 @@ export class AuthService {
     )
   }
 
-  logout(redirect = true, expired = false, errorMsg?: string) {
+  logout() {
+    const linkSession = this.authLink.context()
+    if (linkSession) {
+      this.logoutLink(linkSession)
+      return
+    }
+    this.logoutAccount()
+  }
+
+  logoutAccount(expired = false, errorMsg?: string) {
     if (this.electron.enabled && errorMsg !== undefined) {
       this.layout.sendNotification('error', SERVICE_INTERRUPTION_ERROR, errorMsg)
       return
     }
-    if (!errorMsg && (redirect || expired) && this.store.userImpersonate()) {
+    if (!errorMsg && this.store.userImpersonate()) {
       this.logoutImpersonateUser()
       return
     }
-    this.userService.disconnectWebSocket()
+    if (!this.authLink.context()) {
+      this.userService.disconnectWebSocket()
+    }
     this.clearCookies()
       .pipe(
         finalize(() => {
           this.accessExpiration = 0
           this.refreshExpiration = 0
+          // Account logout can complete after the user enters a link view.
+          if (this.authLink.context()) return
           this.layout.clean()
           this.store.clean()
-          if (redirect) {
-            this.router.navigate([AUTH_PATHS.BASE, AUTH_PATHS.LOGIN]).catch(console.error)
-          }
+          this.router.navigate([AUTH_PATHS.BASE, AUTH_PATHS.LOGIN]).catch(console.error)
           if (errorMsg) {
             this.layout.sendNotification('error', SERVICE_INTERRUPTION_ERROR, errorMsg)
           } else if (expired) {
@@ -138,7 +158,7 @@ export class AuthService {
   }
 
   refreshToken(): Observable<boolean> {
-    return this.http.post<LoginResponseDto>(API_AUTH_REFRESH, null).pipe(
+    return this.http.post<LoginResponseDto>(API_AUTH_REFRESH, null, { context: linkHttpContext(null) }).pipe(
       map((r) => {
         this.initUserFromResponse(r)
         return true
@@ -150,7 +170,7 @@ export class AuthService {
           }
           return this.authDesktopClient()
         }
-        this.logout(true, true)
+        this.logoutAccount(true)
         return throwError(() => e)
       })
     )
@@ -158,19 +178,25 @@ export class AuthService {
 
   checkUserAuthAndLoad(returnUrl: string, authFromOIDC?: AuthOIDCQueryParams): Observable<boolean> {
     if (authFromOIDC) {
+      if (this.authLink.context()) return of(this.authLink.reloadWithoutLink(returnUrl))
+      this.authLink.clearStartupLink()
       // At this point, the auth cookies are already stored in the session.
       this.accessExpiration = parseInt(authFromOIDC.access_expiration)
       this.refreshExpiration = parseInt(authFromOIDC.refresh_expiration)
       if (this.electron.enabled) {
         return this.authOIDCDesktopClient()
       }
+    } else {
+      if (this.authLink.context()) return of(true)
+      const uuid = this.authLink.startupUuid()
+      if (uuid) return this.restoreLinkSession(uuid)
     }
     if (this.refreshTokenHasExpired()) {
       if (this.electron.enabled) {
         return this.authDesktopClient()
       }
       this.returnUrl = returnUrl.length > 1 ? returnUrl : null
-      this.logout()
+      this.logoutAccount()
       return of(false)
     } else if (!this.store.user()) {
       return this.userService.loadUser().pipe(
@@ -178,7 +204,7 @@ export class AuthService {
         map(() => true),
         catchError((e: HttpErrorResponse) => {
           if (e.status === 401) {
-            this.logout()
+            this.logoutAccount()
           } else {
             console.warn(e)
           }
@@ -190,20 +216,128 @@ export class AuthService {
   }
 
   loginWith2Fa(verify: TwoFaVerifyDto): Observable<TwoFaResponseDto> {
-    return this.http.post<TwoFaResponseDto>(API_TWO_FA_LOGIN_VERIFY, verify)
+    return this.http.post<TwoFaResponseDto>(API_TWO_FA_LOGIN_VERIFY, verify, { context: linkHttpContext(null) })
   }
 
-  initUser(r: Partial<LoginResponseDto>, impersonate = false) {
-    this.userService.initUser(r.user, impersonate)
+  private initUser(r: Pick<LoginResponseDto, 'user' | 'server'>, impersonate = false): void {
+    // An account request started before opening the link can complete in the link view.
+    if (!r.user.isLink) {
+      if (this.authLink.context()) return
+      this.authLink.markAccountInitialized()
+    }
     if (r.server) {
       this.store.server.set(r.server)
     }
+    this.userService.initUser(r.user, impersonate)
+  }
+
+  initLinkUser(response: AuthLinkResponse, mode: 'open' | 'resume' = 'resume'): boolean {
+    const active = this.authLink.context()
+    if (this.exitingLink || !this.authLink.activate(response)) return false
+    const contextChanged = active !== this.authLink.context()
+    if (!contextChanged && mode === 'resume') return true
+    if (active && contextChanged) this.userService.disconnectWebSocket()
+    this.initUser(response)
+    return true
+  }
+
+  handleLinkSessionError(session: AuthLinkContext, error: HttpErrorResponse): boolean {
+    if (error.status !== 401 || this.exitingLink || this.authLink.context() !== session) return false
+
+    this.closeLinkView()
+    this.authLink.showError(session.uuid, error.error?.message, 'reload')
+    return true
+  }
+
+  resumeLinkSession(session: AuthLinkContext): Observable<void> {
+    if (this.exitingLink || this.authLink.context() !== session) return of(undefined)
+    const pending = this.linkSessionResumes.get(session)
+    if (pending) return pending
+
+    // Concurrent failures share one resume-only request for the context that sent them.
+    const resume = this.authLink.access(session.uuid, 'resume').pipe(
+      map((response) => {
+        if (this.authLink.context() === session) this.initLinkUser(response)
+      }),
+      catchError((error: HttpErrorResponse) => {
+        this.handleLinkSessionError(session, error)
+        return of(undefined)
+      }),
+      finalize(() => this.linkSessionResumes.delete(session)),
+      shareReplay({ bufferSize: 1, refCount: false })
+    )
+    this.linkSessionResumes.set(session, resume)
+    return resume
+  }
+
+  handlePublicLinkError(uuid: string, error: HttpErrorResponse, session: AuthLinkContext | null, replaceRateLimit = false): void {
+    if (this.exitingLink) return
+    if (session && session.uuid === uuid && this.handleLinkSessionError(session, error)) return
+    if (error.status === 429) {
+      this.authLink.showError(uuid, LINKS_PATH.RATE_LIMIT, replaceRateLimit ? 'replace' : 'push')
+    } else {
+      this.authLink.showError(uuid, error.error?.message)
+    }
+  }
+
+  private restoreLinkSession(uuid: string): Observable<boolean> {
+    // On reload, only resume a valid cookie. Opening a new session requires an action on the public page.
+    return this.authLink.access(uuid, 'resume').pipe(
+      map((response) => this.initLinkUser(response)),
+      catchError((e: HttpErrorResponse) => {
+        if (e.status === 401 && this.authLink.startupUuid() === uuid) this.authLink.clearStartupLink()
+        this.handlePublicLinkError(uuid, e, null, true)
+        return of(false)
+      })
+    )
+  }
+
+  private logoutLink(session: AuthLinkContext): void {
+    this.authLink
+      .logout(session)
+      .pipe(
+        catchError((error: HttpErrorResponse) => {
+          const current = this.authLink.context()
+          // A CSRF mismatch reaches the service after the interceptor's resume attempt.
+          if (
+            error.status === 403 &&
+            error.error?.message === CSRF_ERROR.MISMATCH &&
+            !this.exitingLink &&
+            current &&
+            current.uuid === session.uuid &&
+            current.csrf !== session.csrf
+          ) {
+            return this.authLink.logout(current)
+          }
+          return throwError(() => error)
+        }),
+        catchError((e: HttpErrorResponse) => {
+          if (this.exitingLink || this.authLink.context()?.uuid !== session.uuid) return EMPTY
+          // A link may have expired before the logout request reached the server.
+          if (e.status === 401) return of(undefined)
+          this.layout.sendNotification('error', 'Logout', 'Link error', e)
+          return EMPTY
+        })
+      )
+      .subscribe(() => {
+        if (this.exitingLink || this.authLink.context()?.uuid !== session.uuid) return
+        this.closeLinkView()
+        this.authLink.reloadWithoutLink(this.router.serializeUrl(this.router.createUrlTree([LINKS_PATH.LINK, session.uuid])))
+      })
+  }
+
+  private closeLinkView(): void {
+    // Keep the link identity until the document closes, including for any requests from dialogs that are still shutting down.
+    this.exitingLink = true
+    this.authLink.clearStartupLink()
+    this.userService.disconnectWebSocket()
+    this.layout.clean()
   }
 
   getAuthSettings(): Observable<AuthOIDCSettings | false> {
     // If OIDC authentication is not enabled, the route should return a 404.
     if (this.authSettings !== null) return of(this.authSettings)
-    return this.http.get<AuthOIDCSettings>(API_AUTH_SETTINGS).pipe(
+    return this.http.get<AuthOIDCSettings>(API_AUTH_SETTINGS, { context: linkHttpContext(null) }).pipe(
       map((r): AuthOIDCSettings => {
         this.authSettings = r
         return r
@@ -217,7 +351,7 @@ export class AuthService {
   }
 
   private logoutImpersonateUser() {
-    this.http.post<LoginResponseDto>(API_ADMIN_IMPERSONATE_LOGOUT, null).subscribe({
+    this.http.post<LoginResponseDto>(API_ADMIN_IMPERSONATE_LOGOUT, null, { context: linkHttpContext(null) }).subscribe({
       next: (r: LoginResponseDto) => {
         this.userService.disconnectWebSocket()
         this.initUserFromResponse(r)
@@ -229,7 +363,7 @@ export class AuthService {
           return
         }
         this.store.userImpersonate.set(false)
-        this.logout(true, true)
+        this.logoutAccount(true)
       }
     })
   }
@@ -259,7 +393,7 @@ export class AuthService {
               if (this.handleRetryableDesktopAuthError(registrationError)) {
                 return of(false)
               }
-              this.logout(true)
+              this.logoutAccount()
               return of(false)
             })
           )
@@ -269,7 +403,7 @@ export class AuthService {
           return of(false)
         }
         this.notifyDesktopRateLimit(e)
-        this.logout(true)
+        this.logoutAccount()
         return of(false)
       })
     )
@@ -294,7 +428,7 @@ export class AuthService {
     if (!expired && message !== CLIENT_MISSING_ERROR) {
       this.electron.send(EVENT.SERVER.AUTHENTICATION_FAILED)
     }
-    this.logout(true, expired)
+    this.logoutAccount(expired)
     return of(false)
   }
 
@@ -335,6 +469,6 @@ export class AuthService {
   }
 
   private clearCookies() {
-    return this.http.post(API_AUTH_LOGOUT, null)
+    return this.http.post(API_AUTH_LOGOUT, null, { context: linkHttpContext(null) })
   }
 }

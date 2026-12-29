@@ -4,6 +4,7 @@ import { AuthManager } from '../../authentication/auth.service.js'
 import { AuthProvider2FA } from '../../authentication/providers/two-fa/auth-provider-two-fa.service.js'
 import { Cache } from '../../infrastructure/cache/cache.service.js'
 import { DB_TOKEN_PROVIDER } from '../../infrastructure/database/constants.js'
+import { LinksQueries } from '../links/services/links-queries.service.js'
 import { NotificationsManager } from '../notifications/services/notifications-manager.service.js'
 import { SharesQueries } from '../shares/services/shares-queries.service.js'
 import { SpacesQueries } from '../spaces/services/spaces-queries.service.js'
@@ -45,6 +46,7 @@ describe(UsersController.name, () => {
         AdminUsersQueries,
         { provide: GroupsManager, useValue: {} },
         AuthManager,
+        { provide: LinksQueries, useValue: {} },
         JwtService,
         AuthProvider2FA,
         { provide: NotificationsManager, useValue: {} }

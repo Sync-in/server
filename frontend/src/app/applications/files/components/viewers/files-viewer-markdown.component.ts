@@ -54,7 +54,12 @@ import { FilesViewerSearchComponent } from './components/files-viewer-search.com
 import { TipTapFileViewerSearchAdapter } from './components/files-viewer-tiptap-search-adapter'
 import { FilesViewerUnsavedChangesComponent } from './components/files-viewer-unsaved-changes.component'
 import type { MarkdownEditorMode, MarkdownHeadingLevel, MarkdownInlineMark } from './interfaces/markdown.interface'
-import { isAllowedAbsoluteImageSource, MarkdownImage, resolveMarkdownRelativeImageUrl } from './utils/markdown-image.utils'
+import {
+  isAllowedAbsoluteImageSource,
+  MarkdownImage,
+  resolveMarkdownImageSource,
+  resolveMarkdownRelativeImageUrl
+} from './utils/markdown-image.utils'
 import { markdownHeadingSlug, MarkdownLink, resolveMarkdownLink } from './utils/markdown-link.utils'
 
 const ExitInlineCodeOnEnter = Extension.create({
@@ -122,7 +127,7 @@ export class FilesViewerMarkdownComponent extends FilesViewerEditableBase implem
           decoding: 'async',
           loading: 'lazy'
         },
-        resolveSource: (source) => (isAllowedAbsoluteImageSource(source) ? source : resolveMarkdownRelativeImageUrl(this.file(), source))
+        resolveSource: (source) => resolveMarkdownImageSource(this.file(), source)
       }),
       Markdown,
       this.visualSearchAdapter.extension

@@ -49,6 +49,7 @@ import type {
   EventUpdateOnlineStatus,
   UserOnline
 } from '@sync-in-server/backend/src/applications/users/interfaces/websocket.interface'
+import { LINK_CONTEXT_PARAMETER } from '@sync-in-server/backend/src/authentication/constants/auth'
 import { API_TWO_FA_ADMIN_RESET_USER, API_TWO_FA_DISABLE, API_TWO_FA_ENABLE } from '@sync-in-server/backend/src/authentication/constants/routes'
 import type { LoginResponseDto } from '@sync-in-server/backend/src/authentication/dto/login-response.dto'
 import type { TwoFaVerifyWithPasswordDto } from '@sync-in-server/backend/src/authentication/providers/two-fa/auth-two-fa.dtos'
@@ -60,6 +61,7 @@ import type {
 import { BsModalRef } from 'ngx-bootstrap/modal'
 import { Socket } from 'ngx-socket-io'
 import { catchError, EMPTY, map, Observable, of, tap } from 'rxjs'
+import { AuthLinkService } from '../../auth/auth-link.service'
 import { AppMenu, AppMenuEntry, isAppMenu, isAppMenuSeparator } from '../../layout/layout.interfaces'
 import { LayoutService } from '../../layout/layout.service'
 import { StoreService } from '../../store/store.service'
@@ -83,6 +85,7 @@ export class UserService {
   private readonly store = inject(StoreService)
   private readonly webSocket = inject(Socket)
   private readonly notifications = inject(NotificationsService)
+  private readonly authLink = inject(AuthLinkService)
   private sessionVersion: symbol | null = null
 
   constructor() {
@@ -90,10 +93,10 @@ export class UserService {
     this.fromWebSocketEvent('disconnect').subscribe(() => this.store.onlineUsers.set([]))
     this.fromWebSocketEvent(NOTIFICATIONS_WS.EVENTS.NOTIFICATION).subscribe(() => this.notifications.checkUnreadNotifications(true))
     this.fromWebSocketEvent<UserOnline>(USERS_WS.EVENTS.ONLINE_USER)
-      .pipe(map((u: UserOnline) => new UserOnlineModel(u)))
+      .pipe(map((u: UserOnline) => new UserOnlineModel(u, this.authLink.context()?.uuid ?? null)))
       .subscribe((user) => this.newOnlineUser(user))
     this.fromWebSocketEvent<UserOnline[]>(USERS_WS.EVENTS.ONLINE_USERS)
-      .pipe(map((users: UserOnline[]) => users.map((u) => new UserOnlineModel(u))))
+      .pipe(map((users: UserOnline[]) => users.map((u) => new UserOnlineModel(u, this.authLink.context()?.uuid ?? null))))
       .subscribe((users) => this.setOnlineUsers(users))
     this.fromWebSocketEvent<EventUpdateOnlineStatus>(USERS_WS.EVENTS.ONLINE_STATUS).subscribe((event) => this.receiveOnlineStatus(event))
   }
@@ -121,10 +124,11 @@ export class UserService {
   }
 
   refreshUser() {
-    const sessionVersion = this.sessionVersion
+    // A response for the previous session must not overwrite the current user.
+    const requestSessionVersion = this.sessionVersion
     this.loadUser().subscribe({
       next: (r: Omit<LoginResponseDto, 'token'>) => {
-        if (!sessionVersion || sessionVersion !== this.sessionVersion) return
+        if (!requestSessionVersion || requestSessionVersion !== this.sessionVersion) return
         if (r.user.id !== this.store.user()?.id) {
           this.initUser(r.user)
           return
@@ -138,7 +142,11 @@ export class UserService {
 
   connectWebSocket() {
     this.sessionVersion ??= Symbol()
-    this.webSocket.ioSocket.io.opts.query = { onlineStatus: this.user.onlineStatus }
+    const linkContext = this.authLink.context()?.uuid
+    this.webSocket.ioSocket.io.opts.query = {
+      onlineStatus: this.user.onlineStatus,
+      ...(linkContext && { [LINK_CONTEXT_PARAMETER]: linkContext })
+    }
     this.webSocket.connect()
   }
 
@@ -361,7 +369,7 @@ export class UserService {
   }
 
   refreshAvatar() {
-    this.store.userAvatarUrl.set(myAvatarUrl())
+    this.store.userAvatarUrl.set(myAvatarUrl(this.authLink.context()?.uuid ?? null))
   }
 
   checkAppStoreAvailability() {

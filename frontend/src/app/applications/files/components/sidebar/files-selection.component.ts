@@ -26,6 +26,7 @@ import { FileModel } from '../../models/file.model'
 import { FilesService } from '../../services/files.service'
 import { FilesCompressionDialogComponent } from '../dialogs/files-compression-dialog.component'
 import { FileLockFormatPipe } from '../utils/file-lock.utils'
+import { FileThumbnailUrlPipe } from '../utils/file-thumbnail-url.pipe'
 import { FilesViewerMediaComponent } from '../viewers/files-viewer-media.component'
 import { FilesSummaryComponent } from '../utils/files-summary.component'
 
@@ -43,6 +44,7 @@ import { FilesSummaryComponent } from '../utils/files-summary.component'
     BadgePermissionsComponent,
     AsyncPipe,
     FileLockFormatPipe,
+    FileThumbnailUrlPipe,
     FormsModule,
     FilesSummaryComponent
   ],

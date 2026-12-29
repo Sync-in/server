@@ -49,6 +49,8 @@ export class FilesViewerOnlyOfficeComponent implements OnInit, OnDestroy {
   private readonly filesService = inject(FilesService)
   protected readonly layout = inject(LayoutService)
   private readonly store = inject(StoreService)
+  // Keep the original user for lock ownership checks when the editor closes.
+  private readonly editorUser = this.store.user()
   private shouldReconcileMetadata = false
   protected readonly officeEditorName = computed(() => (this.store.server().files.editors.onlyoffice ? ONLY_OFFICE_APP_LOCK : EURO_OFFICE_APP_LOCK))
 
@@ -75,13 +77,13 @@ export class FilesViewerOnlyOfficeComponent implements OnInit, OnDestroy {
           }
           this.isReadonly.set(!!revisionId || data.config.editorConfig.mode === FILE_MODE.VIEW)
           this.shouldReconcileMetadata = !this.isReadonly()
-          if (!this.isReadonly() && !this.file().lock) {
+          if (!this.isReadonly() && !this.file().lock && this.editorUser) {
             // Set lock on file
             this.file().createLock({
               owner: {
-                login: this.store.user().login,
-                fullName: this.store.user().fullName,
-                email: this.store.user().email
+                login: this.editorUser.login,
+                fullName: this.editorUser.fullName,
+                email: this.editorUser.email
               },
               app: this.officeEditorName(),
               isExclusive: false
@@ -121,7 +123,7 @@ export class FilesViewerOnlyOfficeComponent implements OnInit, OnDestroy {
     if (this.shouldReconcileMetadata) {
       this.filesService.reconcileMetadataAfterEditorClose(this.file(), this.fileChangeHandler())
     }
-    if (!this.isReadonly() && this.file().lock && this.file().lock.owner.login === this.store.user().login) {
+    if (!this.isReadonly() && this.file().lock && this.file().lock.owner.login === this.editorUser?.login) {
       // Clear the local lock badge. The document server's callback releases the server lock.
       this.file().removeLock()
       this.file().updateNbBadges()

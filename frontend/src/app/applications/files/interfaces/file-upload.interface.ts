@@ -1,4 +1,5 @@
-import type { FileTask } from '@sync-in-server/backend/src/applications/files/tasks/models/file-task'
+import type { AuthLinkContext } from '../../../auth/interfaces/auth-link.interface'
+import type { FileTaskClient, FileTaskGeneration } from './file-task-view.interface'
 
 export interface FileUpload extends File {
   relativePath?: string
@@ -16,16 +17,20 @@ export interface FileUploadMultipartBatch {
   size: number
 }
 
+export interface FileUploadDestination {
+  path: string
+  linkContext: AuthLinkContext | null
+  taskSession: FileTaskGeneration | undefined
+}
+
 export interface FileUploadTaskRequest {
   completed: Promise<void>
   controller: AbortController
-  discarded: boolean
+  destination: FileUploadDestination
   done: boolean
   notifyCompletion: boolean
   resolveCompleted: () => void
-  run: (task: FileTask, signal: AbortSignal) => Promise<void>
+  run: (task: FileTaskClient, signal: AbortSignal) => Promise<void>
   started: boolean
-  task: FileTask
-  userId?: string
-  userImpersonate: boolean
+  task: FileTaskClient
 }

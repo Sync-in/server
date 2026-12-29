@@ -2,7 +2,6 @@ import { Test, TestingModule } from '@nestjs/testing'
 import { HttpException, HttpStatus } from '@nestjs/common'
 import crypto from 'node:crypto'
 import { Cache } from '../../../../infrastructure/cache/cache.service.js'
-import { LinksQueries } from '../../../links/services/links-queries.service.js'
 import { SpacesManager } from '../../../spaces/services/spaces-manager.service.js'
 import * as filesUtils from '../../core/utils/files.js'
 import { FileTaskEvent } from '../../core/events/file-events.js'
@@ -25,7 +24,6 @@ describe(FilesTasksManager.name, () => {
     doWork: Mock
   }
   let spacesManager: { spaceEnv: Mock }
-  let linksQueries: { hasAttachedLink: Mock }
   let cacheStore: Map<string, any>
   let cache: {
     set: Mock
@@ -96,7 +94,6 @@ describe(FilesTasksManager.name, () => {
     spacesManager = {
       spaceEnv: vi.fn().mockResolvedValue({ realPath: '/data/users/john/files/destination.txt' })
     }
-    linksQueries = { hasAttachedLink: vi.fn() }
     module = await Test.createTestingModule({
       providers: [
         FilesTasksManager,
@@ -107,7 +104,6 @@ describe(FilesTasksManager.name, () => {
           useValue: cache
         },
         { provide: SpacesManager, useValue: spacesManager },
-        { provide: LinksQueries, useValue: linksQueries },
         { provide: FilesOperations, useValue: filesMethods }
       ]
     }).compile()
@@ -683,28 +679,5 @@ describe(FilesTasksManager.name, () => {
     const result = await filesTasksManager.downloadArchive({ id: '60', tmpPath: '/tmp' } as any, 'task-ok', { raw: {} } as any, {} as any)
 
     expect(result).toBe(streamable)
-    expect(linksQueries.hasAttachedLink).not.toHaveBeenCalled()
-  })
-
-  it('should refuse a cached archive when deleting its source detaches the link', async () => {
-    const user = { id: '70', tmpPath: '/tmp', isLink: true } as any
-    const streamable = { ok: true } as any
-    cacheStore.set(`${CACHE_TASK_PREFIX}-70-task-ok`, {
-      id: 'task-ok',
-      type: FILE_OPERATION.COMPRESS,
-      name: 'archive.tar',
-      status: FileTaskStatus.SUCCESS,
-      props: { compressInDirectory: false }
-    })
-    linksQueries.hasAttachedLink.mockResolvedValueOnce(true).mockResolvedValueOnce(false)
-    vi.spyOn(SendFile.prototype, 'checks').mockResolvedValue(undefined)
-    const stream = vi.spyOn(SendFile.prototype, 'stream').mockResolvedValue(streamable)
-
-    await expect(filesTasksManager.downloadArchive(user, 'task-ok', { raw: {} } as any, {} as any)).resolves.toBe(streamable)
-    await expect(filesTasksManager.downloadArchive(user, 'task-ok', { raw: {} } as any, {} as any)).rejects.toMatchObject({
-      status: HttpStatus.UNAUTHORIZED
-    })
-    expect(linksQueries.hasAttachedLink).toHaveBeenCalledWith(user.id)
-    expect(stream).toHaveBeenCalledTimes(1)
   })
 })

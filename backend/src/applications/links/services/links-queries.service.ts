@@ -137,30 +137,29 @@ export class LinksQueries {
       .where(and(eq(isShare ? sharesMembers.shareId : spacesMembers.spaceId, spaceOrShareId), isNotNull(members.linkId)))
   }
 
-  async hasAttachedLink(userId: string): Promise<boolean> {
-    const [link] = await this.db
-      .select({ id: links.id })
-      .from(links)
-      .innerJoin(users, and(eq(users.id, links.userId), eq(users.role, USER_ROLE.LINK)))
-      .leftJoin(sharesMembers, and(eq(sharesMembers.linkId, links.id), eq(sharesMembers.userId, links.userId)))
-      .leftJoin(spacesMembers, and(eq(spacesMembers.linkId, links.id), eq(spacesMembers.userId, links.userId)))
-      .where(and(eq(links.userId, userId), or(isNotNull(sharesMembers.id), isNotNull(spacesMembers.id))))
-      .limit(1)
-    return !!link
-  }
-
   async linkFromUUID(uuid: string): Promise<LinkAsUser | undefined> {
     const { password, ...userColumns } = getTableColumns(users)
-    const [r] = await this.db
+    const [link] = await this.db
       .select({
-        ...getTableColumns(links),
-        user: { ...userColumns }
+        uuid: links.uuid,
+        expiresAt: links.expiresAt,
+        limitAccess: links.limitAccess,
+        nbAccess: links.nbAccess,
+        requireAuth: links.requireAuth,
+        user: userColumns,
+        isAttached: sql<boolean>`IF (${and(
+          eq(users.role, USER_ROLE.LINK),
+          or(isNotNull(sharesMembers.id), isNotNull(spacesMembers.id))
+        )}, 1, 0)`.mapWith(Boolean)
       })
       .from(links)
       .leftJoin(users, eq(users.id, links.userId))
+      // Resolve attachment together with the link and require membership for this exact link and user.
+      .leftJoin(sharesMembers, and(eq(sharesMembers.linkId, links.id), eq(sharesMembers.userId, links.userId)))
+      .leftJoin(spacesMembers, and(eq(spacesMembers.linkId, links.id), eq(spacesMembers.userId, links.userId)))
       .where(eq(links.uuid, uuid))
       .limit(1)
-    return r as LinkAsUser | undefined
+    return link
   }
 
   async spaceLink(uuid: string): Promise<SpaceLink | undefined> {

@@ -7,6 +7,7 @@ import { PassportModule } from '@nestjs/passport'
 import { Test, TestingModule } from '@nestjs/testing'
 import { PinoLogger } from 'nestjs-pino'
 import crypto from 'node:crypto'
+import { LinksQueries } from '../../applications/links/services/links-queries.service.js'
 import { USER_PERMISSION, USER_ROLE } from '../../applications/users/constants/user.js'
 import { WEB_DAV_CONTEXT, WebDAVContext } from '../../applications/webdav/decorators/webdav-context.decorator.js'
 import { currentTimeStamp } from '../../common/shared.js'
@@ -55,6 +56,7 @@ describe(AuthTokenAccessGuard.name, () => {
         AuthAnonymousStrategy,
         AuthAnonymousGuard,
         AuthManager,
+        { provide: LinksQueries, useValue: {} },
         {
           provide: PinoLogger,
           useValue: {
@@ -67,7 +69,7 @@ describe(AuthTokenAccessGuard.name, () => {
     authConfig = configuration.auth
     jwtService = module.get<JwtService>(JwtService)
     reflector = new Reflector()
-    authAccessGuard = new AuthTokenAccessGuard(reflector)
+    authAccessGuard = new AuthTokenAccessGuard(reflector, createMock<AuthManager>({ authenticateLinkRequest: () => undefined }))
     authAnonymousStrategy = module.get<AuthAnonymousStrategy>(AuthAnonymousStrategy)
     authAnonymousGuard = module.get<AuthAnonymousGuard>(AuthAnonymousGuard)
     refreshExp = currentTimeStamp() + 3600

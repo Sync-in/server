@@ -98,13 +98,19 @@ import { FileModel } from '../../models/file.model'
         @if (isAudio()) {
           <audio-player>
             <audio-neutral-skin #audioSkin>
-              <audio class="files-viewer-media__player" preload="none" [autoplay]="!sidebarMode()" [src]="file().dataUrl"></audio>
+              <audio class="files-viewer-media__player" preload="none" [autoplay]="!sidebarMode()" [src]="file().browserDataUrl()"></audio>
             </audio-neutral-skin>
           </audio-player>
         } @else {
           <video-player>
             <video-neutral-skin>
-              <video class="files-viewer-media__player" preload="none" [autoplay]="!sidebarMode()" [src]="file().dataUrl" playsinline></video>
+              <video
+                class="files-viewer-media__player"
+                preload="none"
+                [autoplay]="!sidebarMode()"
+                [src]="file().browserDataUrl()"
+                playsinline
+              ></video>
             </video-neutral-skin>
           </video-player>
         }

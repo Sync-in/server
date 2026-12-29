@@ -1,17 +1,31 @@
 import { inject } from '@angular/core'
-import { ActivatedRouteSnapshot, CanActivateFn } from '@angular/router'
-import { SpaceLink } from '@sync-in-server/backend/src/applications/links/interfaces/link-space.interface'
-import { Observable, of, switchMap } from 'rxjs'
+import { CanActivateChildFn, CanActivateFn, RedirectCommand, Router } from '@angular/router'
+import { catchError, map, of } from 'rxjs'
+import { AuthLinkService } from '../../auth/auth-link.service'
+import { LINKS_PATH } from './links.constants'
 import { LinksService } from './services/links.service'
 
-export const LinkGuard: CanActivateFn = (route: ActivatedRouteSnapshot): Observable<boolean> => {
+export const linkDocumentGuard: CanActivateChildFn = (route, state) => inject(AuthLinkService).openPublicPage(route.params.uuid, state.url)
+
+export const linkAuthGuard: CanActivateFn = (route) => {
+  const router = inject(Router)
+  // Another tab may have signed in. Only the status is needed to choose the page.
+  return inject(AuthLinkService)
+    .checkSession(route.params.uuid)
+    .pipe(
+      map(() => new RedirectCommand(router.createUrlTree([LINKS_PATH.LINK, route.params.uuid]), { replaceUrl: true })),
+      catchError(() => of(true))
+    )
+}
+
+export const LinkGuard: CanActivateFn = (route) => {
   return inject(LinksService)
     .linkValidation(route.params.uuid)
     .pipe(
-      switchMap((r: false | SpaceLink) => {
-        if (r === false) return of(false)
-        route.data = { ...route.data, link: r }
-        return of(true)
+      map((link) => {
+        if (link === false) return false
+        route.data = { ...route.data, link }
+        return true
       })
     )
 }

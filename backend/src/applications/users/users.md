@@ -78,9 +78,8 @@ the password-attempt limit does not suspend the account.
   they manage.
 - reactivating the account resets `passwordAttempts` to zero.
 
-Public-link pseudo-users also use `isActive` as their persistent enabled or disabled state. Disabling a link blocks new sessions, direct downloads
-through the public link, and session refresh. Content requests authenticated with an already-issued access token can continue until that token expires,
-subject to the usual access checks for the linked resource.
+Public-link pseudo-users also use `isActive` as their persistent enabled or disabled state. Disabling a link blocks new sessions and direct downloads.
+Requests using an existing link session check the current link state before applying the permissions on the linked resource.
 
 ### Temporary authentication lock
 

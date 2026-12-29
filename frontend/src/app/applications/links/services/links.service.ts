@@ -1,16 +1,11 @@
 import { HttpClient, HttpErrorResponse } from '@angular/common/http'
 import { inject, Injectable } from '@angular/core'
-import { Router } from '@angular/router'
+import { NavigationStart, Router } from '@angular/router'
 import { LINK_ERROR, LINK_TYPE } from '@sync-in-server/backend/src/applications/links/constants/links'
-import {
-  API_PUBLIC_LINK_ACCESS,
-  API_PUBLIC_LINK_AUTH,
-  API_PUBLIC_LINK_DOWNLOAD,
-  API_PUBLIC_LINK_VALIDATION
-} from '@sync-in-server/backend/src/applications/links/constants/routes'
+import { API_PUBLIC_LINK_DOWNLOAD, API_PUBLIC_LINK_VALIDATION } from '@sync-in-server/backend/src/applications/links/constants/routes'
 import type { CreateOrUpdateLinkDto } from '@sync-in-server/backend/src/applications/links/dto/create-or-update-link.dto'
 import type { LinkGuest } from '@sync-in-server/backend/src/applications/links/interfaces/link-guest.interface'
-import type { SpaceLink } from '@sync-in-server/backend/src/applications/links/interfaces/link-space.interface'
+import type { LinkValidationResponse, SpaceLink } from '@sync-in-server/backend/src/applications/links/interfaces/link-space.interface'
 import {
   API_SHARES_LINKS,
   API_SHARES_LINKS_LIST,
@@ -19,13 +14,13 @@ import {
 } from '@sync-in-server/backend/src/applications/shares/constants/routes'
 import { SPACE_OPERATION, SPACE_ROLE } from '@sync-in-server/backend/src/applications/spaces/constants/spaces'
 import { MEMBER_TYPE } from '@sync-in-server/backend/src/applications/users/constants/member'
-import type { UserPasswordDto } from '@sync-in-server/backend/src/applications/users/dto/user-properties.dto'
-import type { LoginResponseDto } from '@sync-in-server/backend/src/authentication/dto/login-response.dto'
 import { BsModalRef } from 'ngx-bootstrap/modal'
 import { ClipboardService } from 'ngx-clipboard'
-import { catchError, EMPTY, map, Observable, of, throwError } from 'rxjs'
+import { catchError, EMPTY, filter, finalize, map, Observable, of, takeUntil, throwError } from 'rxjs'
 import { take } from 'rxjs/operators'
 import { AuthService } from '../../../auth/auth.service'
+import { AuthLinkService } from '../../../auth/auth-link.service'
+import { linkHttpContext } from '../../../auth/utils/link-session'
 import { downloadWithAnchor } from '../../../common/utils/functions'
 import { LayoutService } from '../../../layout/layout.service'
 import { FilesService } from '../../files/services/files.service'
@@ -45,8 +40,10 @@ export class LinksService {
   private readonly http = inject(HttpClient)
   private readonly layout = inject(LayoutService)
   private readonly authService = inject(AuthService)
+  private readonly authLink = inject(AuthLinkService)
   private readonly clipboard = inject(ClipboardService)
   private readonly filesService = inject(FilesService)
+  private readonly openingLinks = new Set<string>()
 
   shareLinksList(): Observable<ShareLinkModel[]> {
     return this.http.get<ShareLinkModel[]>(API_SHARES_LINKS_LIST).pipe(map((sls: Partial<ShareLinkModel>[]) => sls.map((s) => new ShareLinkModel(s))))
@@ -67,85 +64,83 @@ export class LinksService {
   }
 
   linkValidation(uuid: string): Observable<SpaceLink | false> {
-    return this.http.get<{ ok: boolean; error: string | null; link: SpaceLink }>(`${API_PUBLIC_LINK_VALIDATION}/${uuid}`).pipe(
-      map((r: { ok: boolean; error: string | null; link: SpaceLink }) => {
-        if (r.ok) {
-          return r.link
+    const session = this.authLink.context()
+    return this.http.get<LinkValidationResponse>(`${API_PUBLIC_LINK_VALIDATION}/${uuid}`, { context: linkHttpContext(null, true) }).pipe(
+      map((response) => {
+        if (response.ok) {
+          return response.link
         }
-        if (r.error) {
-          if (r.error === LINK_ERROR.UNAUTHORIZED) {
-            this.router.navigate([`${LINKS_PATH.LINK}/${uuid}/${LINKS_PATH.AUTH}`]).catch(console.error)
-          } else {
-            this.router.navigate([`${LINKS_PATH.LINK}/${uuid}/${r.error}`]).catch(console.error)
-          }
+        if (response.error === LINK_ERROR.UNAUTHORIZED) {
+          this.showAuthentication(uuid)
+        } else {
+          this.authLink.showError(uuid, response.error, 'push')
         }
         return false
       }),
       catchError((e: HttpErrorResponse): Observable<false> => {
-        if (e.status === 429) {
-          this.navigateToPublicLinkError(uuid, LINKS_PATH.RATE_LIMIT)
-          return of(false)
-        }
-        this.authService.logout()
+        this.authService.handlePublicLinkError(uuid, e, session)
         return of(false)
       })
     )
   }
 
   linkAccessOrView(uuid: string, link: SpaceLink, viewFile = false) {
-    this.http
-      .get<LoginResponseDto>(`${API_PUBLIC_LINK_ACCESS}/${uuid}`)
+    if (this.openingLinks.has(uuid)) return
+    this.openingLinks.add(uuid)
+    const session = this.authLink.context()
+    const navigationId = this.router.lastSuccessfulNavigation()?.id
+    this.authLink
+      .access(uuid)
       .pipe(
         catchError((e: HttpErrorResponse) => {
-          if (e.status === 429) {
-            this.navigateToPublicLinkError(uuid, LINKS_PATH.RATE_LIMIT)
-          } else {
-            console.error(e)
+          if (this.isNavigationCurrent(navigationId)) {
+            if (e.status === 400 && e.error?.message === LINK_ERROR.UNAUTHORIZED) this.showAuthentication(uuid)
+            else this.authService.handlePublicLinkError(uuid, e, session)
           }
           return EMPTY
-        })
+        }),
+        finalize(() => this.openingLinks.delete(uuid))
       )
       .subscribe((r) => {
-        if (!r.token) {
-          // Already authenticated
-          this.authService.initUser(r)
-        } else {
-          // First authentication with token
-          this.authService.initUserFromResponse(r)
-        }
+        if (!this.isNavigationCurrent(navigationId) || !this.authService.initLinkUser(r, 'open')) return
         if (viewFile) {
           this.filesService.open(`${SPACES_PATH.SHARES}/${link.share.alias}`).catch(console.error)
         } else if (link.space) {
           this.router.navigate([SPACES_PATH.SPACES_FILES, link.space.alias]).catch(console.error)
+        } else if (link.share.isDir) {
+          this.router.navigate([SPACES_PATH.SPACES_SHARES, link.share.alias]).catch(console.error)
         } else {
-          if (link.share.isDir) {
-            this.router.navigate([SPACES_PATH.SPACES_SHARES, link.share.alias]).catch(console.error)
-          } else {
-            this.router.navigate([SPACES_PATH.SPACES_SHARES], { queryParams: { select: link.share.alias } }).catch(console.error)
-          }
+          this.router.navigate([SPACES_PATH.SPACES_SHARES], { queryParams: { select: link.share.alias } }).catch(console.error)
         }
       })
   }
 
   linkDownload(uuid: string) {
-    downloadWithAnchor(`${API_PUBLIC_LINK_DOWNLOAD}/${uuid}`)
+    // The browser can hold this link's cookie even before this tab has authenticated. Recheck access before using the native download.
+    this.linkValidation(uuid)
+      .pipe(takeUntil(this.router.events.pipe(filter((event) => event instanceof NavigationStart))))
+      .subscribe((link) => {
+        if (link && !link.space && link.share && !link.share.isDir) downloadWithAnchor(`${API_PUBLIC_LINK_DOWNLOAD}/${uuid}`)
+      })
   }
 
-  linkAuthentication(uuid: string, password: string): Observable<boolean> {
-    return this.http.post<LoginResponseDto>(`${API_PUBLIC_LINK_AUTH}/${uuid}`, { password } as UserPasswordDto).pipe(
-      map((r: LoginResponseDto) => {
-        this.authService.initUserFromResponse(r)
-        this.router.navigate([`${LINKS_PATH.LINK}/${uuid}`]).catch(console.error)
-        return true
+  linkAuthentication(uuid: string, password: string): Observable<void> {
+    const navigationId = this.router.lastSuccessfulNavigation()?.id
+    const session = this.authLink.context()
+    return this.authLink.authenticate(uuid, password).pipe(
+      map((response) => {
+        if (!this.isNavigationCurrent(navigationId) || (session?.uuid === uuid && !this.authService.initLinkUser(response))) return
+        this.router.navigate([LINKS_PATH.LINK, uuid], { replaceUrl: true }).catch(console.error)
       }),
       catchError((e: HttpErrorResponse) => {
+        if (!this.isNavigationCurrent(navigationId)) return of(undefined)
         if (e.status === 429) return throwError(() => e)
-        if (e.error.message === LINK_ERROR.UNAUTHORIZED) {
+        if (e.status === 403 && e.error?.message === LINK_ERROR.UNAUTHORIZED) {
           this.layout.sendNotification('error', 'Link', 'Bad password')
         } else {
-          this.router.navigate([`${LINKS_PATH.LINK}/${uuid}/${e.error.message}`]).catch(console.error)
+          this.authService.handlePublicLinkError(uuid, e, session)
         }
-        return of(false)
+        return of(undefined)
       })
     )
   }
@@ -245,7 +240,13 @@ export class LinksService {
     })
   }
 
-  private navigateToPublicLinkError(uuid: string, error: string) {
-    this.router.navigate([`${LINKS_PATH.LINK}/${uuid}/${error}`]).catch(console.error)
+  private isNavigationCurrent(navigationId: number | undefined): boolean {
+    return this.router.lastSuccessfulNavigation()?.id === navigationId && !this.router.currentNavigation()
+  }
+
+  private showAuthentication(uuid: string): void {
+    const url = this.router.createUrlTree([LINKS_PATH.LINK, uuid, LINKS_PATH.AUTH])
+    if (this.authLink.context()?.uuid === uuid) this.authLink.reloadWithoutLink(this.router.serializeUrl(url))
+    else this.router.navigateByUrl(url).catch(console.error)
   }
 }

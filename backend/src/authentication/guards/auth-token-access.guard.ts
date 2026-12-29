@@ -1,17 +1,25 @@
-import { ExecutionContext, Injectable, Logger } from '@nestjs/common'
+import { ExecutionContext, Injectable, Logger, UnauthorizedException } from '@nestjs/common'
 import { Reflector } from '@nestjs/core'
 import { AuthGuard, IAuthGuard } from '@nestjs/passport'
 import { COLLABORA_CONTEXT } from '../../applications/files/editors/collabora-online/collabora-online.constants.js'
 import { ONLY_OFFICE_CONTEXT } from '../../applications/files/editors/only-office/only-office.constants.js'
+import { LINK_ERROR } from '../../applications/links/constants/links.js'
 import { WEB_DAV_CONTEXT } from '../../applications/webdav/decorators/webdav-context.decorator.js'
 import type { AuthenticatedSocketIO } from '../../infrastructure/websocket/interfaces/auth-socket-io.interface.js'
+import { AuthManager } from '../auth.service.js'
+import { LINK_CONTEXT_PARAMETER } from '../constants/auth.js'
+import { AUTH_TOKEN_OPTIONAL } from '../decorators/auth-token-optional.decorator.js'
 import { AUTH_TOKEN_SKIP } from '../decorators/auth-token-skip.decorator.js'
+import type { FastifyAuthenticatedRequest } from '../interfaces/auth-request.interface.js'
 
 @Injectable()
 export class AuthTokenAccessGuard extends AuthGuard('tokenAccess') implements IAuthGuard {
   private readonly logger = new Logger(AuthTokenAccessGuard.name)
 
-  constructor(private readonly reflector: Reflector) {
+  constructor(
+    private readonly reflector: Reflector,
+    private readonly authManager: AuthManager
+  ) {
     super()
   }
 
@@ -24,14 +32,25 @@ export class AuthTokenAccessGuard extends AuthGuard('tokenAccess') implements IA
       if (!isAuthenticated) {
         socket.disconnect?.(true)
       }
-      return isAuthenticated
+      return isAuthenticated && socket.linkSession ? this.validateLinkSocket(socket) : isAuthenticated
     }
 
-    const authTokenSkip: boolean = this.reflector.getAllAndOverride<boolean>(AUTH_TOKEN_SKIP, [ctx.getHandler(), ctx.getClass()])
-    const webDAVContext: boolean = this.reflector.getAllAndOverride<boolean>(WEB_DAV_CONTEXT, [ctx.getHandler(), ctx.getClass()])
-    const onlyOfficeContext: boolean = this.reflector.getAllAndOverride<boolean>(ONLY_OFFICE_CONTEXT, [ctx.getHandler(), ctx.getClass()])
-    const collaboraOnlineContext: boolean = this.reflector.getAllAndOverride<boolean>(COLLABORA_CONTEXT, [ctx.getHandler(), ctx.getClass()])
-    return authTokenSkip || webDAVContext || onlyOfficeContext || collaboraOnlineContext || super.canActivate(ctx)
+    const targets = [ctx.getHandler(), ctx.getClass()]
+    const req = ctx.switchToHttp().getRequest<FastifyAuthenticatedRequest>()
+    if (
+      this.reflector.getAllAndOverride<boolean>(AUTH_TOKEN_SKIP, targets) ||
+      this.reflector.getAllAndOverride<boolean>(WEB_DAV_CONTEXT, targets) ||
+      this.reflector.getAllAndOverride<boolean>(ONLY_OFFICE_CONTEXT, targets) ||
+      this.reflector.getAllAndOverride<boolean>(COLLABORA_CONTEXT, targets)
+    ) {
+      // Among the routes that bypass this guard, only the optional guard handles an explicit link context.
+      if (req.query?.[LINK_CONTEXT_PARAMETER] !== undefined && !this.reflector.getAllAndOverride<boolean>(AUTH_TOKEN_OPTIONAL, targets)) {
+        throw new UnauthorizedException(LINK_ERROR.UNAUTHORIZED)
+      }
+      return true
+    }
+    // An explicit link context takes precedence over an account cookie, including when link validation fails.
+    return this.authManager.authenticateLinkRequest(req) ?? super.canActivate(ctx)
   }
 
   handleRequest<TUser = any>(err: any, user: any, info: Error, ctx: ExecutionContext, status?: any): TUser {
@@ -40,6 +59,22 @@ export class AuthTokenAccessGuard extends AuthGuard('tokenAccess') implements IA
     if (info) {
       this.logger.warn(`<${req.raw.user}> <${req.ip}> ${info}`)
     }
+    if (user?.isLink) {
+      // Link users authenticate through a dedicated link session.
+      throw new UnauthorizedException()
+    }
     return super.handleRequest(err, user, info, ctx, status)
+  }
+
+  private async validateLinkSocket(socket: Partial<AuthenticatedSocketIO>): Promise<boolean> {
+    // A link may be revoked after the handshake and before the socket's expiry timer fires.
+    try {
+      socket.user = await this.authManager.resolveLinkUser(socket.linkSession!)
+      return true
+    } catch (error) {
+      // A transient database error should reject the message without closing the socket.
+      if (error instanceof UnauthorizedException) socket.disconnect?.(true)
+      return false
+    }
   }
 }

@@ -159,13 +159,12 @@ describe(NotificationsManager.name, () => {
   })
 
   describe('wasRead', () => {
-    it('calls queries.wasRead and logs on error', async () => {
-      service.wasRead({ id: '5' } as any, '9007199254740993')
+    it('calls queries.wasRead and logs and propagates errors', async () => {
+      await service.wasRead({ id: '5' } as any, '9007199254740993')
       expect(notificationsQueriesMock.wasRead).toHaveBeenCalledWith('5', '9007199254740993')
       const loggerSpy = spyLogger()
       notificationsQueriesMock.wasRead.mockRejectedValueOnce(new Error('fail'))
-      service.wasRead({ id: '8' } as any, '456')
-      await flushPromises()
+      await expect(service.wasRead({ id: '8' } as any, '456')).rejects.toThrow('fail')
       expect(loggerSpy).toHaveBeenCalled()
       expect(loggerSpy.mock.calls[0]?.[0]).toMatchObject({ tag: 'wasRead' })
     })

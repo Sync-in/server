@@ -18,10 +18,11 @@ import {
 import { L10N_LOCALE, type L10nLocale, L10nTranslatePipe } from 'angular-l10n'
 import { TooltipModule } from 'ngx-bootstrap/tooltip'
 import type { FileModel } from '../../models/file.model'
+import { FileThumbnailUrlPipe } from '../utils/file-thumbnail-url.pipe'
 
 @Component({
   selector: 'app-files-viewer-image',
-  imports: [TooltipModule, LucideDynamicIcon, L10nTranslatePipe],
+  imports: [TooltipModule, LucideDynamicIcon, L10nTranslatePipe, FileThumbnailUrlPipe],
   styleUrl: 'files-viewer-image.component.scss',
   templateUrl: 'files-viewer-image.component.html'
 })

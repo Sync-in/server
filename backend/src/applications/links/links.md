@@ -85,20 +85,22 @@ also removes its links.
 
 ## Public request flow
 
-Public routes use optional token authentication. A request without a valid access token receives the anonymous identity; a request carrying the
-matching link-user token is treated as an existing link session.
+Public routes use optional authentication. An explicit `linkContext` must equal the route's public UUID and select a valid cookie for that link.
+Public `GET` and `HEAD` requests can also resume a valid session using the UUID in the route. Without a usable session, the public flow checks the link
+and can establish a session or make an anonymous direct download when the link allows it.
 
 | Route                                | Purpose                                                             | Consumes an access                |
 |--------------------------------------|---------------------------------------------------------------------|-----------------------------------|
 | `GET /api/app/link/validation/:uuid` | Validate the link and return the public target metadata.            | No                                |
 | `GET /api/app/link/access/:uuid`     | Issue a link session or return the already authenticated link user. | Only for a new session            |
 | `GET /api/app/link/download/:uuid`   | Download the file referenced by a file link.                        | Only without an existing session  |
-| `POST /api/app/link/auth/:uuid`      | Validate the link password and issue a link session.                | After a successful password check |
+| `POST /api/app/link/auth/:uuid`      | Validate the link password and issue a link session.                | Only for a new session            |
+| `POST /api/app/link/logout/:uuid`    | Clear the cookie for the selected link session.                    | No                                |
 
 Validation returns the linked space or share metadata only when every check succeeds. It includes the owner's display name and optional avatar but
 removes the owner's login. File and directory metadata includes the enabled collaborative-editor providers required by the public page.
 
-Every public operation applies these controls:
+Public validation, access, download, and authentication apply these controls:
 
 1. The UUID must resolve to a link and pseudo-user.
 2. The pseudo-user must be active.
@@ -106,8 +108,8 @@ Every public operation applies these controls:
 4. The configured `expiresAt` date must not have been reached.
 5. A protected link requires the matching link session, except while the authentication endpoint verifies its password.
 
-The authentication endpoint uses the shared password-attempt protections. Failed passwords update the link user's access history and attempt counter;
-successful authentication resets that state. The common authentication rate limit allows six requests per minute, while the download endpoint allows
+The authentication endpoint uses the shared password-attempt protections. Failed passwords update the link user's access history and attempt counter.
+Successful authentication resets that state. The authentication endpoint allows six requests per minute. Validation, access, and download each allow
 30 requests per minute.
 
 ## Access counting
@@ -124,7 +126,7 @@ successful authentication resets that state. The common authentication rate limi
 | Download a file directly without a link session                 | Yes               |
 | Download a file through an existing link session                | No                |
 | Browse, view, edit, or save content through an existing session | No                |
-| Refresh an existing link session                                | No                |
+| Resume an existing link session                                 | No                |
 
 The limit is enforced by a single conditional database update:
 
@@ -144,29 +146,28 @@ Unlimited links still increment `nbAccess` for reporting. A direct download cons
 later download failure can consume an access. This ordering deliberately prevents a response from being granted when access consumption fails.
 
 Reaching the limit prevents new sessions and direct downloads without a session. It does not revoke a link session that has already consumed an
-access.
+access. Concurrent initial requests that arrive before the browser receives its cookie can each consume an access within the configured limit. Their
+responses use the same cookie name.
 
 ## Session and expiration behavior
 
-Link sessions use the standard authentication cookies. Without `expiresAt`, the configured token lifetimes apply. When an expiring link issues a new
-session, each access, refresh, WebSocket, and CSRF token or cookie lifetime is capped to the smaller of its configured lifetime and the remaining link
-lifetime. The normal login and bearer-token endpoints reject `LINK` users, but `POST /api/auth/refresh` accepts an existing valid link refresh cookie.
-`POST /api/auth/token/refresh` does not issue bearer tokens to `LINK` users.
+Each public link has one `HttpOnly` cookie named `sync-in-link-<uuid>` containing a signed JWT. The access or authentication response returns the UUID
+as `linkContext`, a signed CSRF value, and `expiresAt` in Unix seconds. Standard application requests carry `linkContext` in the query to select that
+cookie. Unsafe requests send the link's signed CSRF value in the `sync-in-csrf` header. WebSocket connections use the same context in their handshake
+query.
 
-The refresh token carries the session's absolute boundary. Subsequent refreshes preserve its `exp` without re-reading the `links` row: refresh and
-WebSocket tokens keep the remaining session lifetime, while access and CSRF lifetimes are capped to it. Cookie refresh does not consume another link
-access. Extending a link later does not extend an existing session; the link user must authenticate again to receive the new boundary. Shortening the
-link expiration does not retroactively shorten a session that was already issued.
+The JWT expires at the earlier of the configured refresh lifetime and the link's expiration at issuance. Requests using the link check the current link,
+pseudo-user, and membership. Disabling the pseudo-user, removing the link's membership, or shortening the expiration takes effect on subsequent
+requests. Extending the link does not extend the JWT. Reaching `limitAccess` still allows an existing session to resume until its expiration.
 
-The public-link endpoints still re-read the link and enforce `isActive`, `limitAccess`, and the current `expiresAt` on every call. Authenticated file
-requests require a valid session and access to the target. Downloading an archive prepared earlier requires a valid session and a link still attached
-to its share or space. The archive can remain downloadable after that share or space is disabled.
+The account and distinct links each keep their own cookies. Tabs in the same browser that open the same link share its session and CSRF value. A new
+tab can resume the session from the cookie on the public page and keeps the existing expiration and access count. `POST /api/app/link/logout/:uuid`
+verifies the cookie, the link UUID, and its CSRF header. It clears the shared link cookie and returns `204 No Content`, even when the link was disabled
+or the database is unavailable. Subsequent authenticated HTTP requests for this link in those tabs require a new session. The account login, refresh,
+and bearer-token endpoints do not issue tokens for link sessions.
 
-- reaching `limitAccess` does not interrupt an existing session;
-- disabling the pseudo-user prevents new public access and token refresh, while an already-issued access token remains valid until its expiration;
-- removing the link's membership ends access to the target and to already prepared task archives, even during an existing session;
-- sessions issued for an expiring link cannot refresh or issue new tokens beyond their original boundary;
-- an already-connected WebSocket is not actively disconnected when its token reaches that boundary and is handled separately.
+The web app selects one link session per document and stores the selection in tab storage. Reloading an authenticated route resumes that session.
+Opening a different share in the same tab loads its public page in a new document before authenticating it.
 
 ## Error and rate-limit responses
 

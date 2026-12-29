@@ -20,12 +20,12 @@ export class NotificationModel implements NotificationFromUser {
   appIcon: LucideIcon
   mainElement: string
 
-  constructor(props: NotificationFromUser) {
+  constructor(props: NotificationFromUser, linkUuid: string | null) {
     Object.assign(this, props)
     if (!this.fromUser) {
       this.fromUser = { id: '-1', login: null, email: null, fullName: 'Info', avatarUrl: null }
     } else {
-      this.fromUser.avatarUrl = userAvatarUrl(this.fromUser.login)
+      this.fromUser.avatarUrl = userAvatarUrl(this.fromUser.login, linkUuid)
     }
     this.appIcon = NOTIFICATION_ICON[this.content.app]
     this.setMainElement()

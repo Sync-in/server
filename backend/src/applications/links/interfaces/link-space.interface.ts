@@ -15,3 +15,5 @@ export interface SpaceLink {
   owner?: { login?: string; fullName: string; avatar?: string } | null
   fileEditors?: FileEditorProviders
 }
+
+export type LinkValidationResponse = { ok: true; error: null; link: SpaceLink } | { ok: false; error: string; link: null }

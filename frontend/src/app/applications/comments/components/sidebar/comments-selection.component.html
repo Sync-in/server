@@ -10,7 +10,7 @@
            type="text"
            appAutofocus>
     <button (click)="postComment()"
-            [disabled]="!commentContent()"
+            [disabled]="!file() || !commentContent()"
             class="btn btn-xs btn-primary"
             role="button"
             type="button" l10nTranslate>

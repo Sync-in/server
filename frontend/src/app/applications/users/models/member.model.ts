@@ -35,12 +35,12 @@ export class MemberModel implements Member {
   isPersonalGroup: boolean
   isGroupManager: boolean
 
-  constructor(m: Member, omitPermissions: SPACE_OPERATION[] = []) {
+  constructor(m: Member, omitPermissions: SPACE_OPERATION[] = [], linkUuid: string | null = null) {
     Object.assign(this, m)
     this.mid = `${m.type[0]}${m.id}`
     this.hPerms = setBooleanPermissions(m.permissions, omitPermissions)
     if (m.login) {
-      this.avatarUrl = userAvatarUrl(m.login)
+      this.avatarUrl = userAvatarUrl(m.login, linkUuid)
     }
     this.isLink = !!this.linkId
     this.isGuest = this.type === MEMBER_TYPE.GUEST

@@ -3,6 +3,7 @@ import { AbstractStrategy, PassportStrategy } from '@nestjs/passport'
 import { FastifyRequest } from 'fastify'
 import { PinoLogger } from 'nestjs-pino'
 import { ExtractJwt, Strategy } from 'passport-jwt'
+import { USER_ROLE } from '../../applications/users/constants/user.js'
 import { UserModel } from '../../applications/users/models/user.model.js'
 import { UsersManager } from '../../applications/users/services/users-manager.service.js'
 import { configuration } from '../../configuration/config.environment.js'
@@ -29,7 +30,8 @@ export class AuthTokenRefreshStrategy extends PassportStrategy(Strategy, 'tokenR
   }
 
   async validate(req: FastifyRequest, jwtPayload: JwtPayload): Promise<UserModel> {
-    if (jwtPayload.tokenType !== TOKEN_TYPE.REFRESH) {
+    // Link sessions resume with their existing cookie through the public link endpoint.
+    if (jwtPayload.tokenType !== TOKEN_TYPE.REFRESH || jwtPayload.identity.role === USER_ROLE.LINK) {
       throw new UnauthorizedException()
     }
     this.logger.assign({ user: jwtPayload.identity.login })

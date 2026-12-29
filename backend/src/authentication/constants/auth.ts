@@ -5,6 +5,8 @@ export const ACCESS_KEY = 'sync-in-access'
 export const REFRESH_KEY = 'sync-in-refresh'
 export const CSRF_KEY = 'sync-in-csrf'
 export const WS_KEY = 'sync-in-ws'
+export const LINK_CONTEXT_PARAMETER = 'linkContext'
+export const LINK_SESSION_COOKIE_PREFIX = 'sync-in-link-'
 
 export const TWO_FA_CODE_LENGTH = 6
 export const TWO_FA_TOTP_DRIFT = 1
