@@ -71,7 +71,6 @@ export class FilesContentStoreMySQL implements FilesContentStore {
   async createIndex(tableName: string): Promise<boolean> {
     try {
       await this.db.execute(createTableFilesContent(tableName))
-      await this.ensureRunIdColumn(tableName)
       return true
     } catch (e) {
       this.logger.error({ tag: this.createIndex.name, msg: `${tableName} : ${toErrorMessage(e)}` })
@@ -440,15 +439,6 @@ export class FilesContentStoreMySQL implements FilesContentStore {
 
   private async getIndexes(): Promise<Record<string, string>[]> {
     return (await this.db.execute(sql`SHOW TABLES LIKE ${`${FILES_CONTENT_TABLE_PREFIX}%`}`))[0] as any
-  }
-
-  private async ensureRunIdColumn(tableName: string): Promise<void> {
-    // migration for old versions of the application
-    const [columns] = (await this.db.execute(sql`SHOW COLUMNS FROM ${sql.identifier(tableName)} LIKE 'seen_run_id'`)) as MySqlQueryResult
-    if (Array.isArray(columns) && columns.length) {
-      return
-    }
-    await this.db.execute(sql`ALTER TABLE ${sql.identifier(tableName)} ADD COLUMN seen_run_id varchar(64), ADD INDEX seen_run_id (seen_run_id)`)
   }
 }
 

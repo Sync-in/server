@@ -77,7 +77,6 @@ describe(FilesContentStoreMySQL.name, () => {
   describe('createIndex', () => {
     it('should escape the table name as an identifier', async () => {
       db.execute.mockResolvedValueOnce([{}])
-      db.execute.mockResolvedValueOnce([[{ Field: 'seen_run_id' }]])
       const tableName = 'files_content_user_1`; DROP TABLE users; --'
 
       await expect(filesIndexerMySQL.createIndex(tableName)).resolves.toBe(true)
@@ -88,14 +87,12 @@ describe(FilesContentStoreMySQL.name, () => {
 
     it('should return true when creation succeeds', async () => {
       db.execute.mockResolvedValueOnce([{}])
-      db.execute.mockResolvedValueOnce([[{ Field: 'seen_run_id' }]])
       await expect(filesIndexerMySQL.createIndex('files_content_u_1')).resolves.toBe(true)
-      expect(db.execute).toHaveBeenCalledTimes(2)
+      expect(db.execute).toHaveBeenCalledTimes(1)
     })
 
     it('should collate file metadata without changing content search', async () => {
       db.execute.mockResolvedValueOnce([{}])
-      db.execute.mockResolvedValueOnce([[{ Field: 'seen_run_id' }]])
 
       await filesIndexerMySQL.createIndex('files_content_u_1')
 
@@ -109,15 +106,6 @@ describe(FilesContentStoreMySQL.name, () => {
       expect(statement).toContain('FULLTEXT (content)')
       expect(statement).toContain(`) CHARACTER SET ${DB_CHARSET} COLLATE utf8mb4_general_ci;`)
       expect(query.params).toEqual([])
-    })
-
-    it('should add run id column when it is missing', async () => {
-      db.execute.mockResolvedValueOnce([{}])
-      db.execute.mockResolvedValueOnce([[]])
-      db.execute.mockResolvedValueOnce([{}])
-
-      await expect(filesIndexerMySQL.createIndex('files_content_u_1')).resolves.toBe(true)
-      expect(db.execute).toHaveBeenCalledTimes(3)
     })
 
     it('should return false when creation fails', async () => {
