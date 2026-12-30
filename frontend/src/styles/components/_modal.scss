@@ -151,6 +151,11 @@
 .modal-backdrop {
   // used by the files viewer
   --bs-backdrop-zindex: 0 !important;
+
+  // Sync-in dims the background through each modal. Extra ngx-bootstrap backdrops can cover nested dialogs.
+  ~ .modal-backdrop {
+    display: none;
+  }
 }
 
 .modal-auth-verify-2fa, .modal-viewer-select {

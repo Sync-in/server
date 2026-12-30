@@ -165,6 +165,10 @@
               <div class="col-7">
                 <input
                   bsDatepicker
+                  #expirationPicker="bsDatepicker"
+                  [outsideEsc]="false"
+                  (document:keydown.escape)="expirationPicker.isOpen ? $event.stopPropagation() : null"
+                  (document:keyup.escape)="expirationPicker.isOpen ? expirationPicker.hide() : null"
                   id="expiration"
                   formControlName="expiresAt"
                   placement="left"
