@@ -115,7 +115,6 @@ export class FilesUploadSessionManager {
         }
       }
       this.setRetryAfter(error, res)
-      if (req.raw.httpVersionMajor === 1) void res.header('Connection', 'close')
       throw error
     }
   }

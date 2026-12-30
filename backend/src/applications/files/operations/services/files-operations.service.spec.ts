@@ -1,12 +1,16 @@
 import { HttpException, HttpStatus } from '@nestjs/common'
 import { Test, TestingModule } from '@nestjs/testing'
+import type { FastifyReply } from 'fastify'
+import { EventEmitter, once } from 'node:events'
 import path from 'node:path'
+import { PassThrough, Writable } from 'node:stream'
 import type { Mock } from 'vitest'
 import { Cache } from '../../../../infrastructure/cache/cache.service.js'
 import { DB_TOKEN_PROVIDER } from '../../../../infrastructure/database/constants.js'
 import { NotificationsManager } from '../../../notifications/services/notifications-manager.service.js'
 import { SharesManager } from '../../../shares/services/shares-manager.service.js'
 import { SPACE_REPOSITORY, SPACE_ROLE } from '../../../spaces/constants/spaces.js'
+import type { FastifySpaceRequest } from '../../../spaces/interfaces/space-request.interface.js'
 import { SpaceEnv } from '../../../spaces/models/space-env.model.js'
 import { SpaceModel } from '../../../spaces/models/space.model.js'
 import { SpacesManager } from '../../../spaces/services/spaces-manager.service.js'
@@ -19,6 +23,7 @@ import { TAR_EXTENSION } from '../../core/constants/compress.js'
 import { type CompressFileDto, compressFileSchema, type CopyMoveFileDto, copyMoveFileSchema } from '../dto/file-operations.dto.js'
 import { FileError } from '../../core/models/file-error.js'
 import { FilesManager } from '../../core/services/files-manager.service.js'
+import { maxMultipartPartsExceededError } from '../../core/utils/errors.js'
 import * as filesUtils from '../../core/utils/files.js'
 import { FilesOperations } from './files-operations.service.js'
 import { FilesQuotaManager } from '../../quota/services/files-quota-manager.service.js'
@@ -27,7 +32,7 @@ describe(FilesOperations.name, () => {
   let filesMethods: FilesOperations
   let spacesManager: SpacesManager
   let filesQuotaManager: FilesQuotaManager
-  let filesManager: { compress: Mock; copyMove: Mock; delete: Mock; sendFileFromSpace: Mock }
+  let filesManager: { compress: Mock; copyMove: Mock; delete: Mock; saveMultipart: Mock; sendFileFromSpace: Mock }
   let sendFileChecks: Mock
   let userTest: UserModel
   const getFileProps = vi.fn<SpaceEnv['getFileProps']>()
@@ -57,6 +62,7 @@ describe(FilesOperations.name, () => {
       compress: vi.fn(),
       copyMove: vi.fn(),
       delete: vi.fn(),
+      saveMultipart: vi.fn(),
       sendFileFromSpace: vi.fn().mockReturnValue({ checks: sendFileChecks })
     }
     const module: TestingModule = await Test.createTestingModule({
@@ -102,6 +108,32 @@ describe(FilesOperations.name, () => {
     expect(filesMethods).toBeDefined()
     expect(spacesManager).toBeDefined()
     expect(userTest).toBeDefined()
+  })
+
+  it('waits for the multipart parts limit response before closing a connection past the discard limit', async () => {
+    const socket = Object.assign(new EventEmitter(), { destroyed: false, end: vi.fn(), destroy: vi.fn() })
+    const raw = Object.assign(new PassThrough(), { httpVersionMajor: 1, headers: { 'transfer-encoding': 'chunked' }, socket })
+    const response = new Writable({ autoDestroy: false })
+    const req = { raw, user: userTest, space: spaceEnv, isMultipart: () => true } as unknown as FastifySpaceRequest
+    const res = { raw: response } as unknown as FastifyReply
+    filesManager.saveMultipart.mockRejectedValueOnce(maxMultipartPartsExceededError())
+
+    try {
+      await expect(filesMethods.upload(req, res)).rejects.toMatchObject({ status: HttpStatus.PAYLOAD_TOO_LARGE })
+
+      const received = once(raw, 'data')
+      raw.write(Buffer.alloc(2 * 1024 * 1024 + 1))
+      await received
+
+      expect(socket.end).not.toHaveBeenCalled()
+      const replyFinished = once(response, 'finish')
+      response.end()
+      await replyFinished
+      expect(socket.end).toHaveBeenCalledOnce()
+    } finally {
+      socket.emit('close')
+      raw.destroy()
+    }
   })
 
   it('should validate the target before returning its properties and permissions', async () => {

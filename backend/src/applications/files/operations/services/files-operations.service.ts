@@ -26,6 +26,7 @@ import type { FileLockProps, FilePropsWithPermissions } from '../../core/interfa
 import type { FileThumbnail } from '../../core/interfaces/file-thumbnail.interface.js'
 import { FileError } from '../../core/models/file-error.js'
 import { LockConflict } from '../../locks/models/file-lock-error.js'
+import { discardRejectedUploadBody } from '../../core/utils/discard-upload-body.js'
 import { checkFileName, dirName, fileName, getMimeType, isPathExists, isPathInside, isPathIsDir, sanitizeName } from '../../core/utils/files.js'
 import { SendFile } from '../../core/utils/send-file.js'
 import { FilesManager } from '../../core/services/files-manager.service.js'
@@ -53,7 +54,8 @@ export class FilesOperations {
     try {
       await this.filesManager.saveMultipart(req.user, req.space, req)
     } catch (e) {
-      this.handleError(req.space, FILE_OPERATION.UPLOAD, e, undefined, res)
+      if (req.isMultipart()) discardRejectedUploadBody(req.raw, res.raw)
+      this.handleError(req.space, FILE_OPERATION.UPLOAD, e)
     }
   }
 
@@ -217,18 +219,11 @@ export class FilesOperations {
       await this.filesManager.copyMove(user, space, dstSpace, isMove, copyMoveFileDto.overwrite ?? false, false, undefined, signal)
       return { path: dirName(dstUrl), name: fileName(dstUrl), mime: getMimeType(dstSpace.realPath, await isPathIsDir(dstSpace.realPath)) }
     } catch (e) {
-      this.handleError(space, isMove ? FILE_OPERATION.MOVE : FILE_OPERATION.COPY, e, signal, undefined, dstUrl)
+      this.handleError(space, isMove ? FILE_OPERATION.MOVE : FILE_OPERATION.COPY, e, signal, dstUrl)
     }
   }
 
-  private handleError(
-    space: SpaceEnv,
-    action: FILE_OPERATION | string,
-    error: unknown,
-    signal?: AbortSignal,
-    res?: FastifyReply,
-    destinationUrl?: string
-  ): never {
+  private handleError(space: SpaceEnv, action: FILE_OPERATION | string, error: unknown, signal?: AbortSignal, destinationUrl?: string): never {
     if (signal && this.isCancellationError(error, signal)) {
       throw signal.reason
     }
@@ -244,15 +239,6 @@ export class FilesOperations {
     if (normalizedError instanceof LockConflict) {
       throw new HttpException('The file is locked', HttpStatus.LOCKED)
     } else if (normalizedError instanceof FileError) {
-      // A quota or size limit may reject a multipart upload before its body is fully consumed.
-      // Mark the HTTP/1 connection as non-reusable instead of draining the remaining payload.
-      if (
-        res &&
-        res.request.raw.httpVersionMajor === 1 &&
-        (normalizedError.httpCode === HttpStatus.INSUFFICIENT_STORAGE || normalizedError.httpCode === HttpStatus.PAYLOAD_TOO_LARGE)
-      ) {
-        void res.header('Connection', 'close')
-      }
       throw new HttpException(errorMsg, normalizedError.httpCode)
     }
     if (normalizedError instanceof HttpException) throw normalizedError

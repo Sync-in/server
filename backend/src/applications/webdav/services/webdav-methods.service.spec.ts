@@ -935,7 +935,6 @@ describe('WebDAVMethods', () => {
 
       expect(res.statusCode).toBe(HttpStatus.INSUFFICIENT_STORAGE)
       expect(res.body).toBe(FILE_ERROR.STORAGE_QUOTA_EXCEEDED)
-      expect(res.headers.connection).toBe('close')
       if (contentLength !== undefined) {
         expect(writeUploadFromStream).not.toHaveBeenCalled()
         expect(filesLockManager.checkConflicts).not.toHaveBeenCalled()
@@ -954,7 +953,6 @@ describe('WebDAVMethods', () => {
 
       expect(res.statusCode).toBe(HttpStatus.PAYLOAD_TOO_LARGE)
       expect(res.body).toBe(FILE_ERROR.MAX_FILE_SIZE_EXCEEDED)
-      expect(res.headers.connection).toBe('close')
       expect(writeUploadFromStream).not.toHaveBeenCalled()
       expect(filesLockManager.checkConflicts).not.toHaveBeenCalled()
     })

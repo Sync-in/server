@@ -14,7 +14,7 @@ import { currentTimeStamp, encodeUrl } from '../../../common/shared.js'
 import { configuration } from '../../../configuration/config.environment.js'
 import { toErrorLog } from '../../../infrastructure/errors.js'
 import { isRetryableConnectionError } from '../../../infrastructure/utils.js'
-import { HTTP_METHOD, HTTP_VERSION } from '../../applications.constants.js'
+import { HTTP_VERSION } from '../../applications.constants.js'
 import { FILE_OPERATION } from '../../files/core/constants/operations.js'
 import { FileEvent } from '../../files/core/events/file-events.js'
 import type { FileDBProps } from '../../files/core/interfaces/file-db-props.interface.js'
@@ -622,15 +622,7 @@ export class WebDAVMethods {
     if (error instanceof LockConflict) {
       return DAV_ERROR_RES(HttpStatus.LOCKED, PRECONDITION.LOCK_CONFLICT, res, error.lock.options?.lockRoot || error.lock.dbFilePath)
     } else if (error instanceof FileError) {
-      // A quota or size limit may reject a PUT before its body is fully consumed.
-      // Mark the HTTP/1 connection as non-reusable instead of draining the remaining payload.
-      const reply =
-        req.method === HTTP_METHOD.PUT &&
-        req.raw.httpVersionMajor === 1 &&
-        (error.httpCode === HttpStatus.INSUFFICIENT_STORAGE || error.httpCode === HttpStatus.PAYLOAD_TOO_LARGE)
-          ? res.header('Connection', 'close')
-          : res
-      return reply.status(error.httpCode).send(errorMsg)
+      return res.status(error.httpCode).send(errorMsg)
     }
     if (error instanceof HttpException) throw error
     if (isRetryableConnectionError(error)) {

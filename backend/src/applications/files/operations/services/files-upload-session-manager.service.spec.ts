@@ -143,7 +143,6 @@ describe(FilesUploadSessionManager.name, () => {
     await expect(manager.writeUploadSessionChunk(req, crypto.randomUUID(), offsetReply)).rejects.toBe(offsetError)
     expect(offsetReply.header).toHaveBeenCalledWith(FILE_UPLOAD_SESSION_HEADER.OFFSET, '2')
     expect(offsetReply.header).toHaveBeenCalledWith(FILE_UPLOAD_SESSION_HEADER.VALIDATED_OFFSET, '1')
-    expect(offsetReply.header).toHaveBeenCalledWith('Connection', 'close')
 
     const lockedReply = makeReply()
     const lockedError = new HttpException('Upload session is busy', HttpStatus.LOCKED)
