@@ -34,6 +34,7 @@
     "@fastify/cookie": "^11.0.2",
     "@fastify/helmet": "^13.0.2",
     "@fastify/multipart": "^10.0.0",
+    "@fastify/proxy-addr": "^5.1.3",
     "@fastify/send": "^4.1.0",
     "@fastify/static": "^10.1.3",
     "@knaadh/nestjs-drizzle-mysql2": "^1.2.0",

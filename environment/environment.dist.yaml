@@ -15,10 +15,10 @@ server:
   # workers: `auto` or `0` (use all cpus) | number of CPUs to use
   # default: 1
   workers: 1
-  # trust proxy: `true` (trust all proxies) | `false` | `127.0.0.1,192.168.1.1/24`
-  # legacy numeric values >= 1 are treated as `true` for compatibility
-  # default: true
-  trustProxy: true
+  # Use `true` to trust all proxies, `false` to disable proxy trust, or a comma-separated list of IP addresses and CIDR ranges.
+  # By default, loopback and private network ranges are trusted.
+  # If clients on private networks can reach the server directly, list only the reverse proxy addresses.
+  trustProxy: '127.0.0.0/8,::1/128,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7'
   # restartOnFailure: automatically restart workers if they are killed or die
   # default: `true`
   restartOnFailure: true

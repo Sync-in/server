@@ -15,7 +15,7 @@ import { DB_CHARSET } from '../infrastructure/database/constants.js'
 import { MailerConfigSchema } from '../infrastructure/mailer/mailer.config.js'
 import { LoggerConfigSchema } from '../infrastructure/logger/logger.config.js'
 import { WebSocketConfigSchema } from '../infrastructure/websocket/web-socket.config.js'
-import { DEFAULT_LOG_FILE_PATH } from './config.constants.js'
+import { DEFAULT_LOG_FILE_PATH, DEFAULT_TRUST_PROXY } from './config.constants.js'
 import { GlobalConfigSchema } from './config.validation.js'
 
 const filePaths = {
@@ -55,7 +55,14 @@ describe('configuration contracts', () => {
     const config = GlobalConfigSchema.parse(minimalConfiguration())
 
     expect(config).toMatchObject({
-      server: { encryptionKey: 'encryption-key', host: '0.0.0.0', port: 8080, workers: 1, trustProxy: true, restartOnFailure: true },
+      server: {
+        encryptionKey: 'encryption-key',
+        host: '0.0.0.0',
+        port: 8080,
+        workers: 1,
+        trustProxy: DEFAULT_TRUST_PROXY,
+        restartOnFailure: true
+      },
       logger: { level: 'info', stdout: true, colorize: true, filePath: DEFAULT_LOG_FILE_PATH, jsonOutput: false },
       mysql: { url: `mysql://localhost/sync-in?charset=${DB_CHARSET}`, logQueries: false },
       cache: { adapter: 'mysql', ttl: 60, redis: 'redis://127.0.0.1:6379' },

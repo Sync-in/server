@@ -1,10 +1,17 @@
-import { Socket } from 'socket.io'
+import proxyAddr from '@fastify/proxy-addr'
+import type { Socket } from 'socket.io'
 import { configuration } from '../../configuration/config.environment.js'
 
+const trustedProxies =
+  typeof configuration.server.trustProxy === 'string' && configuration.server.trustProxy
+    ? configuration.server.trustProxy.split(',').map((address) => address.trim())
+    : configuration.server.trustProxy
+const trustProxy = trustedProxies === true ? () => true : proxyAddr.compile(trustedProxies || [])
+
 export function getClientAddress(socket: Socket) {
-  return (
-    (configuration.server.trustProxy ? socket.handshake.headers['x-forwarded-for']?.toString().split(',')[0] : undefined) || // via proxy
-    socket.handshake.address || // fallback
-    socket.conn.remoteAddress // fallback (IPv6)
-  )
+  if (configuration.server.trustProxy && socket.request?.socket?.remoteAddress) {
+    return proxyAddr(socket.request, trustProxy)
+  }
+
+  return socket.handshake.address || socket.conn.remoteAddress
 }

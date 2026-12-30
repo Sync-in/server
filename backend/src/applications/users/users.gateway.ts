@@ -14,7 +14,6 @@ import type { JwtIdentityPayload } from '../../authentication/interfaces/jwt-pay
 import { sleep } from '../../common/functions.js'
 import { GetWsUser } from '../../infrastructure/websocket/decorators/web-socket-user.decorator.js'
 import { AuthenticatedSocketIO } from '../../infrastructure/websocket/interfaces/auth-socket-io.interface.js'
-import { getClientAddress } from '../../infrastructure/websocket/utils.js'
 import { USER_ONLINE_STATUS } from './constants/user.js'
 import { USER_ROOM_PREFIX, USERS_WS } from './constants/websocket.js'
 import {
@@ -55,7 +54,7 @@ export class WebSocketUsers implements BeforeApplicationShutdown, OnGatewayInit,
     this.sendAllOnlineUsers(socket.user.id).catch((e: Error) => this.logger.error({ tag: this.handleConnection.name, msg: toErrorMessage(e) }))
     this.logger.log({
       tag: this.handleConnection.name,
-      msg: `Connected: *${socket.user.login}* (${socket.user.id}) [${socket.id}] ${getClientAddress(socket)} ${socket.handshake.headers['user-agent']}`
+      msg: `Connected: *${socket.user.login}* (${socket.user.id}) [${socket.id}] ${socket.clientAddress} ${socket.handshake.headers['user-agent']}`
     })
   }
 
@@ -65,7 +64,7 @@ export class WebSocketUsers implements BeforeApplicationShutdown, OnGatewayInit,
     this.sendOfflineUser(socket.user.id).catch((e: Error) => this.logger.error({ tag: this.handleDisconnect.name, msg: toErrorMessage(e) }))
     this.logger.log({
       tag: this.handleDisconnect.name,
-      msg: `Disconnected: *${socket.user.login}* (${socket.user.id}) [${socket.id}] ${getClientAddress(socket)} ${socket.handshake.headers['user-agent']}`
+      msg: `Disconnected: *${socket.user.login}* (${socket.user.id}) [${socket.id}] ${socket.clientAddress} ${socket.handshake.headers['user-agent']}`
     })
   }
 

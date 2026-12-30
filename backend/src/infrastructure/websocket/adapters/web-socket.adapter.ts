@@ -16,6 +16,7 @@ import { type JwtPayload } from '../../../authentication/interfaces/jwt-payload.
 import { TOKEN_TYPE } from '../../../authentication/interfaces/token.interface.js'
 import { toErrorMessage } from '../../../common/errors.js'
 import { configuration } from '../../../configuration/config.environment.js'
+import type { SocketWithClientAddress } from '../interfaces/auth-socket-io.interface.js'
 import { getClientAddress } from '../utils.js'
 import { ClusterAdapter } from './cluster.adapter.js'
 import { RedisAdapter } from './redis.adapter.js'
@@ -85,7 +86,8 @@ export class WebSocketAdapter extends IoAdapter {
     }
   }
 
-  private async authenticateSocket(socket: Socket, next: (err?: Error) => void) {
+  private async authenticateSocket(client: Socket, next: (err?: Error) => void) {
+    const socket = Object.assign(client, { clientAddress: getClientAddress(client) })
     const cookies = socket.request.headers.cookie ? this.fastify.parseCookie(socket.request.headers.cookie) : {}
     // A tab's link context takes precedence even when the handshake also carries an account cookie.
     if (socket.handshake.query?.[LINK_CONTEXT_PARAMETER] !== undefined) {
@@ -134,7 +136,7 @@ export class WebSocketAdapter extends IoAdapter {
     this.connectSocket(socket, user, payload.exp, next)
   }
 
-  private connectSocket(socket: Socket, user: UserModel, expiresAt: number, next: (err?: Error) => void) {
+  private connectSocket(socket: SocketWithClientAddress, user: UserModel, expiresAt: number, next: (err?: Error) => void) {
     const tokenExpiresAt = expiresAt * 1000
     if (!Number.isFinite(tokenExpiresAt) || tokenExpiresAt <= Date.now()) {
       this.onAuthError('Invalid token expiration', socket, next)
@@ -154,9 +156,9 @@ export class WebSocketAdapter extends IoAdapter {
     next()
   }
 
-  private onAuthError(error: string, socket: Socket, next: (err?: Error) => void) {
+  private onAuthError(error: string, socket: SocketWithClientAddress, next: (err?: Error) => void) {
     this.logger.warn(
-      `${toErrorMessage(error)} - ${getClientAddress(socket)} ${socket.id} ${socket.handshake.url} ${socket.handshake.headers['user-agent']}`
+      `${toErrorMessage(error)} - ${socket.clientAddress} ${socket.id} ${socket.handshake.url} ${socket.handshake.headers['user-agent']}`
     )
     next(new WsException('Unauthorized'))
   }

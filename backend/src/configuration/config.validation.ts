@@ -7,6 +7,7 @@ import { MySQLConfigSchema } from '../infrastructure/database/database.config.js
 import { LoggerConfigSchema } from '../infrastructure/logger/logger.config.js'
 import { MailerConfigSchema } from '../infrastructure/mailer/mailer.config.js'
 import { WebSocketConfigSchema } from '../infrastructure/websocket/web-socket.config.js'
+import { DEFAULT_TRUST_PROXY } from './config.constants.js'
 import { encryptionKeySchema, httpBaseUrlSchema } from './config.schema.js'
 
 export type GlobalConfig = z.output<typeof GlobalConfigSchema>
@@ -22,8 +23,9 @@ export const ServerConfigSchema = z.looseObject({
   workers: z
     .preprocess((value) => (value === 0 || value === 'auto' ? cpus().length : Math.max(Number(value), 1)), z.number().int().min(1))
     .default(1),
-  // Preserve permissive proxy settings and deprecated numeric hop counts.
-  trustProxy: z.preprocess((value) => (typeof value === 'number' ? value >= 1 : value), z.custom<boolean | string>()).default(true),
+  trustProxy: z
+    .custom<boolean | string>((value) => typeof value !== 'number', 'Use true, false or a list of trusted proxy IPs or CIDRs instead of a number')
+    .default(DEFAULT_TRUST_PROXY),
   restartOnFailure: z.boolean().default(true)
 })
 
