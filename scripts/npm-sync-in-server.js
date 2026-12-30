@@ -18,8 +18,6 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 
-const [nodeMajorVersion, nodeMinorVersion] = process.versions.node.split('.').map((num) => parseInt(num, 10))
-
 // Paths relative to this script
 const PKILL_GRACEFUL_TIMEOUT = 10000 // 10s timeout
 const ROOT_DIR = path.dirname(fileURLToPath(import.meta.url))
@@ -304,8 +302,8 @@ function waitForProcessExit(pid) {
 
 ;(function main() {
   // Ensure Nodejs.version
-  if (nodeMajorVersion < 22 || (nodeMajorVersion === 22 && nodeMinorVersion < 12)) {
-    console.error(`❌ Sync-in Server requires Node.js >= 22.12.0. Detected version: ${process.versions.node}`)
+  if (Number.parseInt(process.versions.node, 10) < 24) {
+    console.error(`❌ Sync-in Server requires Node.js >= 24.0.0. Detected version: ${process.versions.node}`)
     process.exit(1)
   }
   // Ensure CLI isn’t run on Windows
