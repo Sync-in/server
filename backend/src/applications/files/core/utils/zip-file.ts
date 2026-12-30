@@ -1,8 +1,8 @@
-import { BlobReader, ZipWriter } from '@zip.js/zip.js'
-import { createWriteStream, openAsBlob, type Stats } from 'node:fs'
+import { ZipWriter } from '@zip.js/zip.js'
+import { createReadStream, createWriteStream, type Stats } from 'node:fs'
 import { lstat, opendir } from 'node:fs/promises'
 import path from 'node:path'
-import { Writable } from 'node:stream'
+import { Readable, Writable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { toErrorMessage } from '../../../../common/errors.js'
 import { DEFAULT_HIGH_WATER_MARK } from '../constants/files.js'
@@ -66,7 +66,17 @@ async function addPath(archive: ZipWriter<unknown>, root: ZipRoot, realPath: str
     throw new Error(`Unsupported ZIP entry type: ${realPath}`)
   }
 
-  await archive.add(archivePath, new BlobReader(await openAsBlob(realPath)), entryOptions)
+  const input = createReadStream(realPath, { highWaterMark: DEFAULT_HIGH_WATER_MARK, signal })
+  try {
+    // Node and zip.js use different TypeScript declarations for the same Web stream.
+    const readable = Readable.toWeb(input, { strategy: { highWaterMark: 0 } }) as ReadableStream<Uint8Array>
+    await archive.add(archivePath, readable, {
+      ...entryOptions,
+      uncompressedSize: stats.size
+    })
+  } finally {
+    input.destroy()
+  }
 }
 
 export async function createZip(

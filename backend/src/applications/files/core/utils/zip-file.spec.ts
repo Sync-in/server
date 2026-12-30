@@ -1,6 +1,6 @@
 import { BlobReader, type FileEntry, Uint8ArrayWriter, ZipReader } from '@zip.js/zip.js'
 import { openAsBlob } from 'node:fs'
-import { link, mkdir, mkdtemp, rm, symlink, truncate, writeFile } from 'node:fs/promises'
+import { link, lstat, mkdir, mkdtemp, readFile, rm, symlink, truncate, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { createZip } from './zip-file.js'
@@ -8,6 +8,13 @@ import { createZip } from './zip-file.js'
 const DEFAULT_TEST_FILE_SIZE = 8 * 1024 * 1024
 const UNIX_FILE_TYPE_MASK = 0o170000
 const UNIX_REGULAR_FILE = 0o100000
+const ZIP_LOCAL_VERSION_OFFSET = 4
+const ZIP64_VERSION = 45
+
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const fs = await importOriginal<typeof import('node:fs/promises')>()
+  return { ...fs, lstat: vi.fn(fs.lstat) }
+})
 
 interface ArchiveEntry {
   compressionMethod: number
@@ -54,6 +61,29 @@ describe(createZip.name, () => {
     await createZip(archivePath, [{ path: path.join(directory, 'file.txt'), name: 'file.txt' }], false)
 
     expect(await readArchiveEntries()).toEqual([expect.objectContaining({ compressionMethod: 0, path: 'file.txt' })])
+    expect((await readFile(archivePath)).readUInt16LE(ZIP_LOCAL_VERSION_OFFSET)).toBeLessThan(ZIP64_VERSION)
+  })
+
+  it('uses the filesystem size to select ZIP64 before reading file data', async () => {
+    const sourceFile = path.join(sourceDir, 'large.bin')
+    await writeFile(sourceFile, 'content')
+    const stats = await lstat(sourceFile)
+    // Exercise the local ZIP64 header without streaming a multi-gigabyte fixture.
+    stats.size = 5 * 1024 ** 3
+    vi.mocked(lstat).mockResolvedValueOnce(stats)
+
+    await createZip(archivePath, [{ path: sourceFile, name: 'large.bin' }], true)
+
+    expect((await readFile(archivePath)).readUInt16LE(ZIP_LOCAL_VERSION_OFFSET)).toBe(ZIP64_VERSION)
+  })
+
+  it('archives an empty file without compression', async () => {
+    const sourceFile = path.join(sourceDir, 'empty.txt')
+    await writeFile(sourceFile, '')
+
+    await createZip(archivePath, [{ path: sourceFile, name: 'empty.txt' }], false)
+
+    expect(await readArchiveEntries()).toEqual([expect.objectContaining({ compressionMethod: 0, content: Buffer.alloc(0), path: 'empty.txt' })])
   })
 
   it('rejects symbolic links', async () => {
