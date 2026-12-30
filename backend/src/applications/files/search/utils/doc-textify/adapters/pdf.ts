@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import sharp from 'sharp'
-import { extractImages, getDocumentProxy } from 'unpdf'
+import { type ExtractedImage, extractImages, getDocumentProxy } from 'unpdf'
 import type { DocTextifyOCRWorkerLike, DocTextifyOptions } from '../interfaces/doc-textify.interfaces.js'
 
 const ignorePdfBadFormat = new Set([0x0000, 0x0001])
@@ -9,8 +9,6 @@ interface TextItem {
   str: string
   transform: [number, number, number, number, number, number]
 }
-
-type ExtractedImages = Awaited<ReturnType<typeof extractImages>>
 
 function isTextItem(item: unknown): item is TextItem {
   return (
@@ -23,7 +21,7 @@ function isTextItem(item: unknown): item is TextItem {
   )
 }
 
-function shouldOcrImage(image: { width: number; height: number; channels: number }): boolean {
+function shouldOcrImage(image: ExtractedImage): boolean {
   const { width, height } = image
 
   // too small for OCR
@@ -60,7 +58,7 @@ function extractText(items: unknown[], newlineDelimiter: string): string {
   return fragments.join('')
 }
 
-async function extractTextFromImages(images: ExtractedImages, options: DocTextifyOptions, pageRotation = 0): Promise<string[]> {
+async function extractTextFromImages(images: ExtractedImage[], options: DocTextifyOptions, pageRotation = 0): Promise<string[]> {
   const contents: string[] = []
   const worker: DocTextifyOCRWorkerLike | null | undefined = options.ocrWorker
 
@@ -76,13 +74,9 @@ async function extractTextFromImages(images: ExtractedImages, options: DocTextif
         raw: {
           width: image.width,
           height: image.height,
-          channels: image.channels
+          channels: 4
         }
-      })
-
-      if (image.channels === 4) {
-        imageProcessor = imageProcessor.flatten({ background: '#ffffff' })
-      }
+      }).flatten({ background: '#ffffff' })
 
       if (pageRotation) {
         imageProcessor = imageProcessor.rotate(pageRotation)
@@ -145,9 +139,9 @@ export async function parsePdf(filePath: string, options: DocTextifyOptions): Pr
         if (!canUseOcr) {
           continue
         }
-        let images: ExtractedImages = []
+        let images: ExtractedImage[] = []
         try {
-          images = await extractImages(doc, pageNum)
+          images = await extractImages(doc, pageNum, { format: 'rgba' })
         } catch {
           // ignore image extraction error for this page
         }
