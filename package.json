@@ -105,7 +105,6 @@
   "devDependencies": {
     "commit-and-tag-version": "^13.1.0",
     "husky": "^9.1.7",
-    "noop3": "^1000.0.0",
     "prettier": "^3.8.3"
   },
   "overrides": {
