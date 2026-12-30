@@ -23,15 +23,15 @@ const [nodeMajorVersion, nodeMinorVersion] = process.versions.node.split('.').ma
 // Paths relative to this script
 const PKILL_GRACEFUL_TIMEOUT = 10000 // 10s timeout
 const ROOT_DIR = path.dirname(fileURLToPath(import.meta.url))
-const CREATE_USER_SCRIPT = path.join(ROOT_DIR, 'server', 'infrastructure', 'database', 'scripts', 'create-user.js')
+const CREATE_USER_SCRIPT = path.join(ROOT_DIR, 'server', 'scripts', 'create-user.js')
 const SERVER_ENTRY = path.join(ROOT_DIR, 'server', 'main.js')
 const ENV_DIST_FILE = path.join(ROOT_DIR, 'environment', 'environment.dist.yaml')
 const ENV_DIST_MIN_FILE = path.join(ROOT_DIR, 'environment', 'environment.dist.min.yaml')
 const USER_DIST_FILE = path.join(ROOT_DIR, '../../../environment.yaml')
 const PID_FILE = path.join(ROOT_DIR, 'server.pid')
 const LOG_FILE = path.join(ROOT_DIR, '../../../logs/server.log')
-const MIGRATE_DB_SCRIPT = path.join(ROOT_DIR, 'server', 'infrastructure', 'database', 'scripts', 'migrate.js')
-const ENCRYPT_2FA_SECRETS_SCRIPT = path.join(ROOT_DIR, 'server', 'infrastructure', 'database', 'scripts', 'encrypt-2fa-secrets.js')
+const MIGRATE_DB_SCRIPT = path.join(ROOT_DIR, 'server', 'scripts', 'migrate.js')
+const ENCRYPT_2FA_SECRETS_SCRIPT = path.join(ROOT_DIR, 'server', 'scripts', 'encrypt-2fa-secrets.js')
 
 function printHelp() {
   console.log(`

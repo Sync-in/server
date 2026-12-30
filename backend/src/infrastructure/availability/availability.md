@@ -40,7 +40,7 @@ Both endpoints are unauthenticated, bypass `AvailabilityGuard`, return `Cache-Co
 
 ## Docker health checks
 
-The Sync-in container image runs the compiled `server/infrastructure/availability/scripts/check-health.js` script, which sends a `GET` request to
+The Sync-in container image runs the compiled `server/scripts/check-health.js` script, which sends a `GET` request to
 `/healthz/ready`. By default, the check runs inside the container against `http://127.0.0.1:8080/healthz/ready`, so it is independent of the published
 host port and Docker Compose DNS. The target can be overridden with the `SYNC_IN_HEALTHCHECK_URL` container environment variable.
 

@@ -11,7 +11,7 @@ if [ "${SKIP_INIT}" != "true" ]; then
       while [ $COUNT -lt $MAX_RETRIES ]; do
         COUNT=$((COUNT+1))
         echo "Database connection attempt ${COUNT}/${MAX_RETRIES}..."
-        if OUTPUT=$(node server/infrastructure/database/scripts/check-db.js 2>&1); then
+        if OUTPUT=$(node server/scripts/check-db.js 2>&1); then
           CONNECTED=true
           break
         else
@@ -32,7 +32,7 @@ if [ "${SKIP_INIT}" != "true" ]; then
       fi
 
       # migrate database
-      if ! node server/infrastructure/database/scripts/migrate.js; then
+      if ! node server/scripts/migrate.js; then
         echo "Error: unable to migrate database schema !" >&2
         exit 1
       fi
@@ -40,7 +40,7 @@ if [ "${SKIP_INIT}" != "true" ]; then
       if [ "${INIT_ADMIN+x}" ]; then
         echo "INIT_ADMIN invoked"
         # create an administrator account if one doesn’t already exist, using the supplied login and password when provided
-        if ! node server/infrastructure/database/scripts/create-user.js --role admin --login "${INIT_ADMIN_LOGIN}" --password "${INIT_ADMIN_PASSWORD}"; then
+        if ! node server/scripts/create-user.js --role admin --login "${INIT_ADMIN_LOGIN}" --password "${INIT_ADMIN_PASSWORD}"; then
           echo "Error: unable to create administrator !" >&2
           exit 1
         fi

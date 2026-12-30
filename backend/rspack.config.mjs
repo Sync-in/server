@@ -4,11 +4,11 @@ import nodeExternals from 'webpack-node-externals'
 export default (config) => ({
   entry: {
     main: config.entry,
-    'infrastructure/database/scripts/migrate': resolve(import.meta.dirname, 'src/infrastructure/database/scripts/migrate.ts'),
-    'infrastructure/database/scripts/encrypt-2fa-secrets': resolve(import.meta.dirname, 'src/infrastructure/database/scripts/encrypt-2fa-secrets.ts'),
-    'infrastructure/database/scripts/check-db': resolve(import.meta.dirname, 'src/infrastructure/database/scripts/check-db.ts'),
-    'infrastructure/database/scripts/create-user': resolve(import.meta.dirname, 'src/infrastructure/database/scripts/create-user.ts'),
-    'infrastructure/availability/scripts/check-health': resolve(import.meta.dirname, 'src/infrastructure/availability/scripts/check-health.ts')
+    'scripts/migrate': resolve(import.meta.dirname, 'src/infrastructure/database/scripts/migrate.ts'),
+    'scripts/encrypt-2fa-secrets': resolve(import.meta.dirname, 'src/infrastructure/database/scripts/encrypt-2fa-secrets.ts'),
+    'scripts/check-db': resolve(import.meta.dirname, 'src/infrastructure/database/scripts/check-db.ts'),
+    'scripts/create-user': resolve(import.meta.dirname, 'src/infrastructure/database/scripts/create-user.ts'),
+    'scripts/check-health': resolve(import.meta.dirname, 'src/infrastructure/availability/scripts/check-health.ts')
   },
   output: {
     ...config.output,

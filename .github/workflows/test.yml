@@ -83,7 +83,7 @@ jobs:
       - name: Apply migrations and create Sync-in test user
         run: |
           npm -w backend run db:migrate
-          node dist/server/infrastructure/database/scripts/create-user.js \
+          node dist/server/scripts/create-user.js \
             --login sync-in --password password --permissions personal_space,webdav_access
 
       - name: Run backend e2e tests

@@ -107,7 +107,7 @@ npm -w backend run build
 
 ```
 npx drizzle-kit migrate --config=backend/src/infrastructure/database/configuration.ts
-node dist/server/infrastructure/database/scripts/create-user.js --role admin --login admin --password admin
+node dist/server/scripts/create-user.js --role admin --login admin --password admin
 ```
 
 ### Build the frontend (dev mode)
