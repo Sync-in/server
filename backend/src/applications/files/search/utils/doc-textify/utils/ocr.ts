@@ -96,7 +96,8 @@ export class OCRManager {
       }
     })
     await worker.setParameters({
-      user_defined_dpi: this.ocrUserDefinedDpi
+      user_defined_dpi: this.ocrUserDefinedDpi,
+      debug_file: '/dev/null'
     })
     return worker
   }

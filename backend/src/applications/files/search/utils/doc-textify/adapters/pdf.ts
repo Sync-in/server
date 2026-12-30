@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises'
 import sharp from 'sharp'
 import { type ExtractedImage, extractImages, getDocumentProxy } from 'unpdf'
+import { regExpLetterOrNumber } from '../../../../../../common/shared.js'
 import type { DocTextifyOCRWorkerLike, DocTextifyOptions } from '../interfaces/doc-textify.interfaces.js'
 
 const ignorePdfBadFormat = new Set([0x0000, 0x0001])
@@ -131,7 +132,7 @@ export async function parsePdf(filePath: string, options: DocTextifyOptions): Pr
         } catch {
           // ignore text extraction error and fallback to image OCR when possible
         }
-        const pageHasText = pageText.length > 1
+        const pageHasText = pageText.length > 1 || regExpLetterOrNumber.test(pageText)
         if (pageHasText) {
           contents.push(pageText)
           continue

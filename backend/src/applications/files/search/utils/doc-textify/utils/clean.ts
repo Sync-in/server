@@ -1,10 +1,10 @@
+import { regExpLetterOrNumber } from '../../../../../../common/shared.js'
 import { DocTextifyOptions } from '../interfaces/doc-textify.interfaces.js'
 
-const regexAlphanumeric = /[a-zA-Z0-9]/
 const regexpLinesAndTabs = /\r?\n|\r|\t|\u00A0/g
 
 export function cleanContent(content: string, options: DocTextifyOptions) {
-  if (!content || content.length <= options.minCharsToExtract) {
+  if (!content || (content.length <= options.minCharsToExtract && !regExpLetterOrNumber.test(content))) {
     return ''
   }
 
@@ -14,7 +14,7 @@ export function cleanContent(content: string, options: DocTextifyOptions) {
   for (let i = 1; i < content.length; i++) {
     const currentChar = content[i]
 
-    if (!regexAlphanumeric.test(currentChar) && currentChar === prevChar) {
+    if (currentChar === prevChar && !regExpLetterOrNumber.test(currentChar)) {
       continue
     }
 
