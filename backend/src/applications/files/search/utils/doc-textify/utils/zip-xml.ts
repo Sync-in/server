@@ -1,6 +1,6 @@
 import { BlobReader, type FileEntry, ZipReader } from '@zip.js/zip.js'
 import { openAsBlob } from 'node:fs'
-import sax, { type SAXStream } from 'sax'
+import { SAXStream } from 'sax'
 
 type EntrySelector<Context> = (entryPath: string) => Context | undefined
 type ParserSetup<Context> = (parser: SAXStream, context: Context) => void
@@ -28,38 +28,22 @@ export function collectElementText(parser: SAXStream, elementNames: string | rea
   let buffer: string | undefined
   const matches = Array.isArray(elementNames) ? (name: string) => elementNames.includes(name) : (name: string) => name === elementNames
 
-  parser.on('opentag', (node) => {
+  parser.onopentag = (node) => {
     if (matches(node.name)) buffer = ''
-  })
-  parser.on('text', (text) => {
+  }
+  parser.ontext = (text) => {
     if (buffer !== undefined) buffer += text
-  })
-  parser.on('closetag', (name) => {
+  }
+  parser.onclosetag = (name) => {
     if (buffer !== undefined && matches(name)) {
       onText(buffer)
       buffer = undefined
     }
-  })
+  }
 }
 
 async function parseXmlEntry<Context>(entry: FileEntry, context: Context, setupParser: ParserSetup<Context>): Promise<void> {
-  const parser = sax.createStream(true)
-  let parseError: Error | undefined
+  const parser = new SAXStream(true)
   setupParser(parser, context)
-  parser.on('error', (error) => {
-    parseError = error
-  })
-
-  await entry.getData(
-    new WritableStream<Uint8Array>({
-      write(chunk) {
-        parser.write(Buffer.from(chunk.buffer, chunk.byteOffset, chunk.byteLength))
-        if (parseError) throw parseError
-      },
-      close() {
-        parser.end()
-        if (parseError) throw parseError
-      }
-    })
-  )
+  await entry.getData(parser)
 }
