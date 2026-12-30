@@ -9,7 +9,7 @@ The current implementation supports:
 - six-digit TOTP codes;
 - QR-code setup from an `otpauth://` URL;
 - pending setup secrets cached for five minutes;
-- optional encryption of stored TOTP secrets and recovery codes with `auth.encryptionKey`;
+- encryption of stored TOTP secrets and recovery codes with `server.encryptionKey`;
 - five single-use recovery codes generated when TOTP is enabled;
 - browser login verification through a temporary 2FA cookie;
 - bearer-token issuance with TOTP verification through a request header;
@@ -164,15 +164,14 @@ operation and returns `Incorrect code or password`.
 
 ## Secret storage
 
-If `auth.encryptionKey` is configured, Sync-in encrypts:
+Sync-in uses the required `server.encryptionKey` to encrypt the following values.
 
 - pending setup secrets before storing them in cache;
 - persisted `twoFaSecret` values;
 - persisted recovery codes.
 
-If `auth.encryptionKey` is not configured, these values are stored as plain secrets in the configured cache or database user secrets.
-
-Changing or removing `auth.encryptionKey` after users enable TOTP makes existing TOTP secrets and recovery codes unreadable.
+The [2FA secret migration script](../../../infrastructure/database/scripts/encrypt-2fa-secrets.ts) encrypts legacy plaintext secrets with
+`--from-plaintext`. The `--rotate` mode prompts for the previous key and re-encrypts the stored secrets with the configured target key.
 
 ## Configuration reference
 
@@ -187,7 +186,7 @@ Changing or removing `auth.encryptionKey` after users enable TOTP makes existing
 
 | Setting                    | Default                           | Description                                                         |
 |----------------------------|-----------------------------------|---------------------------------------------------------------------|
-| `auth.encryptionKey`       | Unset                             | Encrypts user secrets, including TOTP secrets and recovery codes.   |
+| `server.encryptionKey`     | Required                          | Encrypts TOTP secrets and recovery codes.                           |
 | `auth.token.access.secret` | Required                          | Also used as the signing secret for temporary `access_2fa` tokens.  |
 | `auth.token.csrf.secret`   | Derived from refresh token config | Used to sign the CSRF cookie checked during 2FA login verification. |
 
@@ -203,5 +202,4 @@ fixed five-minute expiration.
 - OIDC browser login does not receive an additional Sync-in TOTP challenge after the OIDC callback; MFA for that path is expected to be enforced by
   the identity provider.
 - Enable and disable flows require the current local Sync-in password, even when the current browser session was created by OIDC.
-- TOTP secrets and recovery codes depend on `auth.encryptionKey` when encryption is enabled; changing that key requires a reset of existing user TOTP
-  state.
+- Restart Sync-in with the target encryption key before running the 2FA secret migration script with `--rotate`.

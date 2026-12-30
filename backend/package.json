@@ -22,15 +22,12 @@
     "lint:staged": "git diff --cached --name-only -z --diff-filter=ACM --relative -- . | grep -zE '^(src|apps|libs|test)/.*\\.ts$' | xargs -0 eslint",
     "lint:fix": "eslint \"{src,apps,libs,test}/**/*.ts\" --fix",
     "start": "nest start",
-    "start:debug": "NODE_ENV=development nest start --debug --watch",
     "start:dev": "NODE_ENV=development nest start --watch",
-    "start:prod": "nest build && nest start",
-    "test": "SYNCIN_AUTH_ENCRYPTIONKEY=test-encryption-key SYNCIN_AUTH_TOKEN_ACCESS_SECRET=test-access-secret SYNCIN_AUTH_TOKEN_REFRESH_SECRET=test-refresh-secret NODE_ENV=test vitest run",
-    "test:cov": "NODE_ENV=test vitest run --coverage",
-    "test:debug": "NODE_ENV=test vitest --inspect-brk --inspect --logHeapUsage --no-file-parallelism",
-    "test:e2e": "NODE_ENV=test vitest run --config vitest-e2e.config.mts",
-    "test:e2e:cov": "NODE_ENV=test vitest run --config vitest-e2e.config.mts --coverage",
-    "test:watch": "NODE_ENV=test vitest"
+    "start:debug": "NODE_ENV=development nest start --debug --watch",
+    "test": "SYNCIN_SERVER_ENCRYPTIONKEY=test-encryption-key SYNCIN_AUTH_TOKEN_ACCESS_SECRET=test-access-secret SYNCIN_AUTH_TOKEN_REFRESH_SECRET=test-refresh-secret NODE_ENV=test vitest run",
+    "test:cov": "npm run test -- --coverage",
+    "test:e2e": "npm run test -- --config vitest-e2e.config.mts",
+    "test:e2e:cov": "npm run test:e2e -- --coverage"
   },
   "dependencies": {
     "@eslint-community/regexpp": "^4.12.2",

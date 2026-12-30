@@ -7,6 +7,7 @@
  *  - Checking server status
  *  - Displaying the server version
  *  - Running database migrations
+ *  - Migrating 2FA secrets
  *  - Updating the server version
  *  - Displaying help information
  */
@@ -30,6 +31,7 @@ const USER_DIST_FILE = path.join(ROOT_DIR, '../../../environment.yaml')
 const PID_FILE = path.join(ROOT_DIR, 'server.pid')
 const LOG_FILE = path.join(ROOT_DIR, '../../../logs/server.log')
 const MIGRATE_DB_SCRIPT = path.join(ROOT_DIR, 'server', 'infrastructure', 'database', 'scripts', 'migrate.js')
+const ENCRYPT_2FA_SECRETS_SCRIPT = path.join(ROOT_DIR, 'server', 'infrastructure', 'database', 'scripts', 'encrypt-2fa-secrets.js')
 
 function printHelp() {
   console.log(`
@@ -42,6 +44,8 @@ Available commands:
   status            Show server status (daemon mode only)
   version           Show installed sync-in-server version
   migrate-db        Run database migrations
+  encrypt-2fa-secrets --from-plaintext | --rotate
+                    Encrypt existing 2FA secrets or rotate their encryption key
   create-user       Create a user or administrator in the database
   update            Update the server version
   help              Show this help message
@@ -209,6 +213,14 @@ function migrateDatabase() {
   console.log('✅ Database migrations completed successfully.')
 }
 
+function encryptTwoFactorSecrets(args) {
+  const result = spawnSync(process.execPath, [ENCRYPT_2FA_SECRETS_SCRIPT, ...args], { stdio: 'inherit' })
+  if (result.error) {
+    console.error('❌ Unable to start the 2FA secrets migration.')
+  }
+  process.exitCode = result.status ?? 1
+}
+
 async function updateVersion() {
   const currentPackage = getPackageJson()
   let latestVersion
@@ -323,6 +335,9 @@ function waitForProcessExit(pid) {
       break
     case 'migrate-db':
       migrateDatabase()
+      break
+    case 'encrypt-2fa-secrets':
+      encryptTwoFactorSecrets(args.slice(1))
       break
     case 'create-user':
       createUser(args.slice(1)).catch(console.error)

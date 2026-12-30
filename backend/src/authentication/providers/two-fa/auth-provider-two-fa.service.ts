@@ -32,7 +32,7 @@ export class AuthProvider2FA {
   async initTwoFactor(user: UserModel): Promise<TwoFaSetup> {
     const { secret, qrDataUrl } = this.generateSecretAndQr(user.email)
     // store encrypted secret in cache for 5 minutes
-    await this.cache.set(this.getCacheKey(user.id), this.encryptSecret(secret), 300)
+    await this.cache.set(this.getCacheKey(user.id), encryptSecret(secret, configuration.server.encryptionKey), 300)
     return { secret, qrDataUrl }
   }
 
@@ -57,7 +57,7 @@ export class AuthProvider2FA {
     // store and enable TwoFA & recovery codes
     await this.usersManager.updateSecrets(user.id, {
       twoFaSecret: secret,
-      recoveryCodes: recoveryCodes.map((code) => this.encryptSecret(code))
+      recoveryCodes: recoveryCodes.map((code) => encryptSecret(code, configuration.server.encryptionKey))
     })
     await this.cache.del(cacheKey)
     this.sendEmailNotification(req, ACTION.ADD)
@@ -140,7 +140,7 @@ export class AuthProvider2FA {
     let options: TotpValidateOptions
     let key: string
     try {
-      options = { passcode: code, secret: this.decryptSecret(encryptedSecret), drift: TWO_FA_TOTP_DRIFT }
+      options = { passcode: code, secret: decryptSecret(encryptedSecret, configuration.server.encryptionKey), drift: TWO_FA_TOTP_DRIFT }
       if (!Totp.validate(options)) return auth
       key = genTotpReplayCacheKey(userId, code, options.secret)
     } catch (e) {
@@ -165,7 +165,7 @@ export class AuthProvider2FA {
     try {
       let matchedEncryptedCode: string | undefined
       for (const encCode of encryptedCodes) {
-        const decryptedCode = this.decryptSecret(encCode)
+        const decryptedCode = decryptSecret(encCode, configuration.server.encryptionKey)
         if (code === decryptedCode) {
           matchedEncryptedCode = encCode
           break
@@ -194,20 +194,6 @@ export class AuthProvider2FA {
 
   private getCacheKey(userId: string): string {
     return `${this.cacheKeyPrefix}${userId}`
-  }
-
-  private encryptSecret(secret: string): string {
-    if (configuration.auth.encryptionKey) {
-      return encryptSecret(secret, configuration.auth.encryptionKey)
-    }
-    return secret
-  }
-
-  private decryptSecret(secret: string): string {
-    if (configuration.auth.encryptionKey) {
-      return decryptSecret(secret, configuration.auth.encryptionKey)
-    }
-    return secret
   }
 
   private generateRecoveryCodes(count = 5): string[] {

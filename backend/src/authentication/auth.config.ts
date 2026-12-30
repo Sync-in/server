@@ -52,7 +52,6 @@ const inactiveOIDCConfigSchema = z
   .transform((value) => hydrateAuthProviderOIDCConfig(value) as AuthProviderOIDCConfig)
 
 const authConfigShape = {
-  encryptionKey: z.string().nullish(),
   mfa: AuthMFAConfigSchema.prefault({}),
   cookieSameSite: z.enum(['lax', 'strict']).default('strict'),
   token: AuthTokenConfigSchema

@@ -4,6 +4,7 @@ import { z } from 'zod'
 const MAX_URL_LENGTH = 2084
 const HTTP_AUTHORITY_REGEX = /^https?:\/\/([^/?#]*)/i
 export const nonEmptyStringSchema = z.string().min(1)
+export const encryptionKeySchema = nonEmptyStringSchema.refine((value) => value.trim().length > 0, 'Encryption key must not be blank')
 const httpUrlCandidateSchema = z.url({ protocol: z.regexes.httpProtocol }).max(MAX_URL_LENGTH)
 
 // z.httpUrl validates domains and TLDs but excludes IP hosts accepted by the former IsUrl contract.

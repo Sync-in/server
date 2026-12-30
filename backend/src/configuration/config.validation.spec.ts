@@ -39,6 +39,7 @@ function tokenConfiguration() {
 
 function minimalConfiguration() {
   return {
+    server: { encryptionKey: 'encryption-key' },
     mysql: { url: 'mysql://localhost/sync-in' },
     auth: { provider: AUTH_PROVIDER.MYSQL, token: tokenConfiguration() },
     applications: { files: { ...filePaths } }
@@ -54,7 +55,7 @@ describe('configuration contracts', () => {
     const config = GlobalConfigSchema.parse(minimalConfiguration())
 
     expect(config).toMatchObject({
-      server: { host: '0.0.0.0', port: 8080, workers: 1, trustProxy: true, restartOnFailure: true },
+      server: { encryptionKey: 'encryption-key', host: '0.0.0.0', port: 8080, workers: 1, trustProxy: true, restartOnFailure: true },
       logger: { level: 'info', stdout: true, colorize: true, filePath: DEFAULT_LOG_FILE_PATH, jsonOutput: false },
       mysql: { url: `mysql://localhost/sync-in?charset=${DB_CHARSET}`, logQueries: false },
       cache: { adapter: 'mysql', ttl: 60, redis: 'redis://127.0.0.1:6379' },
@@ -242,9 +243,16 @@ describe('configuration contracts', () => {
     expect(OnlyOfficeConfigSchema.safeParse({ enabled: false, externalServer: 'invalid' }).success).toBe(false)
   })
 
+  it('requires a server encryption key and preserves its exact value', () => {
+    const input = minimalConfiguration()
+    for (const encryptionKey of [undefined, null, '', ' \t ']) {
+      expect(GlobalConfigSchema.safeParse({ ...input, server: { encryptionKey } }).success).toBe(false)
+    }
+    expect(GlobalConfigSchema.parse({ ...input, server: { encryptionKey: ' encryption-key ' } }).server.encryptionKey).toBe(' encryption-key ')
+  })
+
   it('preserves explicit nullish settings instead of replacing them with defaults', () => {
     expect(LoggerConfigSchema.parse({ jsonOutput: null }).jsonOutput).toBeNull()
-    expect(parseAuth({ encryptionKey: null }).encryptionKey).toBeNull()
     expect(AuthProviderLDAPConfigSchema.parse({ ...ldapRequired, tlsOptions: null, options: { autoCreateUser: null } })).toMatchObject({
       tlsOptions: null,
       options: { autoCreateUser: null }
@@ -271,7 +279,7 @@ describe('configuration contracts', () => {
     const config = GlobalConfigSchema.parse({
       ...input,
       customRoot: 'root',
-      server: { customServer: 'server' },
+      server: { ...input.server, customServer: 'server' },
       auth: { ...input.auth, customAuth: 'auth', token: { ...input.auth.token, access: { secret: 'access-secret', customToken: 'token' } } },
       applications: { files: { ...filePaths, contentIndexing: { customIndexing: 'indexing', ocr: { customOCR: 'ocr' } } } }
     })

@@ -2,13 +2,12 @@ server:
   # It will become required in a future major release.
   # e.g.: https://sync-in.domain.com
   publicUrl:
+  # Required. Use a long, randomly generated key to encrypt TOTP secrets and recovery codes.
+  # Use encrypt-2fa-secrets to encrypt legacy secrets or rotate this key.
+  encryptionKey:
 mysql:
   url: 'mysql://root:MySQLRootPassword@localhost:3306/database'
 auth:
-  # Key used to encrypt MFA secrets at rest.
-  # Optional but strongly recommended.
-  # Use a long, randomly generated value and do not change it after enabling MFA.
-  encryptionKey:
   token:
     access:
       # Required. Use a long, randomly generated secret.

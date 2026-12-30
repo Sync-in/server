@@ -7,7 +7,7 @@ import { MySQLConfigSchema } from '../infrastructure/database/database.config.js
 import { LoggerConfigSchema } from '../infrastructure/logger/logger.config.js'
 import { MailerConfigSchema } from '../infrastructure/mailer/mailer.config.js'
 import { WebSocketConfigSchema } from '../infrastructure/websocket/web-socket.config.js'
-import { httpBaseUrlSchema } from './config.schema.js'
+import { encryptionKeySchema, httpBaseUrlSchema } from './config.schema.js'
 
 export type GlobalConfig = z.output<typeof GlobalConfigSchema>
 
@@ -18,6 +18,7 @@ export const ServerConfigSchema = z.looseObject({
     (value) => (typeof value === 'string' ? value.trim().replace(/\/+$/, '') || undefined : value),
     httpBaseUrlSchema.nullish()
   ),
+  encryptionKey: encryptionKeySchema,
   workers: z
     .preprocess((value) => (value === 0 || value === 'auto' ? cpus().length : Math.max(Number(value), 1)), z.number().int().min(1))
     .default(1),
@@ -27,7 +28,7 @@ export const ServerConfigSchema = z.looseObject({
 })
 
 export const GlobalConfigSchema = z.looseObject({
-  server: ServerConfigSchema.prefault({}),
+  server: ServerConfigSchema,
   logger: LoggerConfigSchema.prefault({}),
   mysql: MySQLConfigSchema,
   cache: CacheConfigSchema.prefault({}),

@@ -96,15 +96,15 @@ TOTP is controlled by `auth.mfa.totp.enabled`. The default is enabled. A user is
 Initialization:
 
 1. `GET /api/auth/2fa/enable` generates a secret and QR code for the current user.
-2. The pending secret is cached for five minutes and encrypted when `auth.encryptionKey` is configured.
+2. The pending secret is encrypted with `server.encryptionKey` and cached for five minutes.
 3. `POST /api/auth/2fa/enable` verifies the user's password and TOTP code before persisting the secret.
 4. Enabling TOTP generates five single-use recovery codes.
 
 Disabling TOTP requires the current password plus a valid TOTP or recovery code. Administrator reset of another user's TOTP requires administrator
 role and the administrator's own 2FA verification guard.
 
-TOTP codes are six digits. Verification accepts the current time window with a drift of one window. Recovery codes are stored in user secrets,
-encrypted when `auth.encryptionKey` is configured, and consumed transactionally; a used recovery code cannot be reused.
+TOTP codes are six digits. Verification accepts the current time window with a drift of one window. Sync-in encrypts recovery codes with
+`server.encryptionKey` and consumes each code transactionally.
 
 Sensitive routes that use the shared 2FA verification guard read these headers:
 

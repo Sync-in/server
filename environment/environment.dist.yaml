@@ -9,6 +9,9 @@ server:
   # e.g.: https://sync-in.domain.com
   # optional
   publicUrl:
+  # Required. Use a long, randomly generated key to encrypt TOTP secrets and recovery codes.
+  # Use encrypt-2fa-secrets to encrypt legacy secrets or rotate this key.
+  encryptionKey:
   # workers: `auto` or `0` (use all cpus) | number of CPUs to use
   # default: 1
   workers: 1
@@ -86,10 +89,6 @@ auth:
   # provider : `mysql` | `ldap` | `oidc`
   # default: `mysql`
   provider: mysql
-  # Key used to encrypt user secret keys in the database
-  # Optional but strongly recommended
-  # Warning: do not change or remove the encryption key after MFA activation, or the codes will become invalid
-  encryptionKey:
   # cookie sameSite setting: `lax` | `strict`
   # default: `strict`
   cookieSameSite: strict
