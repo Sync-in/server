@@ -90,9 +90,6 @@ below proxy request limits, not a backend upload limit. The server enforces `max
 - The backend does not reject multipart payloads or upload-session chunks that exceed `maxChunkSize`; infrastructure request limits still apply.
 - Upload-session endpoints remain available to API clients when bundled-client chunking is disabled.
 
-The deprecated `applications.files.maxUploadSize` key is also accepted. When both forms are configured,
-`applications.files.transfers.maxUploadSize` takes precedence.
-
 Multipart overhead is additional to the cumulative file payload. A secure desktop synchronization chunk adds a 32-byte checksum suffix. The
 95 MB default leaves headroom below common 100 MB proxy request limits.
 
