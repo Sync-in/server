@@ -7,7 +7,7 @@ import type { FileLockProps, FileProps } from '@sync-in-server/backend/src/appli
 import { COLLABORA_ONLINE_EXTENSIONS } from '@sync-in-server/backend/src/applications/files/editors/collabora-online/collabora-online.constants'
 import { DRAWIO_EXTENSIONS, DRAWIO_SUPPORTED_EXTENSIONS } from '@sync-in-server/backend/src/applications/files/editors/drawio/drawio.constants'
 import type { FileEditorProviders } from '@sync-in-server/backend/src/applications/files/editors/file-editor-providers.interface'
-import { ONLY_OFFICE_EXTENSIONS } from '@sync-in-server/backend/src/applications/files/editors/only-office/only-office.constants'
+import { X_OFFICE_EXTENSIONS } from '@sync-in-server/backend/src/applications/files/editors/x-office/x-office.constants'
 import { SPACE_OPERATION } from '@sync-in-server/backend/src/applications/spaces/constants/spaces'
 import { currentTimeStamp, encodeUrl, popFromObject } from '@sync-in-server/backend/src/common/shared'
 import type { Observable } from 'rxjs'
@@ -228,7 +228,7 @@ export class FileModel implements FileProps {
 
     if (
       (editorConfig.collabora === true && COLLABORA_ONLINE_EXTENSIONS.has(extension)) ||
-      ((editorConfig.onlyoffice === true || editorConfig.eurooffice === true) && ONLY_OFFICE_EXTENSIONS.has(extension))
+      ((editorConfig.onlyoffice === true || editorConfig.eurooffice === true) && X_OFFICE_EXTENSIONS.has(extension))
     ) {
       this.shortMime = SHORT_MIME.DOCUMENT
       this.isEditable = true

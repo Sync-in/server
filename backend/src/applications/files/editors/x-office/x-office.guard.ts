@@ -2,8 +2,8 @@ import { ExecutionContext, Injectable, Logger } from '@nestjs/common'
 import { AuthGuard, IAuthGuard } from '@nestjs/passport'
 
 @Injectable()
-export class OnlyOfficeGuard extends AuthGuard('filesOnlyOfficeToken') implements IAuthGuard {
-  private readonly logger = new Logger(OnlyOfficeGuard.name)
+export class XOfficeGuard extends AuthGuard('filesXOfficeToken') implements IAuthGuard {
+  private readonly logger = new Logger(XOfficeGuard.name)
 
   handleRequest<TUser = any>(err: any, user: any, info: Error, ctx: ExecutionContext, status?: any): TUser {
     const req = this.getRequest(ctx)

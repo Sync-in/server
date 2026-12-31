@@ -5,7 +5,7 @@ import { SAMPLE_DOCUMENT_GROUPS } from './core/constants/samples.js'
 import { FilesVersionsConfigSchema } from './versions/files-versions.config.js'
 import { CollaboraOnlineConfigSchema } from './editors/collabora-online/collabora-online.config.js'
 import { DrawioConfigSchema } from './editors/drawio/drawio.config.js'
-import { OnlyOfficeConfigSchema } from './editors/only-office/only-office.config.js'
+import { XOfficeConfigSchema } from './editors/x-office/x-office.config.js'
 import { PhotopeaConfigSchema } from './editors/photopea/photopea.config.js'
 
 export type FilesContentIndexingOCRConfig = z.output<typeof FilesContentIndexingOCRConfigSchema>
@@ -74,8 +74,8 @@ export const FilesLinksConfigSchema = z.looseObject({
 })
 
 export const FilesEditorsConfigSchema = z.looseObject({
-  onlyoffice: OnlyOfficeConfigSchema.default(() => OnlyOfficeConfigSchema.parse({})),
-  eurooffice: OnlyOfficeConfigSchema.default(() => OnlyOfficeConfigSchema.parse({})),
+  onlyoffice: XOfficeConfigSchema.default(() => XOfficeConfigSchema.parse({})),
+  eurooffice: XOfficeConfigSchema.default(() => XOfficeConfigSchema.parse({})),
   collabora: CollaboraOnlineConfigSchema.prefault({}),
   drawio: DrawioConfigSchema.prefault({}),
   photopea: PhotopeaConfigSchema.prefault({})

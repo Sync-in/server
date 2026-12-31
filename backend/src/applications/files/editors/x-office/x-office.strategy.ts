@@ -6,13 +6,13 @@ import type { JwtPayload } from '../../../../authentication/interfaces/jwt-paylo
 import { TOKEN_TYPE } from '../../../../authentication/interfaces/token.interface.js'
 import { configuration } from '../../../../configuration/config.environment.js'
 import { UserModel } from '../../../users/models/user.model.js'
-import { ONLY_OFFICE_TOKEN_QUERY_PARAM_NAME } from './only-office.constants.js'
+import { X_OFFICE_TOKEN_QUERY_PARAM_NAME } from './x-office.constants.js'
 
 @Injectable()
-export class OnlyOfficeStrategy extends PassportStrategy(Strategy, 'filesOnlyOfficeToken') implements AbstractStrategy {
+export class XOfficeStrategy extends PassportStrategy(Strategy, 'filesXOfficeToken') implements AbstractStrategy {
   constructor(private readonly logger: PinoLogger) {
     super({
-      jwtFromRequest: ExtractJwt.fromUrlQueryParameter(ONLY_OFFICE_TOKEN_QUERY_PARAM_NAME),
+      jwtFromRequest: ExtractJwt.fromUrlQueryParameter(X_OFFICE_TOKEN_QUERY_PARAM_NAME),
       secretOrKey: configuration.auth.token.access.secret,
       ignoreExpiration: false,
       passReqToCallback: false

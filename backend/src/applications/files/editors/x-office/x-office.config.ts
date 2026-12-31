@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { nonEmptyStringSchema, optionalHttpBaseUrlSchema } from '../../../../configuration/config.schema.js'
 
-export const OnlyOfficeConfigSchema = z.discriminatedUnion('enabled', [
+export const XOfficeConfigSchema = z.discriminatedUnion('enabled', [
   z.looseObject({
     enabled: z.literal(false).default(false),
     publicUrl: optionalHttpBaseUrlSchema.default(null),

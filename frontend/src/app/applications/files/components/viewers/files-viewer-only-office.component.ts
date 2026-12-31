@@ -2,9 +2,9 @@ import { HttpClient, HttpErrorResponse } from '@angular/common/http'
 import { Component, computed, DestroyRef, inject, input, model, OnDestroy, OnInit, output, signal } from '@angular/core'
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop'
 import { FILE_MODE } from '@sync-in-server/backend/src/applications/files/core/constants/operations'
-import { EURO_OFFICE_APP_LOCK, ONLY_OFFICE_APP_LOCK } from '@sync-in-server/backend/src/applications/files/editors/only-office/only-office.constants'
-import type { OnlyOfficeReqDto } from '@sync-in-server/backend/src/applications/files/editors/only-office/only-office.dtos'
-import { API_ONLY_OFFICE_SETTINGS } from '@sync-in-server/backend/src/applications/files/editors/only-office/only-office.routes'
+import { EURO_OFFICE_APP_LOCK, ONLY_OFFICE_APP_LOCK } from '@sync-in-server/backend/src/applications/files/editors/x-office/x-office.constants'
+import type { XOfficeReqDto } from '@sync-in-server/backend/src/applications/files/editors/x-office/x-office.dtos'
+import { API_X_OFFICE_SETTINGS } from '@sync-in-server/backend/src/applications/files/editors/x-office/x-office.routes'
 import { LayoutService } from '../../../../layout/layout.service'
 import { StoreService } from '../../../../store/store.service'
 import type { FileChangeHandler } from '../../interfaces/file-viewer.interface'
@@ -43,7 +43,7 @@ export class FilesViewerOnlyOfficeComponent implements OnInit, OnDestroy {
   readonly isReadonly = model.required<boolean>()
   readonly currentHeight = input.required<number>()
   protected readonly docId = `viewer-doc-${++FilesViewerOnlyOfficeComponent.nextViewerId}`
-  protected readonly documentConfig = signal<OnlyOfficeReqDto | null>(null)
+  protected readonly documentConfig = signal<XOfficeReqDto | null>(null)
   private readonly http = inject(HttpClient)
   private readonly destroyRef = inject(DestroyRef)
   private readonly filesService = inject(FilesService)
@@ -57,7 +57,7 @@ export class FilesViewerOnlyOfficeComponent implements OnInit, OnDestroy {
   ngOnInit() {
     const revisionId = this.file().revisionPreview?.revisionId
     this.http
-      .get<OnlyOfficeReqDto>(`${API_ONLY_OFFICE_SETTINGS}/${this.file().encodedPath}`, {
+      .get<XOfficeReqDto>(`${API_X_OFFICE_SETTINGS}/${this.file().encodedPath}`, {
         params: { ...(revisionId && { revisionId }), ...(this.previewOnly() && { readOnly: '1' }) }
       })
       .pipe(takeUntilDestroyed(this.destroyRef))

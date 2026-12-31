@@ -38,8 +38,8 @@ import type { FileEditorProviders } from '@sync-in-server/backend/src/applicatio
 import {
   EURO_OFFICE_EDITOR,
   ONLY_OFFICE_EDITOR,
-  ONLY_OFFICE_EXTENSIONS
-} from '@sync-in-server/backend/src/applications/files/editors/only-office/only-office.constants'
+  X_OFFICE_EXTENSIONS
+} from '@sync-in-server/backend/src/applications/files/editors/x-office/x-office.constants'
 import type { FileContent } from '@sync-in-server/backend/src/applications/files/search/schemas/file-content.interface'
 import type { FileFavorite, FileFavoriteIdentity } from '@sync-in-server/backend/src/applications/files/favorites/schemas/file-favorite.interface'
 import type { FileRecent } from '@sync-in-server/backend/src/applications/files/recents/schemas/file-recent.interface'
@@ -710,7 +710,7 @@ export class FilesService {
     const officeProvider = editors.onlyoffice ? ONLY_OFFICE_EDITOR : EURO_OFFICE_EDITOR
     return {
       collabora: editors.collabora && COLLABORA_ONLINE_EXTENSIONS.has(extension),
-      office: editors[officeProvider] && ONLY_OFFICE_EXTENSIONS.has(extension) ? officeProvider : null
+      office: editors[officeProvider] && X_OFFICE_EXTENSIONS.has(extension) ? officeProvider : null
     }
   }
 

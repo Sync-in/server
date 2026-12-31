@@ -2,7 +2,7 @@ import { ExecutionContext, Injectable, Logger, UnauthorizedException } from '@ne
 import { Reflector } from '@nestjs/core'
 import { AuthGuard, IAuthGuard } from '@nestjs/passport'
 import { COLLABORA_CONTEXT } from '../../applications/files/editors/collabora-online/collabora-online.constants.js'
-import { ONLY_OFFICE_CONTEXT } from '../../applications/files/editors/only-office/only-office.constants.js'
+import { X_OFFICE_CONTEXT } from '../../applications/files/editors/x-office/x-office.constants.js'
 import { LINK_ERROR } from '../../applications/links/constants/links.js'
 import { WEB_DAV_CONTEXT } from '../../applications/webdav/decorators/webdav-context.decorator.js'
 import type { AuthenticatedSocketIO } from '../../infrastructure/websocket/interfaces/auth-socket-io.interface.js'
@@ -40,7 +40,7 @@ export class AuthTokenAccessGuard extends AuthGuard('tokenAccess') implements IA
     if (
       this.reflector.getAllAndOverride<boolean>(AUTH_TOKEN_SKIP, targets) ||
       this.reflector.getAllAndOverride<boolean>(WEB_DAV_CONTEXT, targets) ||
-      this.reflector.getAllAndOverride<boolean>(ONLY_OFFICE_CONTEXT, targets) ||
+      this.reflector.getAllAndOverride<boolean>(X_OFFICE_CONTEXT, targets) ||
       this.reflector.getAllAndOverride<boolean>(COLLABORA_CONTEXT, targets)
     ) {
       // Among the routes that bypass this guard, only the optional guard handles an explicit link context.

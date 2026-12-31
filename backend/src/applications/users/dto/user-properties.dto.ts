@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { AUTH_SCOPE } from '../../../authentication/constants/scope.js'
 import { currentDate } from '../../../common/shared.js'
 import { COLLABORA_EDITOR } from '../../files/editors/collabora-online/collabora-online.constants.js'
-import { EURO_OFFICE_EDITOR, ONLY_OFFICE_EDITOR } from '../../files/editors/only-office/only-office.constants.js'
+import { EURO_OFFICE_EDITOR, ONLY_OFFICE_EDITOR } from '../../files/editors/x-office/x-office.constants.js'
 import { USER_PASSWORD_MIN_LENGTH } from '../constants/user.js'
 import { USER_SIDEBAR_QUICK_ACCESS_POSITION, USER_SIDEBAR_QUICK_ACCESS_VISIBILITY, USER_THEME } from '../constants/user-preferences.js'
 

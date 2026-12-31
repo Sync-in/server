@@ -4,7 +4,7 @@ import { FormsModule } from '@angular/forms'
 import { LucideDynamicIcon, LucideFileText, LucideGlobe } from '@lucide/angular'
 import { COLLABORA_ONLINE_EXTENSIONS } from '@sync-in-server/backend/src/applications/files/editors/collabora-online/collabora-online.constants'
 import { DRAWIO_EXTENSIONS } from '@sync-in-server/backend/src/applications/files/editors/drawio/drawio.constants'
-import { ONLY_OFFICE_EXTENSIONS } from '@sync-in-server/backend/src/applications/files/editors/only-office/only-office.constants'
+import { X_OFFICE_EXTENSIONS } from '@sync-in-server/backend/src/applications/files/editors/x-office/x-office.constants'
 import { L10N_LOCALE, L10nLocale, L10nTranslateDirective, L10nTranslatePipe } from 'angular-l10n'
 import { AutofocusDirective } from '../../../../common/directives/auto-focus.directive'
 import { originalOrderKeyValue } from '../../../../common/utils/functions'
@@ -73,7 +73,7 @@ export class FilesNewDialogComponent implements OnInit, AfterViewInit {
     return (
       (editors.drawio && DRAWIO_EXTENSIONS.has(extension)) ||
       (editors.collabora && COLLABORA_ONLINE_EXTENSIONS.has(extension)) ||
-      ((editors.onlyoffice || editors.eurooffice) && ONLY_OFFICE_EXTENSIONS.has(extension))
+      ((editors.onlyoffice || editors.eurooffice) && X_OFFICE_EXTENSIONS.has(extension))
     )
   })
   protected readonly openAfterCreate = signal(true)

@@ -3,23 +3,24 @@ import type { FastifySpaceRequest } from '../../../spaces/interfaces/space-reque
 import type { UserModel } from '../../../users/models/user.model.js'
 import { FILE_MODE } from '../../core/constants/operations.js'
 
-export interface OnlyOfficeRevision {
+export interface XOfficeRevision {
   spaceUrl: string
   revisionId: string
 }
 
-export interface OnlyOfficeIdentity extends JwtIdentityPayload {
-  onlyOfficeRevision?: OnlyOfficeRevision
+export interface XOfficeIdentity extends JwtIdentityPayload {
+  // Use the serialized claim names from existing editor session tokens.
+  onlyOfficeRevision?: XOfficeRevision
   onlyOfficePreview?: string
 }
 
-export type OnlyOfficeUser = UserModel & Pick<OnlyOfficeIdentity, 'onlyOfficeRevision' | 'onlyOfficePreview'>
+export type XOfficeUser = UserModel & Pick<XOfficeIdentity, 'onlyOfficeRevision' | 'onlyOfficePreview'>
 
-export interface FastifyOnlyOfficeRequest extends FastifySpaceRequest {
-  user: OnlyOfficeUser
+export interface FastifyXOfficeRequest extends FastifySpaceRequest {
+  user: XOfficeUser
 }
 
-export interface OnlyOfficeConvertForm {
+export interface XOfficeConvertForm {
   key: string
   url: string
   outputtype: string
@@ -28,7 +29,7 @@ export interface OnlyOfficeConvertForm {
   token?: string
 }
 
-export interface OnlyOfficeConfig {
+export interface XOfficeConfig {
   documentType?: string
   token?: string
   type?: 'mobile' | 'desktop'
@@ -202,12 +203,12 @@ export interface OnlyOfficeConfig {
   }
 }
 
-export interface OnlyOfficeDownloadToken {
+export interface XOfficeDownloadToken {
   exp?: number
   payload?: { url?: string }
 }
 
-export interface OnlyOfficeCallBack {
+export interface XOfficeCallBack {
   /* documentation :  https://api.onlyoffice.com/docs/docs-api/usage-api/callback-handler/ */
   key: string // document key
   /*

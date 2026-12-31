@@ -7,7 +7,7 @@ import {
   EURO_OFFICE_EDITOR,
   ONLY_OFFICE_APP_LOCK,
   ONLY_OFFICE_EDITOR
-} from '@sync-in-server/backend/src/applications/files/editors/only-office/only-office.constants'
+} from '@sync-in-server/backend/src/applications/files/editors/x-office/x-office.constants'
 import type { UserPreferences } from '@sync-in-server/backend/src/applications/users/interfaces/user-preferences.interface'
 import { L10N_LOCALE, L10nLocale, L10nTranslateDirective, L10nTranslatePipe } from 'angular-l10n'
 import { LayoutService } from '../../../../layout/layout.service'

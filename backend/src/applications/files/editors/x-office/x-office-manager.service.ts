@@ -40,38 +40,41 @@ import {
 } from '../../core/utils/files.js'
 import {
   EURO_OFFICE_APP_LOCK,
+  EURO_OFFICE_DOCKER_PROXY_PATH,
+  EURO_OFFICE_EDITOR,
   ONLY_OFFICE_APP_LOCK,
-  ONLY_OFFICE_CACHE_KEY,
-  ONLY_OFFICE_CONVERT_ERROR,
-  ONLY_OFFICE_CONVERT_EXTENSIONS,
-  ONLY_OFFICE_EXTENSIONS,
-  ONLY_OFFICE_INTERNAL_URI,
-  ONLY_OFFICE_TOKEN_QUERY_PARAM_NAME
-} from './only-office.constants.js'
-import { OnlyOfficeReqDto } from './only-office.dtos.js'
+  ONLY_OFFICE_DOCKER_PROXY_PATH,
+  ONLY_OFFICE_EDITOR,
+  X_OFFICE_CACHE_KEY,
+  X_OFFICE_CONVERT_ERROR,
+  X_OFFICE_CONVERT_EXTENSIONS,
+  X_OFFICE_EXTENSIONS,
+  X_OFFICE_TOKEN_QUERY_PARAM_NAME
+} from './x-office.constants.js'
+import { XOfficeReqDto } from './x-office.dtos.js'
 import type {
-  FastifyOnlyOfficeRequest,
-  OnlyOfficeCallBack,
-  OnlyOfficeConfig,
-  OnlyOfficeConvertForm,
-  OnlyOfficeDownloadToken,
-  OnlyOfficeIdentity,
-  OnlyOfficeUser
-} from './only-office.interfaces.js'
-import { API_ONLY_OFFICE_CALLBACK, API_ONLY_OFFICE_DOCUMENT } from './only-office.routes.js'
+  FastifyXOfficeRequest,
+  XOfficeCallBack,
+  XOfficeConfig,
+  XOfficeConvertForm,
+  XOfficeDownloadToken,
+  XOfficeIdentity,
+  XOfficeUser
+} from './x-office.interfaces.js'
+import { API_X_OFFICE_CALLBACK, API_X_OFFICE_DOCUMENT } from './x-office.routes.js'
 import { createUploadStreamLimiter, parseContentLength } from '../../core/utils/upload-file.js'
 import { FilesOperations } from '../../operations/services/files-operations.service.js'
 import { FilesVersions } from '../../versions/services/files-versions.service.js'
 import { FilesVersionStore } from '../../versions/services/files-version-store.service.js'
 
 @Injectable()
-export class OnlyOfficeManager {
-  private logger = new Logger(OnlyOfficeManager.name)
+export class XOfficeManager {
+  private logger = new Logger(XOfficeManager.name)
   private readonly maxUploadSize = configuration.applications.files.transfers.maxUploadSize
-  private readonly officeConfig = configuration.applications.files.editors.onlyoffice.enabled
-    ? configuration.applications.files.editors.onlyoffice
-    : configuration.applications.files.editors.eurooffice
-  private readonly officeAppLock = configuration.applications.files.editors.onlyoffice.enabled ? ONLY_OFFICE_APP_LOCK : EURO_OFFICE_APP_LOCK
+  private readonly officeProvider = configuration.applications.files.editors.onlyoffice.enabled ? ONLY_OFFICE_EDITOR : EURO_OFFICE_EDITOR
+  private readonly officeConfig = configuration.applications.files.editors[this.officeProvider]
+  private readonly officeAppLock = this.officeProvider === ONLY_OFFICE_EDITOR ? ONLY_OFFICE_APP_LOCK : EURO_OFFICE_APP_LOCK
+  private readonly dockerProxyPath = this.officeProvider === ONLY_OFFICE_EDITOR ? ONLY_OFFICE_DOCKER_PROXY_PATH : EURO_OFFICE_DOCKER_PROXY_PATH
   private readonly rejectUnauthorized: boolean = this.officeConfig.verifySSL
   private readonly convertUrl: string | null = this.officeConfig.publicUrl
     ? `${this.officeConfig.publicUrl.replace(/\/+$/, '')}/ConvertService.ashx`
@@ -89,7 +92,7 @@ export class OnlyOfficeManager {
     private readonly versionStore: FilesVersionStore
   ) {}
 
-  async getSettings(user: UserModel, space: SpaceEnv, req: FastifySpaceRequest, revisionId?: string, readOnly = false): Promise<OnlyOfficeReqDto> {
+  async getSettings(user: UserModel, space: SpaceEnv, req: FastifySpaceRequest, revisionId?: string, readOnly = false): Promise<XOfficeReqDto> {
     const stats = await fs.stat(space.realPath).catch(async (error: unknown) => {
       // The access check preserves the editor's missing-document response when stat fails.
       if (!(await isPathExists(space.realPath))) throw new HttpException('Document not found', HttpStatus.BAD_REQUEST)
@@ -99,11 +102,11 @@ export class OnlyOfficeManager {
       throw new HttpException('Document must be a file', HttpStatus.BAD_REQUEST)
     }
     const fileExtension = getExtensionWithoutDot(space.realPath)
-    if (!ONLY_OFFICE_EXTENSIONS.has(fileExtension)) {
+    if (!X_OFFICE_EXTENSIONS.has(fileExtension)) {
       throw new HttpException('Document not supported', HttpStatus.BAD_REQUEST)
     }
     if (revisionId) await this.versionStore.revisionContent(user, space, revisionId)
-    // OnlyOffice caches documents by key. A separate key isolates the preview from the editing session.
+    // The document server caches documents by key. A separate key isolates the preview from the editing session.
     // The live ETag invalidates the cached preview after a restore.
     const previewKey =
       revisionId ?? (readOnly ? `preview:${genEtag({ size: stats.size, mtime: stats.mtime.getTime() }, undefined, false)}` : undefined)
@@ -138,21 +141,21 @@ export class OnlyOfficeManager {
     return config
   }
 
-  async getDocument(req: FastifyOnlyOfficeRequest, res: FastifyReply): Promise<StreamableFile> {
+  async getDocument(req: FastifyXOfficeRequest, res: FastifyReply): Promise<StreamableFile> {
     // Streams the document after verifying that the document server signed the requested path and Sync-in token.
     const token = ExtractJwt.fromAuthHeaderAsBearerToken()(req)
     if (!token) {
       throw new UnauthorizedException()
     }
     try {
-      const downloadToken = await this.jwt.verifyAsync<OnlyOfficeDownloadToken>(token, { secret: this.officeConfig.secret })
+      const downloadToken = await this.jwt.verifyAsync<XOfficeDownloadToken>(token, { secret: this.officeConfig.secret })
       if (!Number.isFinite(downloadToken?.exp) || typeof downloadToken.payload?.url !== 'string') {
         throw new UnauthorizedException()
       }
 
       const signedUrl = new URL(downloadToken.payload.url)
-      const documentPrefix = `${API_ONLY_OFFICE_DOCUMENT}/`
-      const extractDocumentToken = ExtractJwt.fromUrlQueryParameter(ONLY_OFFICE_TOKEN_QUERY_PARAM_NAME)
+      const documentPrefix = `${API_X_OFFICE_DOCUMENT}/`
+      const extractDocumentToken = ExtractJwt.fromUrlQueryParameter(X_OFFICE_TOKEN_QUERY_PARAM_NAME)
       const documentToken = extractDocumentToken(req)
       const matchesDocumentUrl =
         ['http:', 'https:'].includes(signedUrl.protocol) &&
@@ -177,13 +180,13 @@ export class OnlyOfficeManager {
     return this.filesMethods.headOrGet(req, res)
   }
 
-  async callBack(user: OnlyOfficeUser, space: SpaceEnv, token: string) {
+  async callBack(user: XOfficeUser, space: SpaceEnv, token: string) {
     // Enforce read-only preview tokens independently of the user's write permissions on the live file.
     if (user.onlyOfficeRevision) throw new HttpException('File revisions are read-only', HttpStatus.FORBIDDEN)
     if (user.onlyOfficePreview) throw new HttpException('File preview is read-only', HttpStatus.FORBIDDEN)
-    let callBackData: OnlyOfficeCallBack
+    let callBackData: XOfficeCallBack
     try {
-      callBackData = await this.jwt.verifyAsync<OnlyOfficeCallBack>(token, { secret: this.officeConfig.secret })
+      callBackData = await this.jwt.verifyAsync<XOfficeCallBack>(token, { secret: this.officeConfig.secret })
     } catch {
       throw new UnauthorizedException()
     }
@@ -243,20 +246,20 @@ export class OnlyOfficeManager {
     isMobile: boolean,
     hasLock: false | FileLockProps,
     previewKey?: string
-  ): Promise<OnlyOfficeReqDto> {
+  ): Promise<XOfficeReqDto> {
     const canEdit = mode === FILE_MODE.EDIT
-    const documentType = ONLY_OFFICE_EXTENSIONS.get(fileExtension)
+    const documentType = X_OFFICE_EXTENSIONS.get(fileExtension)
     const syncInUrl = this.officeConfig.syncInUrl ?? configuration.server.publicUrl
     const encodedSpaceUrl = encodeUrl(space.url)
-    const fileUrl = this.buildUrl(API_ONLY_OFFICE_DOCUMENT, encodedSpaceUrl, authToken, syncInUrl)
-    const callBackUrl = previewKey ? undefined : this.buildUrl(API_ONLY_OFFICE_CALLBACK, encodedSpaceUrl, authToken, syncInUrl)
+    const fileUrl = this.buildUrl(API_X_OFFICE_DOCUMENT, encodedSpaceUrl, authToken, syncInUrl)
+    const callBackUrl = previewKey ? undefined : this.buildUrl(API_X_OFFICE_CALLBACK, encodedSpaceUrl, authToken, syncInUrl)
     const embeddedFileUrl =
       syncInUrl === configuration.server.publicUrl
         ? fileUrl
-        : this.buildUrl(API_ONLY_OFFICE_DOCUMENT, encodedSpaceUrl, authToken, configuration.server.publicUrl)
+        : this.buildUrl(API_X_OFFICE_DOCUMENT, encodedSpaceUrl, authToken, configuration.server.publicUrl)
     return {
       hasLock: hasLock,
-      documentServerUrl: this.officeConfig.publicUrl ?? `${configuration.server.publicUrl}${ONLY_OFFICE_INTERNAL_URI}`,
+      documentServerUrl: this.officeConfig.publicUrl ?? `${configuration.server.publicUrl}${this.dockerProxyPath}`,
       config: {
         type: isMobile ? 'mobile' : 'desktop',
         height: '100%',
@@ -308,15 +311,15 @@ export class OnlyOfficeManager {
 
   private buildUrl(basePath: string, spaceUrl: string, token: string, baseUrl: string): string {
     const url = new URL(`${basePath}/${spaceUrl}`, baseUrl)
-    url.searchParams.set(ONLY_OFFICE_TOKEN_QUERY_PARAM_NAME, token)
+    url.searchParams.set(X_OFFICE_TOKEN_QUERY_PARAM_NAME, token)
     return url.toString()
   }
 
-  private genPayloadToken(payload: OnlyOfficeConfig | OnlyOfficeConvertForm): Promise<string> {
+  private genPayloadToken(payload: XOfficeConfig | XOfficeConvertForm): Promise<string> {
     return this.jwt.signAsync(payload, { secret: this.officeConfig.secret, expiresIn: 60 })
   }
 
-  private genAuthToken(user: UserModel, documentScope: Pick<OnlyOfficeIdentity, 'onlyOfficeRevision' | 'onlyOfficePreview'>): Promise<string> {
+  private genAuthToken(user: UserModel, documentScope: Pick<XOfficeIdentity, 'onlyOfficeRevision' | 'onlyOfficePreview'>): Promise<string> {
     // use refresh expiration to allow long sessions
     return this.jwt.signAsync(
       {
@@ -330,7 +333,7 @@ export class OnlyOfficeManager {
           role: user.role,
           applications: user.applications,
           ...documentScope
-        } satisfies OnlyOfficeIdentity
+        } satisfies XOfficeIdentity
       },
       {
         secret: configuration.auth.token.access.secret,
@@ -339,7 +342,7 @@ export class OnlyOfficeManager {
     )
   }
 
-  private async checkFileLock(user: UserModel, space: SpaceEnv, callBackData: OnlyOfficeCallBack) {
+  private async checkFileLock(user: UserModel, space: SpaceEnv, callBackData: XOfficeCallBack) {
     for (const action of callBackData.actions!) {
       if (action.type === 0) {
         // Disconnect
@@ -392,7 +395,7 @@ export class OnlyOfficeManager {
   }
 
   private async getDocumentKey(space: SpaceEnv): Promise<string> {
-    // Uniq key to identify the document in OnlyOffice
+    // Unique key identifying the document on the document server.
     const cacheKey = this.getCacheKey(space.dbFile)
     const existingDocKey: string = await this.cache.get(cacheKey)
     if (existingDocKey) {
@@ -411,7 +414,7 @@ export class OnlyOfficeManager {
     */
     const callbackDownloadUrl = this.parseDocumentServerDownloadUrl(url)
     const urlParams = callbackDownloadUrl.searchParams
-    const tmpFilePath = path.join(os.tmpdir(), `sync-in-onlyoffice-${crypto.randomUUID()}`)
+    const tmpFilePath = path.join(os.tmpdir(), `sync-in-xoffice-${crypto.randomUUID()}`)
 
     try {
       // convert the remote file to the local file with the current extension if these extensions aren't equal
@@ -420,8 +423,8 @@ export class OnlyOfficeManager {
 
       let finalDownloadUrl = url
       let finalParsedDownloadUrl = callbackDownloadUrl
-      if (localExtension !== remoteExtension && !ONLY_OFFICE_CONVERT_EXTENSIONS.ALLOW_AUTO.has(localExtension)) {
-        if (ONLY_OFFICE_CONVERT_EXTENSIONS.FROM.has(remoteExtension) && ONLY_OFFICE_CONVERT_EXTENSIONS.TO.has(localExtension)) {
+      if (localExtension !== remoteExtension && !X_OFFICE_CONVERT_EXTENSIONS.ALLOW_AUTO.has(localExtension)) {
+        if (X_OFFICE_CONVERT_EXTENSIONS.FROM.has(remoteExtension) && X_OFFICE_CONVERT_EXTENSIONS.TO.has(localExtension)) {
           finalDownloadUrl = (await this.convertDocument(urlParams.get('shardkey')!, url, remoteExtension, localExtension, space.url))!
           finalParsedDownloadUrl = this.parseDocumentServerDownloadUrl(finalDownloadUrl)
         } else {
@@ -514,7 +517,7 @@ export class OnlyOfficeManager {
 
   private async convertDocument(id: string, url: string, fileType: string, outputType: string, spaceUrl: string): Promise<string | undefined> {
     const key: string = `${id}-${crypto.randomBytes(20).toString('hex')}`.slice(0, 20).replace('-', '_')
-    const payload: OnlyOfficeConvertForm = {
+    const payload: XOfficeConvertForm = {
       key: key,
       url: url,
       filetype: fileType,
@@ -536,7 +539,7 @@ export class OnlyOfficeManager {
       throw new Error(`convert failed with ${reason}`, { cause: e })
     }
     if (result.error) {
-      throw new Error(`convert failed with reason : ${ONLY_OFFICE_CONVERT_ERROR.get(result.error)}`)
+      throw new Error(`convert failed with reason : ${X_OFFICE_CONVERT_ERROR.get(result.error)}`)
     }
     if (result.endConvert) {
       this.logger.log({ tag: this.convertDocument.name, msg: `${fileType} -> ${outputType} : ${spaceUrl}` })
@@ -545,6 +548,6 @@ export class OnlyOfficeManager {
   }
 
   private getCacheKey(dbFile: FileDBProps): string {
-    return `${ONLY_OFFICE_CACHE_KEY}|${genUniqHashFromFileDBProps(dbFile)}`
+    return `${X_OFFICE_CACHE_KEY}|${genUniqHashFromFileDBProps(dbFile)}`
   }
 }

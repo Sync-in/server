@@ -1,6 +1,6 @@
 import { SAMPLE_DOCUMENT_GROUPS } from '../applications/files/core/constants/samples.js'
 import { FilesContentIndexingConfigSchema } from '../applications/files/files.config.js'
-import { OnlyOfficeConfigSchema } from '../applications/files/editors/only-office/only-office.config.js'
+import { XOfficeConfigSchema } from '../applications/files/editors/x-office/x-office.config.js'
 import { APP_STORE_REPOSITORY } from '../applications/sync/constants/store.js'
 import { AuthConfigSchema, AuthTokenConfigSchema } from '../authentication/auth.config.js'
 import { ACCESS_KEY, CSRF_KEY, REFRESH_KEY, WS_KEY } from '../authentication/constants/auth.js'
@@ -243,11 +243,11 @@ describe('configuration contracts', () => {
     expect(CacheConfigSchema.parse({ adapter: 'mysql', redis: null }).redis).toBeNull()
     expect(WebSocketConfigSchema.parse({ adapter: 'cluster', redis: 42 }).redis).toBe(42)
     expect(FilesContentIndexingConfigSchema.parse({ enabled: true, ocr: { enabled: false, languages: 42 } }).ocr).toMatchObject({ languages: 42 })
-    expect(OnlyOfficeConfigSchema.parse({ enabled: false, secret: 42 }).secret).toBe(42)
+    expect(XOfficeConfigSchema.parse({ enabled: false, secret: 42 }).secret).toBe(42)
     expect(CacheConfigSchema.safeParse({ adapter: 'redis', redis: null }).success).toBe(false)
     expect(WebSocketConfigSchema.safeParse({ adapter: 'redis', redis: 42 }).success).toBe(false)
-    expect(OnlyOfficeConfigSchema.safeParse({ enabled: true, secret: 42 }).success).toBe(false)
-    expect(OnlyOfficeConfigSchema.safeParse({ enabled: false, publicUrl: 'invalid' }).success).toBe(false)
+    expect(XOfficeConfigSchema.safeParse({ enabled: true, secret: 42 }).success).toBe(false)
+    expect(XOfficeConfigSchema.safeParse({ enabled: false, publicUrl: 'invalid' }).success).toBe(false)
   })
 
   it('requires a valid public URL and normalizes it', () => {

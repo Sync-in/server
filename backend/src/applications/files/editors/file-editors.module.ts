@@ -8,7 +8,7 @@ export class FileEditorsModule {
     const imports: Type[] = []
 
     if (editors.onlyoffice.enabled || editors.eurooffice.enabled) {
-      imports.push((await import('./only-office/only-office.module.js')).OnlyOfficeModule)
+      imports.push((await import('./x-office/x-office.module.js')).XOfficeModule)
     }
     if (editors.collabora.enabled) {
       imports.push((await import('./collabora-online/collabora-online.module.js')).CollaboraOnlineModule)

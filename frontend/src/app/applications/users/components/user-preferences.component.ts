@@ -11,7 +11,7 @@ import {
   EURO_OFFICE_EDITOR,
   ONLY_OFFICE_APP_LOCK,
   ONLY_OFFICE_EDITOR
-} from '@sync-in-server/backend/src/applications/files/editors/only-office/only-office.constants'
+} from '@sync-in-server/backend/src/applications/files/editors/x-office/x-office.constants'
 import {
   USER_SIDEBAR_QUICK_ACCESS_POSITION,
   USER_SIDEBAR_QUICK_ACCESS_VISIBILITY,

@@ -1,13 +1,14 @@
-export const ONLY_OFFICE_INTERNAL_URI = '/onlyoffice' // used by nginx as a proxy
-export const ONLY_OFFICE_CONTEXT = 'OnlyOfficeEnvironment' as const
-export const ONLY_OFFICE_TOKEN_QUERY_PARAM_NAME = 'token' as const
+// Paths exposed by the Docker Compose Nginx proxy.
+export const ONLY_OFFICE_DOCKER_PROXY_PATH = '/onlyoffice'
+export const EURO_OFFICE_DOCKER_PROXY_PATH = '/eurooffice'
+export const X_OFFICE_CONTEXT = 'XOfficeEnvironment' as const
+export const X_OFFICE_TOKEN_QUERY_PARAM_NAME = 'token' as const
 export const ONLY_OFFICE_EDITOR = 'onlyoffice' as const
 export const EURO_OFFICE_EDITOR = 'eurooffice' as const
 export const ONLY_OFFICE_APP_LOCK = 'OnlyOffice' as const
 export const EURO_OFFICE_APP_LOCK = 'Euro-Office' as const
-// cache only office = `office|${fileId}` => docKey
-export const ONLY_OFFICE_CACHE_KEY = 'foffice' as const
-export const ONLY_OFFICE_EXTENSIONS = new Map<string, 'word' | 'cell' | 'slide' | 'pdf' | 'diagram'>([
+export const X_OFFICE_CACHE_KEY = 'xoffice' as const
+export const X_OFFICE_EXTENSIONS = new Map<string, 'word' | 'cell' | 'slide' | 'pdf' | 'diagram'>([
   // ─────────────
   // WORD
   // ─────────────
@@ -97,7 +98,7 @@ export const ONLY_OFFICE_EXTENSIONS = new Map<string, 'word' | 'cell' | 'slide' 
   ['vstx', 'diagram']
 ])
 
-export const ONLY_OFFICE_CONVERT_EXTENSIONS = {
+export const X_OFFICE_CONVERT_EXTENSIONS = {
   ALLOW_AUTO: new Set(['doc', 'xls', 'ppt']),
   FROM: new Set([
     'doc',
@@ -122,7 +123,7 @@ export const ONLY_OFFICE_CONVERT_EXTENSIONS = {
   TO: new Set(['docx', 'docxf', 'dotx', 'epub', 'fb2', 'html', 'jpg', 'odt', 'ott', 'pdf', 'png', 'rtf', 'txt'])
 }
 
-export const ONLY_OFFICE_CONVERT_ERROR = new Map([
+export const X_OFFICE_CONVERT_ERROR = new Map([
   [-9, 'error conversion output format'],
   [-8, 'error document VKey'],
   [-7, 'error document request'],

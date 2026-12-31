@@ -1,6 +1,6 @@
 import { Component, DestroyRef, inject, input, OnDestroy, OnInit, output } from '@angular/core'
 import { FILE_MODE } from '@sync-in-server/backend/src/applications/files/core/constants/operations'
-import type { OnlyOfficeConfig } from '@sync-in-server/backend/src/applications/files/editors/only-office/only-office.interfaces'
+import type { XOfficeConfig } from '@sync-in-server/backend/src/applications/files/editors/x-office/x-office.interfaces'
 import loadScript from './only-office.utils'
 
 @Component({
@@ -11,7 +11,7 @@ export class OnlyOfficeComponent implements OnInit, OnDestroy {
   readonly id = input.required<string>()
   readonly editorName = input.required<string>()
   readonly documentServerUrl = input.required<string>()
-  readonly config = input.required<OnlyOfficeConfig>()
+  readonly config = input.required<XOfficeConfig>()
   readonly changesSent = output<void>()
   readonly loadError = output<{ title: string; titleArgs: { editor: string }; message: string }>()
   private readonly destroyRef = inject(DestroyRef)
@@ -40,7 +40,7 @@ export class OnlyOfficeComponent implements OnInit, OnDestroy {
         return
       }
 
-      const config: OnlyOfficeConfig = JSON.parse(JSON.stringify(this.config()))
+      const config: XOfficeConfig = JSON.parse(JSON.stringify(this.config()))
       if (config.editorConfig?.mode === FILE_MODE.EDIT) {
         let modified = false
         config.events = {

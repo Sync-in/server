@@ -2,7 +2,7 @@ import type { SERVER_NAME } from '../../../../common/shared.js'
 import type { Owner } from '../../../users/interfaces/owner.interface.js'
 import type { LOCK_DEPTH, LOCK_SCOPE, WEBDAV_APP_LOCK } from '../../../webdav/constants/webdav.js'
 import type { COLLABORA_APP_LOCK } from '../../editors/collabora-online/collabora-online.constants.js'
-import type { EURO_OFFICE_APP_LOCK, ONLY_OFFICE_APP_LOCK } from '../../editors/only-office/only-office.constants.js'
+import type { EURO_OFFICE_APP_LOCK, ONLY_OFFICE_APP_LOCK } from '../../editors/x-office/x-office.constants.js'
 
 export type LOCK_APP =
   typeof WEBDAV_APP_LOCK | typeof COLLABORA_APP_LOCK | typeof ONLY_OFFICE_APP_LOCK | typeof EURO_OFFICE_APP_LOCK | typeof SERVER_NAME
