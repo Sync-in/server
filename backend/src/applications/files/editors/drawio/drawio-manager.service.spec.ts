@@ -8,25 +8,25 @@ vi.mock('../../core/utils/files.js')
 
 describe(DrawioManager.name, () => {
   const service = new DrawioManager()
-  let previousExternalServer: string | null
-  let previousPublicUrl: typeof configuration.server.publicUrl
+  let previousDrawioPublicUrl: string | null
+  let previousServerPublicUrl: typeof configuration.server.publicUrl
 
   const mockSpace = {
     realPath: '/path/to/diagram.drawio'
   } as SpaceEnv
 
   beforeEach(() => {
-    previousExternalServer = configuration.applications.files.editors.drawio.externalServer
-    previousPublicUrl = configuration.server.publicUrl
-    configuration.applications.files.editors.drawio.externalServer = null
+    previousDrawioPublicUrl = configuration.applications.files.editors.drawio.publicUrl
+    previousServerPublicUrl = configuration.server.publicUrl
+    configuration.applications.files.editors.drawio.publicUrl = null
     configuration.server.publicUrl = 'https://sync-in.test'
     vi.mocked(filesUtils.isPathExists).mockResolvedValue(true)
     vi.mocked(filesUtils.isPathIsDir).mockResolvedValue(false)
   })
 
   afterEach(() => {
-    configuration.applications.files.editors.drawio.externalServer = previousExternalServer
-    configuration.server.publicUrl = previousPublicUrl
+    configuration.applications.files.editors.drawio.publicUrl = previousDrawioPublicUrl
+    configuration.server.publicUrl = previousServerPublicUrl
     vi.clearAllMocks()
   })
 
@@ -52,8 +52,8 @@ describe(DrawioManager.name, () => {
     })
   })
 
-  it('returns the configured external draw.io URL', async () => {
-    configuration.applications.files.editors.drawio.externalServer = 'https://embed.diagrams.net/'
+  it('returns the configured public draw.io URL', async () => {
+    configuration.applications.files.editors.drawio.publicUrl = 'https://embed.diagrams.net/'
 
     await expect(service.getSettings(mockSpace)).resolves.toEqual({
       documentServerUrl: 'https://embed.diagrams.net/'

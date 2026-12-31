@@ -1,5 +1,5 @@
 server:
-  # Required. Canonical HTTP(S) URL of Sync-in, reachable by browsers and any enabled office servers.
+  # Required. Canonical HTTP(S) URL of Sync-in, reachable by browsers.
   # e.g.: https://sync-in.domain.com
   publicUrl:
   # Required. Use a long, randomly generated key to encrypt TOTP secrets and recovery codes.
@@ -17,21 +17,30 @@ auth:
       secret:
 applications:
   files:
+    # For editors served by the Nginx proxy included with the Sync-in Docker Compose setup, leave their publicUrl unset.
+    # Office editors contact server.publicUrl unless syncInUrl is set (e.g. http://sync-in:8080).
     editors:
       collabora:
         enabled: false
+        publicUrl:
+        syncInUrl:
       drawio:
         enabled: false
+        publicUrl:
       onlyoffice:
         enabled: false
         # Required when enabled. Must match JWT_SECRET in the OnlyOffice container.
         secret:
+        publicUrl:
+        syncInUrl:
       eurooffice:
         enabled: false
         # Required when enabled. Must match JWT_SECRET in the Euro-Office container.
         secret:
+        publicUrl:
+        syncInUrl:
       photopea:
         enabled: false
         # Required when Photopea is enabled. Must be accessible from the browser.
         # example: https://www.photopea.com
-        externalServer:
+        publicUrl:

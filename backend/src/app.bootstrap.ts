@@ -66,10 +66,10 @@ export async function appBootstrap(): Promise<NestFastifyApplication> {
       (configuration.applications.files.editors.onlyoffice.enabled
         ? configuration.applications.files.editors.onlyoffice
         : configuration.applications.files.editors.eurooffice
-      ).externalServer,
-      configuration.applications.files.editors.collabora.externalServer,
-      configuration.applications.files.editors.drawio.externalServer,
-      configuration.applications.files.editors.photopea.enabled ? configuration.applications.files.editors.photopea.externalServer : null
+      ).publicUrl,
+      configuration.applications.files.editors.collabora.publicUrl,
+      configuration.applications.files.editors.drawio.publicUrl,
+      configuration.applications.files.editors.photopea.enabled ? configuration.applications.files.editors.photopea.publicUrl : null
     )
   })
 

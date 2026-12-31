@@ -3,5 +3,6 @@ import { optionalHttpBaseUrlSchema } from '../../../../configuration/config.sche
 
 export const CollaboraOnlineConfigSchema = z.looseObject({
   enabled: z.boolean().default(false),
-  externalServer: optionalHttpBaseUrlSchema.default(null)
+  publicUrl: optionalHttpBaseUrlSchema.default(null),
+  syncInUrl: optionalHttpBaseUrlSchema.default(null)
 })

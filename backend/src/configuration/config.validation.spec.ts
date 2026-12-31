@@ -90,11 +90,11 @@ describe('configuration contracts', () => {
           trashRetention: { users: false, spaces: false },
           sampleDocuments: [...SAMPLE_DOCUMENT_GROUPS],
           editors: {
-            onlyoffice: { enabled: false, externalServer: null, verifySSL: false },
-            eurooffice: { enabled: false, externalServer: null, verifySSL: false },
-            collabora: { enabled: false, externalServer: null },
-            drawio: { enabled: false, externalServer: null },
-            photopea: { enabled: false, externalServer: null }
+            onlyoffice: { enabled: false, publicUrl: null, syncInUrl: null, verifySSL: false },
+            eurooffice: { enabled: false, publicUrl: null, syncInUrl: null, verifySSL: false },
+            collabora: { enabled: false, publicUrl: null, syncInUrl: null },
+            drawio: { enabled: false, publicUrl: null },
+            photopea: { enabled: false, publicUrl: null }
           }
         }
       }
@@ -247,7 +247,7 @@ describe('configuration contracts', () => {
     expect(CacheConfigSchema.safeParse({ adapter: 'redis', redis: null }).success).toBe(false)
     expect(WebSocketConfigSchema.safeParse({ adapter: 'redis', redis: 42 }).success).toBe(false)
     expect(OnlyOfficeConfigSchema.safeParse({ enabled: true, secret: 42 }).success).toBe(false)
-    expect(OnlyOfficeConfigSchema.safeParse({ enabled: false, externalServer: 'invalid' }).success).toBe(false)
+    expect(OnlyOfficeConfigSchema.safeParse({ enabled: false, publicUrl: 'invalid' }).success).toBe(false)
   })
 
   it('requires a valid public URL and normalizes it', () => {

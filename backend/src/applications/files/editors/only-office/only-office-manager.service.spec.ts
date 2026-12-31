@@ -46,7 +46,8 @@ describe(OnlyOfficeManager.name, () => {
   const downloadRevision = vi.fn<FilesVersions['download']>()
   const saveEditorFile = vi.fn<FilesVersions['saveEditorFile']>().mockResolvedValue(undefined)
   let onlyOfficeEnabled: boolean
-  let onlyOfficeExternalServer: string | null
+  let onlyOfficePublicUrl: string | null
+  let onlyOfficeSyncInUrl: string | null
 
   const mockUser = {
     id: '1',
@@ -82,9 +83,11 @@ describe(OnlyOfficeManager.name, () => {
     const { getExtensionWithoutDot } = await vi.importActual<typeof filesUtils>('../../core/utils/files.js')
     vi.mocked(filesUtils.getExtensionWithoutDot).mockImplementation(getExtensionWithoutDot)
     onlyOfficeEnabled = configuration.applications.files.editors.onlyoffice.enabled
-    onlyOfficeExternalServer = configuration.applications.files.editors.onlyoffice.externalServer
+    onlyOfficePublicUrl = configuration.applications.files.editors.onlyoffice.publicUrl
+    onlyOfficeSyncInUrl = configuration.applications.files.editors.onlyoffice.syncInUrl
     configuration.applications.files.editors.onlyoffice.enabled = true
-    configuration.applications.files.editors.onlyoffice.externalServer = null
+    configuration.applications.files.editors.onlyoffice.publicUrl = null
+    configuration.applications.files.editors.onlyoffice.syncInUrl = null
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -140,12 +143,13 @@ describe(OnlyOfficeManager.name, () => {
 
   afterEach(() => {
     configuration.applications.files.editors.onlyoffice.enabled = onlyOfficeEnabled
-    configuration.applications.files.editors.onlyoffice.externalServer = onlyOfficeExternalServer
+    configuration.applications.files.editors.onlyoffice.publicUrl = onlyOfficePublicUrl
+    configuration.applications.files.editors.onlyoffice.syncInUrl = onlyOfficeSyncInUrl
     vi.clearAllMocks()
   })
 
   it('builds the conversion endpoint without a double slash', () => {
-    configuration.applications.files.editors.onlyoffice.externalServer = 'https://office.example.test/subpath/'
+    configuration.applications.files.editors.onlyoffice.publicUrl = 'https://office.example.test/subpath/'
     const configuredService = new OnlyOfficeManager(httpService, cache, jwtService, filesLockManager, filesMethods, filesVersions, versionStore)
 
     expect((configuredService as any).convertUrl).toBe('https://office.example.test/subpath/ConvertService.ashx')
@@ -349,6 +353,19 @@ describe(OnlyOfficeManager.name, () => {
       )
     })
 
+    it('uses the editor-facing Sync-in URL for the document and callback while keeping browser URLs public', async () => {
+      configuration.applications.files.editors.onlyoffice.publicUrl = 'https://office.example.test/onlyoffice'
+      configuration.applications.files.editors.onlyoffice.syncInUrl = 'http://sync-in:8080'
+
+      const { config, documentServerUrl } = await service.getSettings(mockUser, mockSpaceEnv, mockRequest)
+
+      expect(documentServerUrl).toBe('https://office.example.test/onlyoffice')
+      expect(config.document?.url).toBe(`http://sync-in:8080${API_ONLY_OFFICE_DOCUMENT}/${mockSpaceEnv.url}?token=mock-token`)
+      expect(config.editorConfig?.callbackUrl).toBe(`http://sync-in:8080${API_ONLY_OFFICE_CALLBACK}/${mockSpaceEnv.url}?token=mock-token`)
+      const publicFileUrl = new URL(`${API_ONLY_OFFICE_DOCUMENT}/${mockSpaceEnv.url}?token=mock-token`, configuration.server.publicUrl).toString()
+      expect(config.editorConfig?.embedded).toMatchObject({ embedUrl: publicFileUrl, saveUrl: publicFileUrl, shareUrl: publicFileUrl })
+    })
+
     it('should throw error if document does not exist', async () => {
       vi.mocked(fs.stat).mockRejectedValueOnce(Object.assign(new Error('File not found'), { code: 'ENOENT' }))
       vi.mocked(filesUtils.isPathExists).mockResolvedValueOnce(false)
@@ -507,13 +524,13 @@ describe(OnlyOfficeManager.name, () => {
       expect(vi.mocked(filesUtils.fileSize).mock.invocationCallOrder[0]).toBeLessThan(saveEditorFile.mock.invocationCallOrder[0])
     }
 
-    it('should allow internal container document downloads when external server is not configured', async () => {
+    it('should allow internal container document downloads when the editor public URL is not configured', async () => {
       const internalDocumentUrl = 'http://onlyoffice/document.docx?md5=abc123&expires=1739400549&shardkey=-33120641&filename=document.docx'
       await expectSuccessfulSaveCallback(internalDocumentUrl)
     })
 
-    it('should allow document downloads from the external server origin with a rewritten path', async () => {
-      ;(service as any).externalOnlyOfficeServer = 'https://office.example.com/onlyoffice'
+    it('should allow document downloads from the public editor origin with a rewritten path', async () => {
+      configuration.applications.files.editors.onlyoffice.publicUrl = 'https://office.example.com/onlyoffice'
       const rewrittenPathUrl =
         'https://office.example.com/cache/files/document.docx?md5=abc123&expires=1739400549&shardkey=-33120641&filename=document.docx'
       await expectSuccessfulSaveCallback(rewrittenPathUrl)
@@ -669,8 +686,8 @@ describe(OnlyOfficeManager.name, () => {
       expect(saveEditorFile).not.toHaveBeenCalled()
     })
 
-    it('should reject document downloads from unexpected hosts when external server is configured', async () => {
-      ;(service as any).externalOnlyOfficeServer = 'http://localhost:3000/onlyoffice'
+    it('should reject document downloads from unexpected hosts when the editor public URL is configured', async () => {
+      configuration.applications.files.editors.onlyoffice.publicUrl = 'http://localhost:3000/onlyoffice'
       jwtService.verifyAsync.mockResolvedValue({
         status: 2,
         actions: [],

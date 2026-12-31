@@ -23,7 +23,7 @@ export const serverConfig: ServerConfig = {
       drawio: configuration.applications.files.editors.drawio.enabled,
       eurooffice: configuration.applications.files.editors.eurooffice.enabled,
       onlyoffice: configuration.applications.files.editors.onlyoffice.enabled,
-      photopea: configuration.applications.files.editors.photopea.enabled ? configuration.applications.files.editors.photopea.externalServer : null
+      photopea: configuration.applications.files.editors.photopea.enabled ? configuration.applications.files.editors.photopea.publicUrl : null
     },
     sampleDocuments: getDocumentTypes(configuration.applications.files.sampleDocuments)
   }

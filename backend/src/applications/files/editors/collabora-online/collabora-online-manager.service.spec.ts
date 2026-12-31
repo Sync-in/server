@@ -116,7 +116,10 @@ describe(CollaboraOnlineManager.name, () => {
       vi.useRealTimers()
     })
 
-    it('should return settings with edit mode when user has modify permissions and no lock conflicts', async () => {
+    it.each([
+      { name: 'the canonical Sync-in URL', publicUrl: null, syncInUrl: null },
+      { name: 'separate editor and WOPI URLs', publicUrl: 'https://collabora.example.test', syncInUrl: 'http://sync-in:8080' }
+    ])('should return edit settings using $name', async ({ publicUrl, syncInUrl }) => {
       const spaceWithPermissions = {
         ...mockSpace,
         envPermissions: SPACE_OPERATION.MODIFY
@@ -124,15 +127,21 @@ describe(CollaboraOnlineManager.name, () => {
 
       vi.spyOn(filesLockManager, 'checkConflicts').mockResolvedValue(undefined)
 
-      const result = await service.getSettings(mockUser, spaceWithPermissions)
+      const previousCollaboraConfig = configuration.applications.files.editors.collabora
+      configuration.applications.files.editors.collabora = { ...previousCollaboraConfig, publicUrl, syncInUrl }
+      const result = await service.getSettings(mockUser, spaceWithPermissions).finally(() => {
+        configuration.applications.files.editors.collabora = previousCollaboraConfig
+      })
 
       expect(result).toEqual({
         documentServerUrl: expect.stringContaining('file-hash-123'),
         mode: FILE_MODE.EDIT,
         hasLock: false
       })
-      expect(new URL(result.documentServerUrl).searchParams.get('WOPISrc')).toBe(
-        new URL(`${API_COLLABORA_ONLINE_FILES}/file-hash-123`, configuration.server.publicUrl).toString()
+      const editorUrl = new URL(result.documentServerUrl)
+      expect(editorUrl.origin).toBe(new URL(publicUrl ?? configuration.server.publicUrl).origin)
+      expect(editorUrl.searchParams.get('WOPISrc')).toBe(
+        new URL(`${API_COLLABORA_ONLINE_FILES}/file-hash-123`, syncInUrl ?? configuration.server.publicUrl).toString()
       )
       expect(filesLockManager.checkConflicts).toHaveBeenCalledWith(
         mockSpace.dbFile,

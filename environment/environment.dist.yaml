@@ -4,7 +4,7 @@ server:
   # default port : `8080`
   port: 8080
   # Required. Canonical HTTP(S) URL of Sync-in, used for notification links and document editor integrations.
-  # The browser and any enabled ONLYOFFICE, Euro-Office or Collabora server must be able to reach it.
+  # Must be reachable from the browser. Office editors also use it unless their syncInUrl is set.
   # e.g.: https://sync-in.domain.com
   publicUrl:
   # Required. Use a long, randomly generated key to encrypt TOTP secrets and recovery codes.
@@ -413,6 +413,7 @@ applications:
     # use [] to only show Text and Markdown
     # default: [opendocument, microsoft, drawio]
     sampleDocuments: [opendocument, microsoft, drawio]
+    # Example overrides: SYNCIN_APPLICATIONS_FILES_EDITORS_COLLABORA_PUBLICURL and SYNCIN_APPLICATIONS_FILES_EDITORS_COLLABORA_SYNCINURL.
     editors:
       onlyoffice:
         # enable onlyoffice integration
@@ -421,11 +422,12 @@ applications:
         # Secret used for jwt tokens, it must be the same on the onlyoffice server
         # required
         secret:
-        # If unset, the local Docker Compose service is used through Nginx.
-        # If set, this external URL is used instead and must be accessible from the client/browser.
+        # Editor URL as seen by the browser. If unset, use the local proxy on server.publicUrl.
         # example: https://onlyoffice.domain.com
-        # default: null
-        externalServer:
+        publicUrl:
+        # Optional. Sync-in URL reachable from ONLYOFFICE for documents and callbacks.
+        # Defaults to server.publicUrl. Example for Docker: http://sync-in:8080
+        syncInUrl:
         # If you use https, set to `true`.
         # default: false
         verifySSL: false
@@ -436,11 +438,12 @@ applications:
         # Secret used for jwt tokens, it must be the same on the Euro-Office server
         # required
         secret:
-        # If unset, the local Docker Compose service is used through Nginx.
-        # If set, this external URL is used instead and must be accessible from the client/browser.
+        # Editor URL as seen by the browser. If unset, use the local proxy on server.publicUrl.
         # example: https://eurooffice.domain.com
-        # default: null
-        externalServer:
+        publicUrl:
+        # Optional. Sync-in URL reachable from Euro-Office for documents and callbacks.
+        # Defaults to server.publicUrl. Example for Docker: http://sync-in:8080
+        syncInUrl:
         # If you use https, set to `true`.
         # default: false
         verifySSL: false
@@ -448,27 +451,26 @@ applications:
         # enable collabora online integration
         # default: false
         enabled: false
-        # If unset, the local Docker Compose service is used through Nginx.
-        # If set, this external URL is used instead and must be accessible from the client/browser.
+        # Editor URL as seen by the browser. If unset, use the local proxy on server.publicUrl.
         # example: https://collabora.domain.com
-        # default: null
-        externalServer:
+        publicUrl:
+        # Optional. Sync-in URL reachable from Collabora for WOPI.
+        # Defaults to server.publicUrl. Example for Docker: http://sync-in:8080
+        syncInUrl:
       drawio:
         # enable draw.io integration
         # default: false
         enabled: false
-        # If unset, the local Docker Compose service is used through Nginx.
-        # If set, this external URL is used instead and must be accessible from the client/browser.
+        # Editor URL as seen by the browser. If unset, use the local proxy on server.publicUrl.
         # example: https://drawio.domain.com
-        # default: null
-        externalServer:
+        publicUrl:
       photopea:
         # enable Photopea image editor
         # default: false
         enabled: false
         # Required when Photopea is enabled. Must be accessible from the browser.
         # example: https://www.photopea.com
-        externalServer:
+        publicUrl:
   # Client application repository configuration
   appStore:
     # repository: `public` | `local`

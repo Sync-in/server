@@ -22,7 +22,7 @@ export class DrawioManager {
 
     return {
       documentServerUrl:
-        configuration.applications.files.editors.drawio.externalServer || new URL(DRAWIO_INTERNAL_URI, configuration.server.publicUrl).toString()
+        configuration.applications.files.editors.drawio.publicUrl || new URL(DRAWIO_INTERNAL_URI, configuration.server.publicUrl).toString()
     }
   }
 }

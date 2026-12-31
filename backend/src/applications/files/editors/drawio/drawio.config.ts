@@ -3,5 +3,5 @@ import { optionalHttpBaseUrlSchema } from '../../../../configuration/config.sche
 
 export const DrawioConfigSchema = z.looseObject({
   enabled: z.boolean().default(false),
-  externalServer: optionalHttpBaseUrlSchema.default(null)
+  publicUrl: optionalHttpBaseUrlSchema.default(null)
 })

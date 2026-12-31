@@ -4,7 +4,8 @@ import { nonEmptyStringSchema, optionalHttpBaseUrlSchema } from '../../../../con
 export const OnlyOfficeConfigSchema = z.discriminatedUnion('enabled', [
   z.looseObject({
     enabled: z.literal(false).default(false),
-    externalServer: optionalHttpBaseUrlSchema.default(null),
+    publicUrl: optionalHttpBaseUrlSchema.default(null),
+    syncInUrl: optionalHttpBaseUrlSchema.default(null),
     // Preserve the public type without validating an inactive editor secret.
     secret: z
       .custom<string>()
@@ -14,7 +15,8 @@ export const OnlyOfficeConfigSchema = z.discriminatedUnion('enabled', [
   }),
   z.looseObject({
     enabled: z.literal(true),
-    externalServer: optionalHttpBaseUrlSchema.default(null),
+    publicUrl: optionalHttpBaseUrlSchema.default(null),
+    syncInUrl: optionalHttpBaseUrlSchema.default(null),
     secret: nonEmptyStringSchema,
     verifySSL: z.boolean().default(false)
   })

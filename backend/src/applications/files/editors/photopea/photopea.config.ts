@@ -4,11 +4,11 @@ import { httpBaseUrlSchema, optionalHttpBaseUrlSchema } from '../../../../config
 export const PhotopeaConfigSchema = z.discriminatedUnion('enabled', [
   z.looseObject({
     enabled: z.literal(false).default(false),
-    externalServer: optionalHttpBaseUrlSchema.default(null)
+    publicUrl: optionalHttpBaseUrlSchema.default(null)
   }),
   z.looseObject({
     enabled: z.literal(true),
-    externalServer: z
+    publicUrl: z
       .string()
       .trim()
       .pipe(httpBaseUrlSchema)

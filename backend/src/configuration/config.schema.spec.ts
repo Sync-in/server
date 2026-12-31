@@ -92,13 +92,13 @@ describe('configuration schemas', () => {
     const pipe = new StandardSchemaValidationPipe()
 
     try {
-      await pipe.transform({ externalServer: 'not-a-url' }, { type: 'body', schema: z.object({ externalServer: optionalHttpBaseUrlSchema }) })
+      await pipe.transform({ publicUrl: 'not-a-url' }, { type: 'body', schema: z.object({ publicUrl: optionalHttpBaseUrlSchema }) })
       expect.unreachable('validation should fail')
     } catch (error) {
       const response = (error as HttpException).getResponse() as { error: string; message: string[]; statusCode: number }
       expect(response.statusCode).toBe(400)
       expect(response.error).toBe('Bad Request')
-      expect(response.message).toEqual([expect.stringContaining('externalServer:')])
+      expect(response.message).toEqual([expect.stringContaining('publicUrl:')])
     }
   })
 })

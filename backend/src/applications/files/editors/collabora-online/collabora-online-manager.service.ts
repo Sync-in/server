@@ -53,7 +53,6 @@ import { FilesVersionStore } from '../../versions/services/files-version-store.s
 export class CollaboraOnlineManager {
   private logger = new Logger(CollaboraOnlineManager.name)
   private readonly maxUploadSize = configuration.applications.files.transfers.maxUploadSize
-  private readonly externalCollaboraOnlineServer = configuration.applications.files.editors.collabora.externalServer || null
   private readonly expiration = convertHumanTimeToSeconds(configuration.auth.token.refresh.expiration)
 
   constructor(
@@ -250,16 +249,11 @@ export class CollaboraOnlineManager {
   }
 
   private getDocumentUrl(dbFileHash: string, token: string, tokenExpiresAt: number): string {
-    const collaboraBase = this.externalCollaboraOnlineServer || configuration.server.publicUrl
-    // Example:
-    // - external: https://collabora.domain.com
-    // - internal (via nginx proxy): https://domain.com/*
-
-    const editorUrl = new URL(COLLABORA_URI, collaboraBase)
-    // → /browser/dist/cool.html
-
-    const wopiSrcUrl = new URL(`${API_COLLABORA_ONLINE_FILES}/${dbFileHash}`, configuration.server.publicUrl)
-    // → https://domain.com/wopi/files/888
+    const editorUrl = new URL(COLLABORA_URI, configuration.applications.files.editors.collabora.publicUrl ?? configuration.server.publicUrl)
+    const wopiSrcUrl = new URL(
+      `${API_COLLABORA_ONLINE_FILES}/${dbFileHash}`,
+      configuration.applications.files.editors.collabora.syncInUrl ?? configuration.server.publicUrl
+    )
 
     editorUrl.searchParams.set(COLLABORA_WOPI_SRC_QUERY_PARAM_NAME, wopiSrcUrl.toString())
     editorUrl.searchParams.set(COLLABORA_TOKEN_QUERY_PARAM_NAME, token)

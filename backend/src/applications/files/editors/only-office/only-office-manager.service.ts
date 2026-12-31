@@ -72,10 +72,9 @@ export class OnlyOfficeManager {
     ? configuration.applications.files.editors.onlyoffice
     : configuration.applications.files.editors.eurooffice
   private readonly officeAppLock = configuration.applications.files.editors.onlyoffice.enabled ? ONLY_OFFICE_APP_LOCK : EURO_OFFICE_APP_LOCK
-  private readonly externalOnlyOfficeServer = this.officeConfig.externalServer || null
   private readonly rejectUnauthorized: boolean = this.officeConfig.verifySSL
-  private readonly convertUrl: string | null = this.externalOnlyOfficeServer
-    ? `${this.externalOnlyOfficeServer.replace(/\/+$/, '')}/ConvertService.ashx`
+  private readonly convertUrl: string | null = this.officeConfig.publicUrl
+    ? `${this.officeConfig.publicUrl.replace(/\/+$/, '')}/ConvertService.ashx`
     : null
   private readonly expiration = convertHumanTimeToSeconds(configuration.auth.token.refresh.expiration)
   private readonly mobileRegex: RegExp = /android|webos|iphone|ipad|ipod|blackberry|windows phone|opera mini|iemobile|mobile/i
@@ -134,10 +133,7 @@ export class OnlyOfficeManager {
       ...(revisionId && { onlyOfficeRevision: { spaceUrl: space.url, revisionId } }),
       ...(readOnly && !revisionId && { onlyOfficePreview: space.url })
     })
-    const encodedSpaceUrl = encodeUrl(space.url)
-    const fileUrl = this.buildUrl(API_ONLY_OFFICE_DOCUMENT, encodedSpaceUrl, authToken)
-    const callBackUrl = previewKey ? undefined : this.buildUrl(API_ONLY_OFFICE_CALLBACK, encodedSpaceUrl, authToken)
-    const config = await this.genConfiguration(user, space, mode, fileUrl, fileExtension, callBackUrl, isMobile, hasLock, previewKey)
+    const config = await this.genConfiguration(user, space, mode, authToken, fileExtension, isMobile, hasLock, previewKey)
     config.config.token = await this.genPayloadToken(config.config)
     return config
   }
@@ -242,18 +238,25 @@ export class OnlyOfficeManager {
     user: UserModel,
     space: SpaceEnv,
     mode: FILE_MODE,
-    fileUrl: string,
+    authToken: string,
     fileExtension: string,
-    callBackUrl: string | undefined,
     isMobile: boolean,
     hasLock: false | FileLockProps,
     previewKey?: string
   ): Promise<OnlyOfficeReqDto> {
     const canEdit = mode === FILE_MODE.EDIT
     const documentType = ONLY_OFFICE_EXTENSIONS.get(fileExtension)
+    const syncInUrl = this.officeConfig.syncInUrl ?? configuration.server.publicUrl
+    const encodedSpaceUrl = encodeUrl(space.url)
+    const fileUrl = this.buildUrl(API_ONLY_OFFICE_DOCUMENT, encodedSpaceUrl, authToken, syncInUrl)
+    const callBackUrl = previewKey ? undefined : this.buildUrl(API_ONLY_OFFICE_CALLBACK, encodedSpaceUrl, authToken, syncInUrl)
+    const embeddedFileUrl =
+      syncInUrl === configuration.server.publicUrl
+        ? fileUrl
+        : this.buildUrl(API_ONLY_OFFICE_DOCUMENT, encodedSpaceUrl, authToken, configuration.server.publicUrl)
     return {
       hasLock: hasLock,
-      documentServerUrl: this.externalOnlyOfficeServer || `${configuration.server.publicUrl}${ONLY_OFFICE_INTERNAL_URI}`,
+      documentServerUrl: this.officeConfig.publicUrl ?? `${configuration.server.publicUrl}${ONLY_OFFICE_INTERNAL_URI}`,
       config: {
         type: isMobile ? 'mobile' : 'desktop',
         height: '100%',
@@ -284,9 +287,9 @@ export class OnlyOfficeManager {
             change: true
           },
           embedded: {
-            embedUrl: fileUrl,
-            saveUrl: fileUrl,
-            shareUrl: fileUrl,
+            embedUrl: embeddedFileUrl,
+            saveUrl: embeddedFileUrl,
+            shareUrl: embeddedFileUrl,
             toolbarDocked: 'top'
           },
           customization: {
@@ -303,8 +306,8 @@ export class OnlyOfficeManager {
     }
   }
 
-  private buildUrl(basePath: string, spaceUrl: string, token: string): string {
-    const url = new URL(`${basePath}/${spaceUrl}`, configuration.server.publicUrl)
+  private buildUrl(basePath: string, spaceUrl: string, token: string, baseUrl: string): string {
+    const url = new URL(`${basePath}/${spaceUrl}`, baseUrl)
     url.searchParams.set(ONLY_OFFICE_TOKEN_QUERY_PARAM_NAME, token)
     return url.toString()
   }
@@ -490,15 +493,15 @@ export class OnlyOfficeManager {
       throw new Error('document download url protocol is not allowed')
     }
 
-    // Host validation is only enforced when an explicit externalServer is configured.
-    // Without externalServer, local Docker/proxy deployments may legitimately return
+    // Host validation is only enforced when the editor has an explicit public URL.
+    // Without one, local Docker/proxy deployments may legitimately return
     // internal container URLs (for example http://onlyoffice/...), so host validation is skipped.
-    // With externalServer, we only compare origins to avoid breaking reverse proxies that rewrite paths.
-    if (!this.externalOnlyOfficeServer) {
+    // We only compare origins to accommodate reverse proxies that rewrite paths.
+    if (!this.officeConfig.publicUrl) {
       return parsedUrl
     }
 
-    const documentServerUrl = new URL(this.externalOnlyOfficeServer)
+    const documentServerUrl = new URL(this.officeConfig.publicUrl)
     if (parsedUrl.origin !== documentServerUrl.origin) {
       this.logger.warn({
         tag: this.parseDocumentServerDownloadUrl.name,

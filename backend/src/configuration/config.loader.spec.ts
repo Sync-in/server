@@ -35,9 +35,13 @@ describe(configLoader.name, () => {
   })
 
   it('should apply nested overrides while preserving camelCase keys', () => {
-    process.env[`${ENVIRONMENT_PREFIX}APPLICATIONS_FILES_EDITORS_ONLYOFFICE_EXTERNALSERVER`] = 'https://onlyoffice.example.com'
+    process.env[`${ENVIRONMENT_PREFIX}APPLICATIONS_FILES_EDITORS_ONLYOFFICE_PUBLICURL`] = 'https://onlyoffice.example.com'
+    process.env[`${ENVIRONMENT_PREFIX}APPLICATIONS_FILES_EDITORS_ONLYOFFICE_SYNCINURL`] = 'http://sync-in:8080'
 
-    expect(configLoader().applications.files.editors.onlyoffice.externalServer).toBe('https://onlyoffice.example.com')
+    expect(configLoader().applications.files.editors.onlyoffice).toMatchObject({
+      publicUrl: 'https://onlyoffice.example.com',
+      syncInUrl: 'http://sync-in:8080'
+    })
   })
 
   it.each([`${ENVIRONMENT_PREFIX}UNKNOWN_PROPERTY`, `${ENVIRONMENT_PREFIX}LOGGER_UNKNOWN`])(
