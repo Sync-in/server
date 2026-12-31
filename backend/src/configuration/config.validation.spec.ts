@@ -39,7 +39,7 @@ function tokenConfiguration() {
 
 function minimalConfiguration() {
   return {
-    server: { encryptionKey: 'encryption-key' },
+    server: { publicUrl: 'https://sync-in.example.test', encryptionKey: 'encryption-key' },
     mysql: { url: 'mysql://localhost/sync-in' },
     auth: { provider: AUTH_PROVIDER.MYSQL, token: tokenConfiguration() },
     applications: { files: { ...filePaths } }
@@ -56,6 +56,7 @@ describe('configuration contracts', () => {
 
     expect(config).toMatchObject({
       server: {
+        publicUrl: 'https://sync-in.example.test',
         encryptionKey: 'encryption-key',
         host: '0.0.0.0',
         port: 8080,
@@ -98,7 +99,6 @@ describe('configuration contracts', () => {
         }
       }
     })
-    expect(config.server.publicUrl).toBeUndefined()
     expect(config.auth.ldap).toBeUndefined()
     expect(config.auth.oidc).toBeUndefined()
     expect(config.mail).toBeUndefined()
@@ -250,12 +250,25 @@ describe('configuration contracts', () => {
     expect(OnlyOfficeConfigSchema.safeParse({ enabled: false, externalServer: 'invalid' }).success).toBe(false)
   })
 
+  it('requires a valid public URL and normalizes it', () => {
+    const input = minimalConfiguration()
+    expect(GlobalConfigSchema.safeParse({ ...input, server: { encryptionKey: input.server.encryptionKey } }).success).toBe(false)
+    for (const publicUrl of [null, '', ' \t ', 'invalid']) {
+      expect(GlobalConfigSchema.safeParse({ ...input, server: { ...input.server, publicUrl } }).success).toBe(false)
+    }
+    expect(GlobalConfigSchema.parse({ ...input, server: { ...input.server, publicUrl: ' http://192.168.62.131:8060/ ' } }).server.publicUrl).toBe(
+      'http://192.168.62.131:8060'
+    )
+  })
+
   it('requires a server encryption key and preserves its exact value', () => {
     const input = minimalConfiguration()
     for (const encryptionKey of [undefined, null, '', ' \t ']) {
-      expect(GlobalConfigSchema.safeParse({ ...input, server: { encryptionKey } }).success).toBe(false)
+      expect(GlobalConfigSchema.safeParse({ ...input, server: { ...input.server, encryptionKey } }).success).toBe(false)
     }
-    expect(GlobalConfigSchema.parse({ ...input, server: { encryptionKey: ' encryption-key ' } }).server.encryptionKey).toBe(' encryption-key ')
+    expect(GlobalConfigSchema.parse({ ...input, server: { ...input.server, encryptionKey: ' encryption-key ' } }).server.encryptionKey).toBe(
+      ' encryption-key '
+    )
   })
 
   it('preserves explicit nullish settings instead of replacing them with defaults', () => {

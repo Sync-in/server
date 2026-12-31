@@ -1,7 +1,6 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Post, Query, Request, Res, StreamableFile, UseGuards, UseInterceptors } from '@nestjs/common'
+import { Body, Controller, Get, HttpCode, HttpStatus, Post, Query, Request, Res, StreamableFile, UseGuards } from '@nestjs/common'
 import { type FastifyReply } from 'fastify'
 import { z } from 'zod'
-import { ContextInterceptor } from '../../../../infrastructure/context/interceptors/context.interceptor.js'
 import { SPACE_OPERATION } from '../../../spaces/constants/spaces.js'
 import { OverrideSpacePermission } from '../../../spaces/decorators/space-override-permission.decorator.js'
 import { GetSpace } from '../../../spaces/decorators/space.decorator.js'
@@ -22,7 +21,6 @@ export class OnlyOfficeController {
 
   @Get(`${ONLY_OFFICE_ROUTE.SETTINGS}/*`)
   @UseGuards(SpaceGuard)
-  @UseInterceptors(ContextInterceptor)
   onlyOfficeSettings(
     @Request() req: FastifySpaceRequest,
     @Query('revisionId', { schema: fileVersionRevisionIdSchema.optional() }) revisionId?: string,

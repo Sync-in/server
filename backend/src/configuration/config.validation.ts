@@ -15,10 +15,7 @@ export type GlobalConfig = z.output<typeof GlobalConfigSchema>
 export const ServerConfigSchema = z.looseObject({
   host: z.union([z.ipv4(), z.ipv6()]).default('0.0.0.0'),
   port: z.number().int().min(1024).max(65535).default(8080),
-  publicUrl: z.preprocess(
-    (value) => (typeof value === 'string' ? value.trim().replace(/\/+$/, '') || undefined : value),
-    httpBaseUrlSchema.nullish()
-  ),
+  publicUrl: z.preprocess((value) => (typeof value === 'string' ? value.trim().replace(/\/+$/, '') : value), httpBaseUrlSchema),
   encryptionKey: encryptionKeySchema,
   workers: z
     .preprocess((value) => (value === 0 || value === 'auto' ? cpus().length : Math.max(Number(value), 1)), z.number().int().min(1))

@@ -1,3 +1,4 @@
+import { configuration } from '../../../configuration/config.environment.js'
 import { PUBLIC_LINKS_ROUTE } from '../../links/constants/routes.js'
 import { SPACES_BASE_ROUTE } from '../../spaces/constants/routes.js'
 import { SYNC_BASE_ROUTE } from '../../sync/constants/routes.js'
@@ -10,22 +11,22 @@ function encodePath(path: string): string {
     .join('/')
 }
 
-export function urlSpaceBase(url: string): string {
-  return url ? `${url}/#/${SPACES_BASE_ROUTE}` : ''
+function urlSpaceBase(): string {
+  return `${configuration.server.publicUrl}/#/${SPACES_BASE_ROUTE}`
 }
 
-export function urlFromSpaceFile(url: string, notification: NotificationContentWithUrl): string {
-  return `${urlSpaceBase(url)}/${encodePath(notification.url)}?select=${encodeURIComponent(notification.element)}`
+export function urlFromSpaceFile(notification: NotificationContentWithUrl): string {
+  return `${urlSpaceBase()}/${encodePath(notification.url)}?select=${encodeURIComponent(notification.element)}`
 }
 
-export function urlFromLink(url: string, uuid: string): string {
-  return `${url}/#/${PUBLIC_LINKS_ROUTE.LINK}/${encodeURIComponent(uuid)}`
+export function urlFromLink(uuid: string): string {
+  return `${configuration.server.publicUrl}/#/${PUBLIC_LINKS_ROUTE.LINK}/${encodeURIComponent(uuid)}`
 }
 
-export function urlFromSpace(url: string, spaceName?: string) {
-  return `${urlSpaceBase(url)}${spaceName ? `?select=${encodeURIComponent(spaceName)}` : ''}`
+export function urlFromSpace(spaceName?: string): string {
+  return `${urlSpaceBase()}${spaceName ? `?select=${encodeURIComponent(spaceName)}` : ''}`
 }
 
-export function urlFromSync(url: string): string {
-  return `${url}/#/${SYNC_BASE_ROUTE}`
+export function urlFromSync(): string {
+  return `${configuration.server.publicUrl}/#/${SYNC_BASE_ROUTE}`
 }

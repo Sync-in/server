@@ -15,7 +15,6 @@ import { convertHumanTimeToSeconds } from '../../../../common/functions.js'
 import { decodeUrl, encodeUrl } from '../../../../common/shared.js'
 import { configuration } from '../../../../configuration/config.environment.js'
 import { Cache } from '../../../../infrastructure/cache/cache.service.js'
-import { ContextManager } from '../../../../infrastructure/context/services/context-manager.service.js'
 import { HTTP_METHOD } from '../../../applications.constants.js'
 import { FastifySpaceRequest } from '../../../spaces/interfaces/space-request.interface.js'
 import type { SpaceEnv } from '../../../spaces/models/space-env.model.js'
@@ -83,7 +82,6 @@ export class OnlyOfficeManager {
 
   constructor(
     private readonly http: HttpService,
-    private readonly contextManager: ContextManager,
     private readonly cache: Cache,
     private readonly jwt: JwtService,
     private readonly filesLockManager: FilesLockManager,
@@ -255,7 +253,7 @@ export class OnlyOfficeManager {
     const documentType = ONLY_OFFICE_EXTENSIONS.get(fileExtension)
     return {
       hasLock: hasLock,
-      documentServerUrl: this.externalOnlyOfficeServer || `${this.contextManager.publicOriginUrl()}${ONLY_OFFICE_INTERNAL_URI}`,
+      documentServerUrl: this.externalOnlyOfficeServer || `${configuration.server.publicUrl}${ONLY_OFFICE_INTERNAL_URI}`,
       config: {
         type: isMobile ? 'mobile' : 'desktop',
         height: '100%',
@@ -306,7 +304,7 @@ export class OnlyOfficeManager {
   }
 
   private buildUrl(basePath: string, spaceUrl: string, token: string): string {
-    const url = new URL(`${basePath}/${spaceUrl}`, this.contextManager.publicOriginUrl())
+    const url = new URL(`${basePath}/${spaceUrl}`, configuration.server.publicUrl)
     url.searchParams.set(ONLY_OFFICE_TOKEN_QUERY_PARAM_NAME, token)
     return url.toString()
   }

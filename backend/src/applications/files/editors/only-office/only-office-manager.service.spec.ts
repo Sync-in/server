@@ -11,7 +11,6 @@ import { TOKEN_TYPE } from '../../../../authentication/interfaces/token.interfac
 import { currentTimeStamp, SERVER_NAME } from '../../../../common/shared.js'
 import { configuration } from '../../../../configuration/config.environment.js'
 import { Cache } from '../../../../infrastructure/cache/cache.service.js'
-import { ContextManager } from '../../../../infrastructure/context/services/context-manager.service.js'
 import type { SpaceEnv } from '../../../spaces/models/space-env.model.js'
 import type { UserModel } from '../../../users/models/user.model.js'
 import { DEPTH, LOCK_SCOPE } from '../../../webdav/constants/webdav.js'
@@ -25,9 +24,9 @@ import { FilesOperations } from '../../operations/services/files-operations.serv
 import { FilesVersionStore } from '../../versions/services/files-version-store.service.js'
 import { FilesVersions } from '../../versions/services/files-versions.service.js'
 import { OnlyOfficeManager } from './only-office-manager.service.js'
-import { ONLY_OFFICE_APP_LOCK } from './only-office.constants.js'
+import { ONLY_OFFICE_APP_LOCK, ONLY_OFFICE_INTERNAL_URI } from './only-office.constants.js'
 import type { FastifyOnlyOfficeRequest, OnlyOfficeUser } from './only-office.interfaces.js'
-import { API_ONLY_OFFICE_DOCUMENT } from './only-office.routes.js'
+import { API_ONLY_OFFICE_CALLBACK, API_ONLY_OFFICE_DOCUMENT } from './only-office.routes.js'
 
 vi.mock('../../core/utils/files.js')
 vi.mock('../../../users/utils/avatar.js', () => ({
@@ -112,12 +111,6 @@ describe(OnlyOfficeManager.name, () => {
           }
         },
         {
-          provide: ContextManager,
-          useValue: {
-            publicOriginUrl: vi.fn().mockReturnValue('http://localhost:3000')
-          }
-        },
-        {
           provide: FilesLockManager,
           useValue: {
             checkConflicts: vi.fn(),
@@ -153,16 +146,7 @@ describe(OnlyOfficeManager.name, () => {
 
   it('builds the conversion endpoint without a double slash', () => {
     configuration.applications.files.editors.onlyoffice.externalServer = 'https://office.example.test/subpath/'
-    const configuredService = new OnlyOfficeManager(
-      httpService,
-      {} as ContextManager,
-      cache,
-      jwtService,
-      filesLockManager,
-      filesMethods,
-      filesVersions,
-      versionStore
-    )
+    const configuredService = new OnlyOfficeManager(httpService, cache, jwtService, filesLockManager, filesMethods, filesVersions, versionStore)
 
     expect((configuredService as any).convertUrl).toBe('https://office.example.test/subpath/ConvertService.ashx')
   })
@@ -340,9 +324,19 @@ describe(OnlyOfficeManager.name, () => {
     })
 
     it('should return OnlyOffice settings for editable document', async () => {
-      const result = await service.getSettings(mockUser, mockSpaceEnv, mockRequest)
+      const request = {
+        ...mockRequest,
+        headers: { ...mockRequest.headers, origin: 'https://request.example', host: 'request.example' }
+      }
+      const result = await service.getSettings(mockUser, mockSpaceEnv, request)
 
-      expect(result).toBeDefined()
+      expect(result.documentServerUrl).toBe(`${configuration.server.publicUrl}${ONLY_OFFICE_INTERNAL_URI}`)
+      expect(result.config.document?.url).toBe(
+        new URL(`${API_ONLY_OFFICE_DOCUMENT}/${mockSpaceEnv.url}?token=mock-token`, configuration.server.publicUrl).toString()
+      )
+      expect(result.config.editorConfig?.callbackUrl).toBe(
+        new URL(`${API_ONLY_OFFICE_CALLBACK}/${mockSpaceEnv.url}?token=mock-token`, configuration.server.publicUrl).toString()
+      )
       expect(result.config.documentType).toBe('word')
       expect(result.config.editorConfig!.mode).toBe(FILE_MODE.EDIT)
       expect(result.config.document!.permissions!.edit).toBe(true)

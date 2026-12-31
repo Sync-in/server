@@ -1,7 +1,5 @@
 import { Test, TestingModule } from '@nestjs/testing'
 import { GUARDS_METADATA } from '@nestjs/common/constants'
-import { ContextInterceptor } from '../../../../infrastructure/context/interceptors/context.interceptor.js'
-import { ContextManager } from '../../../../infrastructure/context/services/context-manager.service.js'
 import { SpaceGuard } from '../../../spaces/guards/space.guard.js'
 import { SpacesManager } from '../../../spaces/services/spaces-manager.service.js'
 import { FilesOperations } from '../../operations/services/files-operations.service.js'
@@ -18,8 +16,6 @@ describe(CollaboraOnlineController.name, () => {
     const module: TestingModule = await Test.createTestingModule({
       controllers: [CollaboraOnlineController],
       providers: [
-        ContextManager,
-        ContextInterceptor,
         { provide: CollaboraOnlineManager, useValue: {} },
         { provide: FilesOperations, useValue: {} },
         { provide: FilesVersions, useValue: {} },

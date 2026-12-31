@@ -1,4 +1,6 @@
 import type { i18nLocale } from '../../../common/i18n.js'
+import { configuration } from '../../../configuration/config.environment.js'
+import { NOTIFICATION_APP } from '../constants/notifications.js'
 import { commentMail } from './models.js'
 import { mailAuthor, mailEventOnElement, mailItalicContent } from './templates.js'
 
@@ -24,45 +26,25 @@ describe('mail templates escaping', () => {
     expect(mailItalicContent(payload)).toBe(`<p><i>${escapedPayload}</i></p>`)
   })
 
-  it('escapes comment mail content and encodes generated URL values', () => {
-    const [, html] = commentMail(
-      language,
-      {
-        app: 'comments',
-        event: payload,
-        element: `file ${payload}.txt`,
-        url: `space/${payload}`
-      } as any,
-      {
-        content: payload,
-        publicUrl: 'https://sync-in.test',
-        author: { fullName: payload, avatarBase64: 'avatar', login: 'attacker' } as any
-      }
-    )
+  it('escapes comment mail content and builds links from the configured URL', () => {
+    const options = {
+      content: payload,
+      currentUrl: 'https://attacker.example',
+      author: { fullName: payload, avatarBase64: 'avatar', login: 'attacker' } as any
+    }
+    const [, html] = commentMail(language, {
+      app: NOTIFICATION_APP.COMMENTS,
+      event: payload,
+      element: `file ${payload}.txt`,
+      url: `space/${payload}`,
+      options
+    })
 
     expect(html).toContain(escapedPayload)
+    expect(html).toContain(`<a href="${configuration.server.publicUrl}/#/`)
     expect(html).toContain(`space/${escapedUrlPayload}`)
     expect(html).toContain(`select=file%20${escapedUrlPayload}.txt`)
+    expect(html).not.toContain('https://attacker.example')
     expect(html).not.toContain('<img src=x onerror=')
-  })
-
-  it('omits the action link when publicUrl is not configured', () => {
-    const [, html] = commentMail(
-      language,
-      {
-        app: 'comments',
-        event: 'created',
-        element: 'file.txt',
-        url: 'space'
-      } as any,
-      {
-        content: 'content',
-        publicUrl: undefined,
-        author: { fullName: 'Author', login: 'author' } as any
-      }
-    )
-
-    expect(html).not.toContain('<a href=')
-    expect(html).not.toContain('undefined')
   })
 })

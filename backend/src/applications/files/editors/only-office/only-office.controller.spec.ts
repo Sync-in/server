@@ -1,7 +1,5 @@
 import { Test, TestingModule } from '@nestjs/testing'
 import { GUARDS_METADATA } from '@nestjs/common/constants'
-import { ContextInterceptor } from '../../../../infrastructure/context/interceptors/context.interceptor.js'
-import { ContextManager } from '../../../../infrastructure/context/services/context-manager.service.js'
 import { SpaceGuard } from '../../../spaces/guards/space.guard.js'
 import { SpacesManager } from '../../../spaces/services/spaces-manager.service.js'
 import { FILE_MODE } from '../../core/constants/operations.js'
@@ -25,9 +23,7 @@ describe(OnlyOfficeController.name, () => {
       controllers: [OnlyOfficeController],
       providers: [
         { provide: OnlyOfficeManager, useValue: filesOnlyOfficeManagerMock },
-        { provide: SpacesManager, useValue: {} },
-        ContextManager,
-        ContextInterceptor
+        { provide: SpacesManager, useValue: {} }
       ]
     }).compile()
 

@@ -9,7 +9,6 @@ import { IS_TEST_ENV } from './configuration/config.constants.js'
 import { configuration } from './configuration/config.environment.js'
 import { AvailabilityModule } from './infrastructure/availability/availability.module.js'
 import { CacheModule } from './infrastructure/cache/cache.module.js'
-import { ContextModule } from './infrastructure/context/context.module.js'
 import { DatabaseModule } from './infrastructure/database/database.module.js'
 import type { FastifyLoggerRequest } from './infrastructure/logger/logger.interface.js'
 import { configLogger } from './infrastructure/logger/logger.options.js'
@@ -29,7 +28,6 @@ import { SchedulerModule } from './infrastructure/scheduler/scheduler.module.js'
     DatabaseModule,
     CacheModule,
     MailerModule,
-    ContextModule,
     SchedulerModule,
     ApplicationsModule,
     HttpModule.register({

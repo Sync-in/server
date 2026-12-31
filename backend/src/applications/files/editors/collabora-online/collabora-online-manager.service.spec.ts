@@ -8,7 +8,6 @@ import { TOKEN_TYPE } from '../../../../authentication/interfaces/token.interfac
 import { convertHumanTimeToSeconds } from '../../../../common/functions.js'
 import { currentTimeStamp } from '../../../../common/shared.js'
 import { configuration } from '../../../../configuration/config.environment.js'
-import { ContextManager } from '../../../../infrastructure/context/services/context-manager.service.js'
 import { SPACE_OPERATION } from '../../../spaces/constants/spaces.js'
 import type { SpaceEnv } from '../../../spaces/models/space-env.model.js'
 import type { UserModel } from '../../../users/models/user.model.js'
@@ -25,6 +24,7 @@ import { FilesVersions } from '../../versions/services/files-versions.service.js
 import { CollaboraOnlineManager } from './collabora-online-manager.service.js'
 import { COLLABORA_APP_LOCK, COLLABORA_HEADERS, COLLABORA_LOCK_ACTION } from './collabora-online.constants.js'
 import type { FastifyCollaboraOnlineSpaceRequest } from './collabora-online.interface.js'
+import { API_COLLABORA_ONLINE_FILES } from './collabora-online.routes.js'
 
 vi.mock('../../core/utils/files.js')
 vi.mock('node:fs/promises')
@@ -63,12 +63,6 @@ describe(CollaboraOnlineManager.name, () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         CollaboraOnlineManager,
-        {
-          provide: ContextManager,
-          useValue: {
-            publicOriginUrl: vi.fn().mockReturnValue('https://domain.com')
-          }
-        },
         {
           provide: JwtService,
           useValue: {
@@ -137,6 +131,9 @@ describe(CollaboraOnlineManager.name, () => {
         mode: FILE_MODE.EDIT,
         hasLock: false
       })
+      expect(new URL(result.documentServerUrl).searchParams.get('WOPISrc')).toBe(
+        new URL(`${API_COLLABORA_ONLINE_FILES}/file-hash-123`, configuration.server.publicUrl).toString()
+      )
       expect(filesLockManager.checkConflicts).toHaveBeenCalledWith(
         mockSpace.dbFile,
         DEPTH.RESOURCE,
@@ -149,7 +146,7 @@ describe(CollaboraOnlineManager.name, () => {
       expect(jwtService.signAsync).toHaveBeenCalledWith(
         expect.objectContaining({
           tokenType: TOKEN_TYPE.COLLABORA_ONLINE,
-          identity: expect.objectContaining({ postMessageOrigin: 'https://domain.com' })
+          identity: expect.objectContaining({ postMessageOrigin: new URL(configuration.server.publicUrl).origin })
         }),
         expect.any(Object)
       )

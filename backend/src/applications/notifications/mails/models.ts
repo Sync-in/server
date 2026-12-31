@@ -3,26 +3,17 @@ import { ACTION } from '../../../common/constants.js'
 import { i18nLocale } from '../../../common/i18n.js'
 import { capitalizeString, SERVER_NAME } from '../../../common/shared.js'
 import { fileName } from '../../files/core/utils/files.js'
-import { UserModel } from '../../users/models/user.model.js'
 import { NOTIFICATION_APP } from '../constants/notifications.js'
 import { translateObject } from '../i18n/index.js'
-import type { NotificationContentFor } from '../interfaces/notification-properties.interface.js'
+import type { NotificationMail } from '../interfaces/notification-properties.interface.js'
 import { defaultFooter, mailAuthor, mailEventOnElement, mailItalicContent, mailTemplate } from './templates.js'
 import { urlFromLink, urlFromSpace, urlFromSpaceFile, urlFromSync } from './urls.js'
 
-function mailActionLink(urlText: string, url?: string): string {
-  return `<br>${urlText}&nbsp;${url ? `<a href="${escapeUTF8(url)}">${SERVER_NAME}</a>` : SERVER_NAME}`
+function mailActionLink(urlText: string, url: string): string {
+  return `<br>${urlText}&nbsp;<a href="${escapeUTF8(url)}">${SERVER_NAME}</a>`
 }
 
-export function commentMail(
-  language: i18nLocale,
-  notification: NotificationContentFor<NOTIFICATION_APP.COMMENTS>,
-  options: {
-    content: string
-    publicUrl?: string
-    author: UserModel
-  }
-): [string, string] {
+export function commentMail(language: i18nLocale, notification: NotificationMail<NOTIFICATION_APP.COMMENTS>): [string, string] {
   const tr = translateObject(language, {
     title: 'Comment',
     defaultFooter: defaultFooter,
@@ -31,30 +22,23 @@ export function commentMail(
     event: notification.event
   })
 
-  const content = `${mailAuthor(options.author)}${mailEventOnElement(tr.event, notification.element)}${mailItalicContent(options.content)}`
+  const content = `${mailAuthor(notification.options.author)}${mailEventOnElement(tr.event, notification.element)}${mailItalicContent(notification.options.content)}`
 
-  const notificationUrl = options.publicUrl ? urlFromSpaceFile(options.publicUrl, notification) : undefined
+  const notificationUrl = urlFromSpaceFile(notification)
   const footer = `${mailActionLink(tr.urlText, notificationUrl)}<br>${tr.footer}<br>${tr.defaultFooter}`
 
   return [`${tr.title}: ${capitalizeString(notification.element)}`, mailTemplate(content, footer)]
 }
 
-export function spaceMail(
-  language: i18nLocale,
-  notification: NotificationContentFor<NOTIFICATION_APP.SPACES>,
-  options: {
-    publicUrl?: string
-    action: ACTION
-  }
-): [string, string] {
+export function spaceMail(language: i18nLocale, notification: NotificationMail<NOTIFICATION_APP.SPACES>): [string, string] {
   const tr = translateObject(language, {
     title: 'Space',
     defaultFooter: defaultFooter,
-    urlText: options.action === ACTION.ADD ? 'Access it from' : 'Access your spaces from',
+    urlText: notification.options.action === ACTION.ADD ? 'Access it from' : 'Access your spaces from',
     event: notification.event
   })
 
-  const spaceUrl = options.publicUrl ? urlFromSpace(options.publicUrl, options.action === ACTION.ADD ? notification.element : undefined) : undefined
+  const spaceUrl = urlFromSpace(notification.options.action === ACTION.ADD ? notification.element : undefined)
 
   const content = `${mailEventOnElement(tr.event, notification.element)}`
 
@@ -63,31 +47,19 @@ export function spaceMail(
   return [`${tr.title}: ${capitalizeString(notification.element)}`, mailTemplate(content, footer)]
 }
 
-export function spaceRootMail(
-  language: i18nLocale,
-  notification: NotificationContentFor<NOTIFICATION_APP.SPACE_ROOTS>,
-  options: {
-    publicUrl?: string
-    author?: UserModel
-    action: ACTION
-  }
-): [string, string] {
+export function spaceRootMail(language: i18nLocale, notification: NotificationMail<NOTIFICATION_APP.SPACE_ROOTS>): [string, string] {
   const tr = translateObject(language, {
     title: 'Space',
     defaultFooter: defaultFooter,
-    urlText: options.action === ACTION.ADD ? 'Access it from' : 'Access this space from',
+    urlText: notification.options.action === ACTION.ADD ? 'Access it from' : 'Access this space from',
     event: notification.event,
-    originEvent: options.action === ACTION.ADD ? 'to the space' : 'from the space'
+    originEvent: notification.options.action === ACTION.ADD ? 'to the space' : 'from the space'
   })
 
   const spaceName = fileName(notification.url)
-  const spaceRootUrl = options.publicUrl
-    ? options.action === ACTION.ADD
-      ? urlFromSpaceFile(options.publicUrl, notification)
-      : urlFromSpace(options.publicUrl, spaceName)
-    : undefined
+  const spaceRootUrl = notification.options.action === ACTION.ADD ? urlFromSpaceFile(notification) : urlFromSpace(spaceName)
 
-  const author = options.author ? mailAuthor(options.author) : ''
+  const author = notification.options.author ? mailAuthor(notification.options.author) : ''
   const content = `${author}${mailEventOnElement(tr.event, notification.element)}&nbsp;${tr.originEvent}&nbsp;<b>${escapeUTF8(spaceName)}</b>`
 
   const footer = `${mailActionLink(tr.urlText, spaceRootUrl)}<br>${tr.defaultFooter}`
@@ -95,76 +67,51 @@ export function spaceRootMail(
   return [`${tr.title}: ${capitalizeString(spaceName)}`, mailTemplate(content, footer)]
 }
 
-export function shareMail(
-  language: i18nLocale,
-  notification: NotificationContentFor<NOTIFICATION_APP.SHARES>,
-  options: {
-    publicUrl?: string
-    author?: UserModel
-    action: ACTION
-  }
-): [string, string] {
+export function shareMail(language: i18nLocale, notification: NotificationMail<NOTIFICATION_APP.SHARES>): [string, string] {
   const tr = translateObject(language, {
     title: 'Share',
     defaultFooter: defaultFooter,
-    urlText: options.action === ACTION.ADD ? 'Access it from' : 'Access your shares from',
+    urlText: notification.options.action === ACTION.ADD ? 'Access it from' : 'Access your shares from',
     event: notification.event
   })
 
-  const content = `${options.author ? mailAuthor(options.author) : ''}${mailEventOnElement(tr.event, notification.element)}`
+  const content = `${notification.options.author ? mailAuthor(notification.options.author) : ''}${mailEventOnElement(tr.event, notification.element)}`
 
-  const notificationUrl = options.publicUrl ? urlFromSpaceFile(options.publicUrl, notification) : undefined
+  const notificationUrl = urlFromSpaceFile(notification)
   const footer = `${mailActionLink(tr.urlText, notificationUrl)}<br>${tr.defaultFooter}`
 
   return [`${tr.title}: ${capitalizeString(notification.element)}`, mailTemplate(content, footer)]
 }
 
-export function linkMail(
-  language: i18nLocale,
-  notification: NotificationContentFor<NOTIFICATION_APP.LINKS>,
-  options: {
-    publicUrl?: string
-    author?: UserModel
-    action: ACTION
-    linkUUID: string
-    linkPassword?: string
-  }
-): [string, string] {
+export function linkMail(language: i18nLocale, notification: NotificationMail<NOTIFICATION_APP.LINKS>): [string, string] {
   const tr = translateObject(language, {
-    title: options.action === ACTION.ADD ? 'Share' : 'Space',
+    title: notification.options.action === ACTION.ADD ? 'Share' : 'Space',
     passwordText: 'Access password',
     urlText: 'Access it from',
     event: notification.event
   })
 
-  let content = `${options.author ? mailAuthor(options.author) : ''}${mailEventOnElement(tr.event, notification.element)}`
+  let content = `${notification.options.author ? mailAuthor(notification.options.author) : ''}${mailEventOnElement(tr.event, notification.element)}`
 
-  if (options.linkPassword) {
-    content += `<br><br>${tr.passwordText}:&nbsp;<div style="border:1px solid #000; padding:8px; display:inline-block;">${escapeUTF8(options.linkPassword)}</div>`
+  if (notification.options.linkPassword) {
+    content += `<br><br>${tr.passwordText}:&nbsp;<div style="border:1px solid #000; padding:8px; display:inline-block;">${escapeUTF8(notification.options.linkPassword)}</div>`
   }
 
-  const notificationUrl = options.publicUrl ? urlFromLink(options.publicUrl, options.linkUUID) : undefined
+  const notificationUrl = urlFromLink(notification.options.linkUUID)
   const footer = mailActionLink(tr.urlText, notificationUrl)
 
   return [`${tr.title}: ${capitalizeString(notification.element)}`, mailTemplate(content, footer)]
 }
 
-export function syncMail(
-  language: i18nLocale,
-  notification: NotificationContentFor<NOTIFICATION_APP.SYNC>,
-  options: {
-    publicUrl?: string
-    action: ACTION
-  }
-): [string, string] {
+export function syncMail(language: i18nLocale, notification: NotificationMail<NOTIFICATION_APP.SYNC>): [string, string] {
   const tr = translateObject(language, {
     title: 'Sync',
     defaultFooter: defaultFooter,
-    urlText: options.action === ACTION.ADD ? 'Access it from' : 'Access your syncs from',
+    urlText: notification.options.action === ACTION.ADD ? 'Access it from' : 'Access your syncs from',
     event: notification.event
   })
 
-  const syncUrl = options.publicUrl ? urlFromSync(options.publicUrl) : undefined
+  const syncUrl = urlFromSync()
 
   const content = `${mailEventOnElement(tr.event, notification.element)}`
 
@@ -173,7 +120,7 @@ export function syncMail(
   return [`${tr.title}: ${capitalizeString(notification.element)}`, mailTemplate(content, footer)]
 }
 
-export function auth2FaMail(language: i18nLocale, notification: NotificationContentFor<NOTIFICATION_APP.AUTH_2FA>): [string, string] {
+export function auth2FaMail(language: i18nLocale, notification: NotificationMail<NOTIFICATION_APP.AUTH_2FA>): [string, string] {
   const tr = translateObject(language, {
     title: 'Security notification',
     footer:
@@ -190,7 +137,7 @@ export function auth2FaMail(language: i18nLocale, notification: NotificationCont
   return [tr.title, mailTemplate(content, footer)]
 }
 
-export function authLockedMail(language: i18nLocale, notification: NotificationContentFor<NOTIFICATION_APP.AUTH_LOCKED>): [string, string] {
+export function authLockedMail(language: i18nLocale, notification: NotificationMail<NOTIFICATION_APP.AUTH_LOCKED>): [string, string] {
   const tr = translateObject(language, {
     title: 'Security notification',
     footer: 'You can try signing in again after 15 minutes. If you did not make these attempts, please contact your administrator.',
@@ -205,14 +152,7 @@ export function authLockedMail(language: i18nLocale, notification: NotificationC
   return [tr.title, mailTemplate(content, footer)]
 }
 
-export function requestUnlockMail(
-  language: i18nLocale,
-  notification: NotificationContentFor<NOTIFICATION_APP.UNLOCK_REQUEST>,
-  options: {
-    publicUrl?: string
-    author: UserModel
-  }
-): [string, string] {
+export function requestUnlockMail(language: i18nLocale, notification: NotificationMail<NOTIFICATION_APP.UNLOCK_REQUEST>): [string, string] {
   const tr = translateObject(language, {
     title: 'Unlock Request',
     defaultFooter: defaultFooter,
@@ -221,18 +161,15 @@ export function requestUnlockMail(
     event: notification.event
   })
 
-  const content = `${options.author ? mailAuthor(options.author) : ''}${mailEventOnElement(tr.event, notification.element)}`
+  const content = `${notification.options.author ? mailAuthor(notification.options.author) : ''}${mailEventOnElement(tr.event, notification.element)}`
 
-  const notificationUrl = options.publicUrl ? urlFromSpaceFile(options.publicUrl, notification) : undefined
+  const notificationUrl = urlFromSpaceFile(notification)
   const footer = `${mailActionLink(tr.urlText, notificationUrl)}<br>${tr.footer}<br>${tr.defaultFooter}`
 
   return [`${tr.title}: ${capitalizeString(notification.element)}`, mailTemplate(content, footer)]
 }
 
-export function serverUpdateAvailableMail(
-  language: i18nLocale,
-  notification: NotificationContentFor<NOTIFICATION_APP.UPDATE_AVAILABLE>
-): [string, string] {
+export function serverUpdateAvailableMail(language: i18nLocale, notification: NotificationMail<NOTIFICATION_APP.UPDATE_AVAILABLE>): [string, string] {
   const tr = translateObject(language, {
     title: 'New Version Available',
     defaultFooter: defaultFooter,

@@ -89,6 +89,7 @@ cp environment/environment.dist.yaml environment/environment.yaml
 ```
 
 > [!CAUTION]
+> Set `server.publicUrl` to the canonical URL of the instance, for example `http://localhost:8080` for local development.
 > Set `auth.token.access.secret` and `auth.token.refresh.secret` to distinct, long, randomly generated values.
 > The `mysql.url` in the `environment.yaml` should match the mariadb credentials and
 > the `applications.files.dataPath` path should be writable.

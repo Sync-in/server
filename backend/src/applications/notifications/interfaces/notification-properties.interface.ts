@@ -49,9 +49,9 @@ export type NotificationArguments = {
     : [content: NotificationContentFor<App>, options: NotificationOptionsFor<App>]
 }[NOTIFICATION_APP]
 
-export type NotificationMail = {
-  [App in NOTIFICATION_APP]: NotificationContentFor<App> &
+export type NotificationMail<T extends NOTIFICATION_APP = NOTIFICATION_APP> = {
+  [App in T]: NotificationContentFor<App> &
     (App extends NotificationAppWithoutOptions ? { options?: NotificationOptionsFor<App> } : { options: NotificationOptionsFor<App> })
-}[NOTIFICATION_APP]
+}[T]
 
 export type NotificationFromUser = Omit<Notification, 'fromUserId' | 'toUserId'> & { fromUser: Owner | null }

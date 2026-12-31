@@ -3,11 +3,9 @@ server:
   host: 0.0.0.0
   # default port : `8080`
   port: 8080
-  # publicUrl: Canonical public URL used to build notification links and document editor URLs.
-  # When unset, notification emails are sent without action links and document editors fall back to the request origin.
-  # It will become required in a future major release.
+  # Required. Canonical HTTP(S) URL of Sync-in, used for notification links and document editor integrations.
+  # The browser and any enabled ONLYOFFICE, Euro-Office or Collabora server must be able to reach it.
   # e.g.: https://sync-in.domain.com
-  # optional
   publicUrl:
   # Required. Use a long, randomly generated key to encrypt TOTP secrets and recovery codes.
   # Use encrypt-2fa-secrets to encrypt legacy secrets or rotate this key.

@@ -35,17 +35,12 @@ import { NotificationsQueries } from './notifications-queries.service.js'
 @Injectable()
 export class NotificationsManager {
   private readonly logger = new Logger(NotificationsManager.name)
-  private readonly publicUrl = configuration.server.publicUrl ?? undefined
 
   constructor(
     private readonly mailer: Mailer,
     private readonly notificationsQueries: NotificationsQueries,
     private readonly webSocketNotifications: WebSocketNotifications
-  ) {
-    if (this.mailer.available && !this.publicUrl) {
-      this.logger.warn('Notification email action links are disabled because server.publicUrl is not configured.')
-    }
-  }
+  ) {}
 
   list(user: UserModel, onlyUnread: boolean = false): Promise<NotificationFromUser[]> {
     return this.notificationsQueries.list(user.id, onlyUnread)
@@ -56,9 +51,7 @@ export class NotificationsManager {
     // store it in db
     const isArrayOfUsers: boolean = typeof toUsers[0] === 'object'
     const toUserIds = isArrayOfUsers ? (toUsers as UserMailNotification[]).map((m) => m.id) : (toUsers as string[])
-    this.storeNotification(toUserIds, content, options?.author?.id).catch((e: Error) =>
-      this.logger.error({ tag: this.create.name, msg: toErrorMessage(e) })
-    )
+    void this.storeNotification(toUserIds, content, options?.author?.id)
 
     // send websocket notification
     this.webSocketNotifications.sendMessageToUsers(toUserIds, NOTIFICATIONS_WS.EVENTS.NOTIFICATION, 'check')
@@ -126,44 +119,29 @@ export class NotificationsManager {
     const notification = { ...content, options } as NotificationMail
     switch (notification.app) {
       case NOTIFICATION_APP.COMMENTS:
-        return commentMail(language, notification, {
-          content: notification.options.content,
-          publicUrl: this.publicUrl,
-          author: notification.options.author
-        })
+        return commentMail(language, notification)
       case NOTIFICATION_APP.SPACES:
-        return spaceMail(language, notification, { publicUrl: this.publicUrl, action: notification.options.action })
+        return spaceMail(language, notification)
       case NOTIFICATION_APP.SPACE_ROOTS:
-        return spaceRootMail(language, notification, {
-          publicUrl: this.publicUrl,
-          author: notification.options.author,
-          action: notification.options.action
-        })
+        return spaceRootMail(language, notification)
       case NOTIFICATION_APP.SHARES:
-        return shareMail(language, notification, {
-          publicUrl: this.publicUrl,
-          author: notification.options.author,
-          action: notification.options.action
-        })
+        return shareMail(language, notification)
       case NOTIFICATION_APP.LINKS:
-        return linkMail(language, notification, {
-          publicUrl: this.publicUrl,
-          author: notification.options.author,
-          linkUUID: notification.options.linkUUID,
-          linkPassword: configuration.applications.files.links.sendPasswordByEmail ? notification.options.linkPassword : undefined,
-          action: notification.options.action
+        return linkMail(language, {
+          ...notification,
+          options: {
+            ...notification.options,
+            linkPassword: configuration.applications.files.links.sendPasswordByEmail ? notification.options.linkPassword : undefined
+          }
         })
       case NOTIFICATION_APP.SYNC:
-        return syncMail(language, notification, { publicUrl: this.publicUrl, action: notification.options.action })
+        return syncMail(language, notification)
       case NOTIFICATION_APP.AUTH_2FA:
         return auth2FaMail(language, notification)
       case NOTIFICATION_APP.AUTH_LOCKED:
         return authLockedMail(language, notification)
       case NOTIFICATION_APP.UNLOCK_REQUEST:
-        return requestUnlockMail(language, notification, {
-          publicUrl: this.publicUrl,
-          author: notification.options.author
-        })
+        return requestUnlockMail(language, notification)
       case NOTIFICATION_APP.UPDATE_AVAILABLE:
         return serverUpdateAvailableMail(language, notification)
       default:

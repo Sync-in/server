@@ -24,7 +24,7 @@
     "start": "nest start",
     "start:dev": "NODE_ENV=development nest start --watch",
     "start:debug": "NODE_ENV=development nest start --debug --watch",
-    "test": "SYNCIN_SERVER_ENCRYPTIONKEY=test-encryption-key SYNCIN_AUTH_TOKEN_ACCESS_SECRET=test-access-secret SYNCIN_AUTH_TOKEN_REFRESH_SECRET=test-refresh-secret NODE_ENV=test vitest run",
+    "test": "SYNCIN_SERVER_PUBLICURL=https://sync-in.test SYNCIN_SERVER_ENCRYPTIONKEY=test-encryption-key SYNCIN_AUTH_TOKEN_ACCESS_SECRET=test-access-secret SYNCIN_AUTH_TOKEN_REFRESH_SECRET=test-refresh-secret NODE_ENV=test vitest run",
     "test:cov": "npm run test -- --coverage",
     "test:e2e": "npm run test -- --config vitest-e2e.config.mts",
     "test:e2e:cov": "npm run test:e2e -- --coverage"

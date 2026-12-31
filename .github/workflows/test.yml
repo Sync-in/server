@@ -51,6 +51,7 @@ jobs:
           --health-timeout=5s
           --health-retries=10
     env:
+      SYNCIN_SERVER_PUBLICURL: https://sync-in.test
       SYNCIN_SERVER_ENCRYPTIONKEY: test-encryption-key
       SYNCIN_AUTH_TOKEN_ACCESS_SECRET: test-access-secret
       SYNCIN_AUTH_TOKEN_REFRESH_SECRET: test-refresh-secret

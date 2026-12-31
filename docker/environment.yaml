@@ -1,5 +1,5 @@
 server:
-  # It will become required in a future major release.
+  # Required. Canonical HTTP(S) URL of Sync-in, reachable by browsers and any enabled office servers.
   # e.g.: https://sync-in.domain.com
   publicUrl:
   # Required. Use a long, randomly generated key to encrypt TOTP secrets and recovery codes.

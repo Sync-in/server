@@ -1,7 +1,6 @@
-import { Controller, Get, HttpCode, HttpStatus, Post, Query, Request, Res, StreamableFile, UseGuards, UseInterceptors } from '@nestjs/common'
+import { Controller, Get, HttpCode, HttpStatus, Post, Query, Request, Res, StreamableFile, UseGuards } from '@nestjs/common'
 import { type FastifyReply } from 'fastify'
 import { z } from 'zod'
-import { ContextInterceptor } from '../../../../infrastructure/context/interceptors/context.interceptor.js'
 import { SPACE_OPERATION } from '../../../spaces/constants/spaces.js'
 import { OverrideSpacePermission } from '../../../spaces/decorators/space-override-permission.decorator.js'
 import { SpaceGuard } from '../../../spaces/guards/space.guard.js'
@@ -25,7 +24,6 @@ export class CollaboraOnlineController {
 
   @Get(`${COLLABORA_ONLINE_ROUTE.SETTINGS}/*`)
   @UseGuards(SpaceGuard)
-  @UseInterceptors(ContextInterceptor)
   collaboraOnlineSettings(
     @Request() req: FastifySpaceRequest,
     @Query('revisionId', { schema: fileVersionRevisionIdSchema.optional() }) revisionId?: string,

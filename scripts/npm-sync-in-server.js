@@ -71,7 +71,7 @@ function init() {
   try {
     fs.copyFileSync(ENV_DIST_MIN_FILE, USER_DIST_FILE)
     console.log(`✅ Default configuration has been copied to: ${USER_DIST_FILE}`)
-    console.log('⚠️ Remember to set your secrets before running the server.')
+    console.log('⚠️ Remember to set `server.publicUrl` and your secrets before running the server.')
     console.log(`ℹ️ For the full list of options: \n    see ${ENV_DIST_FILE} \n    or visit https://sync-in.com/docs/setup-guide/server`)
     console.log(`ℹ️ For environment variable setup instructions, visit https://sync-in.com/docs/setup-guide/docker#during-execution`)
   } catch (e) {

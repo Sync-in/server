@@ -27,7 +27,6 @@ vi.mock('../../users/utils/avatar.js', () => ({
 
 vi.mock('../../../configuration/config.environment.js', () => ({
   configuration: {
-    server: { publicUrl: 'https://sync-in.example' },
     applications: { files: { links: { sendPasswordByEmail: false } } }
   }
 }))
@@ -129,22 +128,14 @@ describe(NotificationsManager.name, () => {
       expect(sendEmailSpy).not.toHaveBeenCalled()
     })
 
-    it('logs error when storeNotification internal try/catch catches create error', async () => {
+    it('logs a failed database write once and still notifies users over WebSocket', async () => {
       const loggerSpy = spyLogger()
       notificationsQueriesMock.create.mockRejectedValueOnce(new Error('DB fail'))
       await service.create(['1'], { app: NOTIFICATION_APP.LINKS } as any)
       await flushPromises()
-      expect(loggerSpy).toHaveBeenCalled()
+      expect(loggerSpy).toHaveBeenCalledTimes(1)
       expect(loggerSpy.mock.calls[0]?.[0]).toMatchObject({ tag: 'storeNotification' })
-    })
-
-    it('logs error when storeNotification promise rejects (create catch)', async () => {
-      const loggerSpy = spyLogger()
-      vi.spyOn<any, any>(service as any, 'storeNotification').mockRejectedValueOnce(new Error('store reject'))
-      await service.create(['1', '2'], { app: NOTIFICATION_APP.SYNC } as any, { author: { id: '5', login: 'xx' } } as any)
-      await flushPromises()
-      expect(loggerSpy).toHaveBeenCalled()
-      expect(loggerSpy.mock.calls[0]?.[0]).toMatchObject({ tag: 'create' })
+      expect(webSocketNotificationsMock.sendMessageToUsers).toHaveBeenCalledWith(['1'], NOTIFICATIONS_WS.EVENTS.NOTIFICATION, 'check')
     })
 
     it('logs error when sendEmailNotification rejects (create catch)', async () => {
@@ -249,20 +240,7 @@ describe(NotificationsManager.name, () => {
         `${fn.replace('Mail', '')} title`.replace('spaceRoot', 'spaceRoot'),
         `${fn.replace('Mail', '')} html`.replace('spaceRoot', 'spaceRoot')
       ])
-      expect((mailModels as any)[fn]).toHaveBeenCalled()
-      expect((mailModels as any)[fn].mock.calls[0][2]).toMatchObject({ publicUrl: 'https://sync-in.example' })
-    })
-
-    it('ignores a URL supplied through notification options', () => {
-      ;(service as any).genMail(
-        'en',
-        { app: NOTIFICATION_APP.COMMENTS } as any,
-        { content: 'c', currentUrl: 'https://attacker.example', author: { id: '1', login: 'x' } } as any
-      )
-
-      const mailOptions = vi.mocked(mailModels.commentMail).mock.calls[0][2]
-      expect(mailOptions).toMatchObject({ publicUrl: 'https://sync-in.example' })
-      expect(mailOptions).not.toHaveProperty('currentUrl')
+      expect(mailModels[fn]).toHaveBeenCalledWith('en', expect.objectContaining({ app, options: expect.objectContaining(options) }))
     })
 
     it.each([false, true])('applies sendPasswordByEmail=%s to public link emails', (sendPasswordByEmail) => {
@@ -273,7 +251,7 @@ describe(NotificationsManager.name, () => {
         { action: 'ADD', linkUUID: 'uuid', linkPassword: 'secret-password' } as any
       )
 
-      expect(vi.mocked(mailModels.linkMail).mock.calls[0][2].linkPassword).toBe(sendPasswordByEmail ? 'secret-password' : undefined)
+      expect(vi.mocked(mailModels.linkMail).mock.calls[0][1].options.linkPassword).toBe(sendPasswordByEmail ? 'secret-password' : undefined)
     })
 
     it('logs error for unhandled app', () => {

@@ -1,7 +1,5 @@
 import { HttpException, HttpStatus } from '@nestjs/common'
-import { Test, TestingModule } from '@nestjs/testing'
 import { configuration } from '../../../../configuration/config.environment.js'
-import { ContextManager } from '../../../../infrastructure/context/services/context-manager.service.js'
 import type { SpaceEnv } from '../../../spaces/models/space-env.model.js'
 import * as filesUtils from '../../core/utils/files.js'
 import { DrawioManager } from './drawio-manager.service.js'
@@ -9,38 +7,26 @@ import { DrawioManager } from './drawio-manager.service.js'
 vi.mock('../../core/utils/files.js')
 
 describe(DrawioManager.name, () => {
-  let service: DrawioManager
-  let contextManager: ContextManager
+  const service = new DrawioManager()
   let previousExternalServer: string | null
+  let previousPublicUrl: typeof configuration.server.publicUrl
 
   const mockSpace = {
     realPath: '/path/to/diagram.drawio'
   } as SpaceEnv
 
-  beforeEach(async () => {
+  beforeEach(() => {
     previousExternalServer = configuration.applications.files.editors.drawio.externalServer
+    previousPublicUrl = configuration.server.publicUrl
     configuration.applications.files.editors.drawio.externalServer = null
-    const module: TestingModule = await Test.createTestingModule({
-      providers: [
-        DrawioManager,
-        {
-          provide: ContextManager,
-          useValue: {
-            publicOriginUrl: vi.fn().mockReturnValue('https://sync-in.test')
-          }
-        }
-      ]
-    }).compile()
-
-    module.useLogger(['fatal'])
-    service = module.get<DrawioManager>(DrawioManager)
-    contextManager = module.get<ContextManager>(ContextManager)
+    configuration.server.publicUrl = 'https://sync-in.test'
     vi.mocked(filesUtils.isPathExists).mockResolvedValue(true)
     vi.mocked(filesUtils.isPathIsDir).mockResolvedValue(false)
   })
 
   afterEach(() => {
     configuration.applications.files.editors.drawio.externalServer = previousExternalServer
+    configuration.server.publicUrl = previousPublicUrl
     vi.clearAllMocks()
   })
 
@@ -67,18 +53,11 @@ describe(DrawioManager.name, () => {
   })
 
   it('returns the configured external draw.io URL', async () => {
-    const drawioConfig = configuration.applications.files.editors.drawio
-    const localExternalServer = drawioConfig.externalServer
-    drawioConfig.externalServer = 'https://embed.diagrams.net/'
+    configuration.applications.files.editors.drawio.externalServer = 'https://embed.diagrams.net/'
 
-    try {
-      const externalService = new DrawioManager(contextManager)
-      await expect(externalService.getSettings(mockSpace)).resolves.toEqual({
-        documentServerUrl: 'https://embed.diagrams.net/'
-      })
-    } finally {
-      drawioConfig.externalServer = localExternalServer
-    }
+    await expect(service.getSettings(mockSpace)).resolves.toEqual({
+      documentServerUrl: 'https://embed.diagrams.net/'
+    })
   })
 
   it('rejects unsupported files', async () => {
@@ -97,13 +76,5 @@ describe(DrawioManager.name, () => {
     vi.mocked(filesUtils.isPathIsDir).mockResolvedValue(true)
 
     await expect(service.getSettings(mockSpace)).rejects.toThrow(new HttpException('Diagram must be a file', HttpStatus.BAD_REQUEST))
-  })
-
-  it('rejects a missing public origin for the local editor', async () => {
-    vi.spyOn(contextManager, 'publicOriginUrl').mockReturnValue(undefined)
-
-    await expect(service.getSettings(mockSpace)).rejects.toThrow(
-      new HttpException('Draw.io public URL is unavailable', HttpStatus.SERVICE_UNAVAILABLE)
-    )
   })
 })

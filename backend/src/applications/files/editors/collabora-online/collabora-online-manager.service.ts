@@ -9,7 +9,6 @@ import { toErrorMessage } from '../../../../common/errors.js'
 import { convertHumanTimeToSeconds } from '../../../../common/functions.js'
 import { currentTimeStamp } from '../../../../common/shared.js'
 import { configuration } from '../../../../configuration/config.environment.js'
-import { ContextManager } from '../../../../infrastructure/context/services/context-manager.service.js'
 import type { SpaceEnv } from '../../../spaces/models/space-env.model.js'
 import { canModifySpaceEnv } from '../../../spaces/utils/permissions.js'
 import type { UserModel } from '../../../users/models/user.model.js'
@@ -58,7 +57,6 @@ export class CollaboraOnlineManager {
   private readonly expiration = convertHumanTimeToSeconds(configuration.auth.token.refresh.expiration)
 
   constructor(
-    private readonly contextManager: ContextManager,
     private readonly jwt: JwtService,
     private readonly filesLockManager: FilesLockManager,
     private readonly filesVersions: FilesVersions,
@@ -252,7 +250,7 @@ export class CollaboraOnlineManager {
   }
 
   private getDocumentUrl(dbFileHash: string, token: string, tokenExpiresAt: number): string {
-    const collaboraBase = this.externalCollaboraOnlineServer || this.contextManager.publicOriginUrl()
+    const collaboraBase = this.externalCollaboraOnlineServer || configuration.server.publicUrl
     // Example:
     // - external: https://collabora.domain.com
     // - internal (via nginx proxy): https://domain.com/*
@@ -260,7 +258,7 @@ export class CollaboraOnlineManager {
     const editorUrl = new URL(COLLABORA_URI, collaboraBase)
     // → /browser/dist/cool.html
 
-    const wopiSrcUrl = new URL(`${API_COLLABORA_ONLINE_FILES}/${dbFileHash}`, this.contextManager.publicOriginUrl())
+    const wopiSrcUrl = new URL(`${API_COLLABORA_ONLINE_FILES}/${dbFileHash}`, configuration.server.publicUrl)
     // → https://domain.com/wopi/files/888
 
     editorUrl.searchParams.set(COLLABORA_WOPI_SRC_QUERY_PARAM_NAME, wopiSrcUrl.toString())
@@ -279,7 +277,6 @@ export class CollaboraOnlineManager {
     readOnly: boolean
   ): Promise<string> {
     // CheckFileInfo comes from the Collabora server. Carry the Sync-in embedding origin in the token for PostMessageOrigin.
-    const publicOrigin = this.contextManager.publicOriginUrl()
     return this.jwt.signAsync(
       {
         tokenType: TOKEN_TYPE.COLLABORA_ONLINE,
@@ -294,7 +291,7 @@ export class CollaboraOnlineManager {
           applications: user.applications,
           spaceUrl: space.url,
           dbFileHash,
-          ...(!revisionId && !readOnly && publicOrigin && { postMessageOrigin: new URL(publicOrigin).origin }),
+          ...(!revisionId && !readOnly && { postMessageOrigin: new URL(configuration.server.publicUrl).origin }),
           ...(revisionId && { revisionId }),
           ...(readOnly && { readOnly: true as const })
         }
