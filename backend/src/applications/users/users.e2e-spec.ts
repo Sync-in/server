@@ -5,8 +5,8 @@ import { AuthManager } from '../../authentication/auth.service.js'
 import type { TokenResponseDto } from '../../authentication/dto/token-response.dto.js'
 import { dbCheckConnection } from '../../infrastructure/database/utils.js'
 import { USER_ERROR_CODE } from './constants/errors.js'
-import { GROUP_TYPE } from './constants/group.js'
-import { API_USERS_AVATAR, API_USERS_ME } from './constants/routes.js'
+import { GROUP_TYPE, GROUP_VISIBILITY } from './constants/group.js'
+import { API_USERS_AVATAR, API_USERS_ME, API_USERS_MY_GROUPS_BROWSE } from './constants/routes.js'
 import { USER_GROUP_ROLE, USER_ROLE } from './constants/user.js'
 import type { CreateUserDto } from './dto/create-or-update-user.dto.js'
 import type { DeleteUserDto } from './dto/delete-user.dto.js'
@@ -78,6 +78,39 @@ describe('Users (e2e)', () => {
     const content = res.json()
     expect(content.user).toBeDefined()
     expect(content.user.id).toBe(userTest.id)
+  })
+
+  it('hides an isolated group from its member when listing groups or browsing by name', async () => {
+    const member = await adminUsersManager.createUserOrGuest(generateUserTest(false) as CreateUserDto, USER_ROLE.USER)
+    let groupId: string | undefined
+    try {
+      const group = await adminUsersManager.createGroup({ name: `browse-group-${member.id}`, visibility: GROUP_VISIBILITY.PRIVATE })
+      groupId = group.id
+      await adminUsersManager.addUsersToGroup(group.id, [member.id])
+      const memberTokens = await authManager.getTokens(member)
+      const headers = { authorization: `Bearer ${memberTokens.access}` }
+      const groupUrl = `${API_USERS_MY_GROUPS_BROWSE}/${group.name}`
+
+      const privateGroups = await app.inject({ method: 'GET', url: API_USERS_MY_GROUPS_BROWSE, headers })
+      expect(privateGroups.statusCode).toBe(HttpStatus.OK)
+      expect(privateGroups.json().members).toContainEqual(expect.objectContaining({ id: group.id }))
+
+      const privateGroup = await app.inject({ method: 'GET', url: groupUrl, headers })
+      expect(privateGroup.statusCode).toBe(HttpStatus.OK)
+      expect(privateGroup.json().members).toContainEqual(expect.objectContaining({ id: member.id }))
+
+      await adminUsersManager.updateGroup(group.id, { visibility: GROUP_VISIBILITY.ISOLATED })
+
+      const isolatedGroups = await app.inject({ method: 'GET', url: API_USERS_MY_GROUPS_BROWSE, headers })
+      expect(isolatedGroups.statusCode).toBe(HttpStatus.OK)
+      expect(isolatedGroups.json().members).not.toContainEqual(expect.objectContaining({ id: group.id }))
+
+      const isolatedGroup = await app.inject({ method: 'GET', url: groupUrl, headers })
+      expect(isolatedGroup.statusCode).toBe(HttpStatus.NOT_FOUND)
+    } finally {
+      if (groupId) await adminUsersManager.deleteGroup(groupId)
+      await adminUsersManager.deleteUserOrGuest(member.id, member.login, { deleteSpace: true })
+    }
   })
 
   it('resolves accounts by their exact external identity', async () => {

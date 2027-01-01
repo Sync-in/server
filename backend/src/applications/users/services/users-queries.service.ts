@@ -437,7 +437,7 @@ export class UsersQueries {
       } satisfies Partial<Record<keyof Group, any>> & { role: any })
       .from(usersGroups)
       .innerJoin(groups, eq(groups.id, usersGroups.groupId))
-      .where(and(eq(usersGroups.userId, userId), eq(groups.name, name)))
+      .where(and(eq(usersGroups.userId, userId), eq(groups.name, name), ne(groups.visibility, GROUP_VISIBILITY.ISOLATED)))
       .limit(1)
     return group
   }
@@ -458,6 +458,7 @@ export class UsersQueries {
       .from(usersGroups)
       .innerJoin(groups, and(eq(groups.id, usersGroups.groupId), eq(usersGroups.userId, userId)))
       .leftJoin(members, eq(members.groupId, groups.id))
+      .where(ne(groups.visibility, GROUP_VISIBILITY.ISOLATED))
       .groupBy(groups.id)
   }
 
