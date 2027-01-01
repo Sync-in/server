@@ -802,12 +802,20 @@ export class SpacesManager {
       await this.sharesManager.inPermissionTransaction(async (transaction) => {
         const savedRoots = new Map<string, SpaceRootProps>()
         for (const { object, ...changes } of convertDiffUpdate(toUpdate)) {
+          if (changes.permissions !== undefined) {
+            const root = await this.spacesQueries.lockRootOwner(space.id, object.id, transaction.tx)
+            if (!root || (root.ownerId == null ? !user.isAdmin : root.ownerId !== user.id)) {
+              delete changes.permissions
+            }
+          }
+          if (!Object.keys(changes).length) continue
           if (!(await this.spacesQueries.updateRoot(changes, { id: object.id, spaceId: space.id }, transaction.tx))) {
             throw new HttpException('Unable to update space root', HttpStatus.INTERNAL_SERVER_ERROR)
           }
           const previous = savedRoots.get(object.id) ?? curRoots.find(({ id }) => id === object.id)!
           savedRoots.set(object.id, { ...previous, ...changes })
         }
+        if (!savedRoots.size) return
 
         // Compare the final saved state with the original grants, even for repeated updates to one root.
         const rmRootPermissions: SpaceRootPermissionUpdate[] = []

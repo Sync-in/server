@@ -212,6 +212,58 @@ describe(SpacesManager.name, () => {
   describe('updateRoots', () => {
     afterEach(() => vi.restoreAllMocks())
 
+    it.each([
+      { outcome: 'ignores a permission change on another owner’s root', ownerId: '6', name: 'Anchor', expectedUpdates: [] },
+      { outcome: 'still renames another owner’s root', ownerId: '6', name: 'Renamed', expectedUpdates: [{ name: 'Renamed' }] },
+      { outcome: 'lets the owner change permissions', ownerId: '5', name: 'Anchor', expectedUpdates: [{ permissions: SPACE_OPERATION.MODIFY }] },
+      {
+        outcome: 'ignores an administrator’s permission change on another owner’s root',
+        ownerId: '6',
+        name: 'Anchor',
+        role: USER_ROLE.ADMINISTRATOR,
+        expectedUpdates: []
+      },
+      { outcome: 'only renames an external root for a space manager', ownerId: null, name: 'Renamed', expectedUpdates: [{ name: 'Renamed' }] },
+      {
+        outcome: 'lets an administrator change external root permissions',
+        ownerId: null,
+        name: 'Anchor',
+        role: USER_ROLE.ADMINISTRATOR,
+        expectedUpdates: [{ permissions: '' }]
+      }
+    ])('$outcome', async ({ ownerId, name, role = USER_ROLE.USER, expectedUpdates }) => {
+      const user = new UserModel({ id: '5', role })
+      const root = {
+        id: '10',
+        alias: 'anchor',
+        name: 'Anchor',
+        permissions: ownerId === null ? SPACE_OPERATION.MODIFY : '',
+        externalPath: ownerId === null ? tmpDir : null,
+        file: null
+      }
+      const space = new SpaceProps({ id: '42', alias: spaceAlias, name: 'Project', roots: [{ ...root, owner: { id: ownerId } }] })
+      const tx = {} as SharePermissionTransaction['tx']
+      vi.spyOn(sharesManager['db'], 'transaction').mockImplementationOnce((work) => work(tx))
+      const lockRootOwner = vi.spyOn(spacesQueries, 'lockRootOwner').mockResolvedValueOnce({ ownerId })
+      const updateRoot = vi.spyOn(spacesQueries, 'updateRoot').mockResolvedValueOnce(true)
+      const propagate = vi.spyOn(sharesManager, 'updateSharesFromSpaceRoots').mockResolvedValueOnce(undefined)
+      const purge = vi.spyOn(spacesQueries, 'clearCachePermissionEntries').mockResolvedValueOnce(undefined)
+
+      await spacesManager['updateRoots'](
+        user,
+        space,
+        space.roots,
+        [{ ...root, name, owner: { id: user.id }, permissions: ownerId === null ? '' : SPACE_OPERATION.MODIFY }],
+        [root.alias],
+        [root.name]
+      )
+
+      expect(lockRootOwner).toHaveBeenCalledExactlyOnceWith(space.id, root.id, tx)
+      expect(updateRoot.mock.calls).toEqual(expectedUpdates.map((changes) => [changes, { id: root.id, spaceId: space.id }, tx]))
+      expect(propagate).toHaveBeenCalledTimes(expectedUpdates.length)
+      expect(purge).toHaveBeenCalledTimes(expectedUpdates.length)
+    })
+
     it('ignores an unavailable external root without file metadata', async () => {
       const admin = new UserModel({ ...generateUserTest(), role: USER_ROLE.ADMINISTRATOR })
       const space = new SpaceProps({ id: '42', alias: spaceAlias, name: 'Project' })

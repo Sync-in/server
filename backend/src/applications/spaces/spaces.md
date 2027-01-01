@@ -89,6 +89,9 @@ Only an administrator can register an external location. The administration pref
 account running the server can read and write it. Those filesystem permissions must remain valid after registration. The raw external path is hidden
 from non-administrator space responses.
 
+Only administrators can change an external root's permissions through the space management API or the web interface. Space managers can rename
+an external root or remove it from their space.
+
 The external root's permissions limit shares that serve files from that root, including files moved there after sharing. Reducing the root's permissions
 also revokes the corresponding grants on those shares.
 

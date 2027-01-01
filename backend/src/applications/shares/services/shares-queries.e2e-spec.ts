@@ -594,7 +594,7 @@ describe('Shares queries (e2e)', () => {
       const destinationSpace = { id: destinationId, alias, name: 'Move destination' }
       const destinationRoot = (await destinationSpacesQueries.getSpaceRoots(destinationId)).find(({ id }) => id === destinationRootId)!
       await spacesManager['updateRoots'](
-        { id: actorId } as UserModel,
+        new UserModel({ id: actorId, role: USER_ROLE.ADMINISTRATOR }),
         destinationSpace,
         [destinationRoot],
         [{ ...destinationRoot, permissions: '' }],
@@ -681,7 +681,9 @@ describe('Shares queries (e2e)', () => {
         managers: [{ id: actorId, type: MEMBER_TYPE.USER }],
         roots: [{ ...retainedRoot, id: retainedRootId, permissions: 'd' }]
       })
-      await expect(spacesManager.updateSpace({ id: actorId, isAdmin: false } as UserModel, spaceId, update)).rejects.toBe(cleanupError)
+      await expect(spacesManager.updateSpace(new UserModel({ id: actorId, role: USER_ROLE.ADMINISTRATOR }), spaceId, update)).rejects.toBe(
+        cleanupError
+      )
       expect((await rootSpacesQueries.getSpaceMemberIds(spaceId)).userIds).not.toContain(ownerId)
       expect(await rootSpacesQueries.getSpaceRoots(spaceId)).toEqual([expect.objectContaining({ id: retainedRootId, permissions: 'd' })])
       expect(await db.select({ id: files.id }).from(files).where(eq(files.id, fileId))).toEqual([{ id: fileId }])
@@ -988,7 +990,14 @@ describe('Shares queries (e2e)', () => {
       const root = (await rootSpacesQueries.getSpaceRoots(pathSpaceId)).find(({ id }) => id === rootId)!
       const space = { id: pathSpaceId, alias: `e2e-share-path-space-${suffix}`, name: 'Share path space' }
       const actor = new UserModel({ id: actorId, role: USER_ROLE.USER })
-      await spacesManager['updateRoots'](actor, space, [root], [{ ...root, permissions: 'a:d:so' }], [root.alias], [root.name])
+      await spacesManager['updateRoots'](
+        new UserModel({ id: actorId, role: USER_ROLE.ADMINISTRATOR }),
+        space,
+        [root],
+        [{ ...root, permissions: 'a:d:so' }],
+        [root.alias],
+        [root.name]
+      )
 
       const members = await db
         .select({ shareId: sharesMembers.shareId, userId: sharesMembers.userId, permissions: sharesMembers.permissions })

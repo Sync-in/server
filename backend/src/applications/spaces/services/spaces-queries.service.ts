@@ -753,6 +753,18 @@ export class SpacesQueries {
     }
   }
 
+  async lockRootOwner(spaceId: string, rootId: string, tx: DBTransaction) {
+    // Lock the root and any backing file so a move cannot change ownership during a permission update.
+    const [root] = await tx
+      .select({ ownerId: files.ownerId })
+      .from(spacesRoots)
+      .leftJoin(files, eq(files.id, spacesRoots.fileId))
+      .where(and(eq(spacesRoots.spaceId, spaceId), eq(spacesRoots.id, rootId)))
+      .limit(1)
+      .for('update')
+    return root
+  }
+
   async updateRoot(set: Partial<Record<keyof SpaceRoot, any>>, filters: Partial<Record<keyof SpaceRoot, any>>, tx?: DBTransaction): Promise<boolean> {
     const where: SQL[] = convertToWhere(spacesRoots, filters)
     try {
