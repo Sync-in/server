@@ -488,6 +488,38 @@ describe(SpacesManager.name, () => {
       await expect(spacesManager.updateSpace(userTest, space.id, input)).rejects.toMatchObject({ status: HttpStatus.BAD_REQUEST })
       expect(updateSpace).not.toHaveBeenCalled()
     })
+
+    it.each(['members', 'managers', 'links'])('does not add an invisible user from %s with a link ID', async (collection) => {
+      const manager = { id: userTest.id, type: MEMBER_TYPE.USER, name: userTest.login, description: null, spaceRole: SPACE_ROLE.IS_MANAGER }
+      const space = new SpaceProps({ id: '42', alias: spaceAlias, name: 'Project', storageQuota: null, members: [manager] })
+      vi.spyOn(spacesQueries, 'getSpaceAsAdminOrManager').mockResolvedValue(space)
+      vi.spyOn(spacesQueries, 'updateSpace').mockResolvedValueOnce(true)
+      vi.spyOn(spacesQueries, 'clearSpaceMemberCaches').mockResolvedValueOnce(undefined)
+      vi.spyOn(spacesManager['usersQueries'], 'usersHaveRole').mockResolvedValueOnce(true)
+      vi.spyOn(spacesManager['usersQueries'], 'usersWhitelist').mockResolvedValueOnce([manager.id])
+      vi.spyOn(spacesManager['usersQueries'], 'groupsWhitelist').mockResolvedValueOnce([])
+      const updateMembers = vi.spyOn(spacesQueries, 'updateMembers').mockResolvedValueOnce({
+        status: {
+          [ACTION.ADD]: { userIds: [], groupIds: [] },
+          [ACTION.UPDATE]: { userIds: [], groupIds: [] },
+          [ACTION.DELETE]: { userIds: [], groupIds: [] }
+        },
+        applied: []
+      })
+
+      const hiddenMember = { id: '9007199254740993', type: MEMBER_TYPE.USER, linkId: '42' }
+      const dto = createOrUpdateSpaceSchema.parse({
+        name: space.name,
+        managers: collection === 'managers' ? [manager, hiddenMember] : [manager],
+        members: collection === 'members' ? [hiddenMember] : [],
+        links: collection === 'links' ? [hiddenMember] : [],
+        roots: []
+      })
+
+      await spacesManager.updateSpace(userTest, space.id, dto)
+
+      expect(updateMembers).toHaveBeenCalledExactlyOnceWith(space.id, [], [], [], undefined)
+    })
   })
 
   describe('deleteSpace', () => {

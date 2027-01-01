@@ -717,7 +717,7 @@ export class SpacesManager {
     ])
     return members.filter((member) => {
       if (
-        ((member.type === MEMBER_TYPE.USER || member.type === MEMBER_TYPE.GUEST) && !member.linkId && !userIdsWhitelist.includes(member.id)) ||
+        ((member.type === MEMBER_TYPE.USER || member.type === MEMBER_TYPE.GUEST) && !userIdsWhitelist.includes(member.id)) ||
         ((member.type === MEMBER_TYPE.GROUP || member.type === MEMBER_TYPE.PGROUP) && !groupIdsWhitelist.includes(member.id))
       ) {
         this.logger.warn({

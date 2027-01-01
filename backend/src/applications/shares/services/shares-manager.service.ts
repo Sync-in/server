@@ -982,7 +982,7 @@ export class SharesManager {
     // diff
     const [add, update, remove] = diffCollection(normalizedOldMembers, currentMembers, ['permissions'], ['id', 'type'])
 
-    // check members whitelists
+    // Link creation inserts its own membership. Every addition here is subject to the member allowlists.
     let toAdd: ShareMemberDto[] = []
     if (add.length) {
       const [userIdsWhitelist, groupIdsWhitelist] = await Promise.all([
@@ -991,7 +991,7 @@ export class SharesManager {
       ])
       toAdd = add.filter((m) => {
         if (
-          ((m.type === MEMBER_TYPE.USER || m.type === MEMBER_TYPE.GUEST) && !m.linkId && userIdsWhitelist.indexOf(m.id) === -1) ||
+          ((m.type === MEMBER_TYPE.USER || m.type === MEMBER_TYPE.GUEST) && userIdsWhitelist.indexOf(m.id) === -1) ||
           ((m.type === MEMBER_TYPE.GROUP || m.type === MEMBER_TYPE.PGROUP) && groupIdsWhitelist.indexOf(m.id) === -1)
         ) {
           this.logger.warn({

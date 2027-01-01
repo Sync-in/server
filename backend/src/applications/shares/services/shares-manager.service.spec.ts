@@ -322,6 +322,27 @@ describe(SharesManager.name, () => {
       expect(intersectPermissions).toHaveBeenCalledWith('so', 'a:m:d')
       expect(createLinkSpy).toHaveBeenCalledWith(user, 'new-link', share.id, LINK_TYPE.SHARE, expect.objectContaining({ permissions: '' }))
     })
+
+    it.each(['members', 'links'])('does not add an invisible user from %s with a link ID', async (collection) => {
+      const link = { id: '3', type: MEMBER_TYPE.USER, linkId: '4', permissions: '' }
+      const share = { id: '10', alias: 'share', name: 'Share', storageQuota: null, file: { ownerId: user.id }, members: [link] }
+      sharesQueriesMock.getShareWithMembers.mockResolvedValueOnce(share).mockResolvedValueOnce(share)
+      sharesQueriesMock.updateShare.mockResolvedValueOnce(true)
+      sharesQueriesMock.updateMembers.mockResolvedValueOnce({ status: {}, applied: [] })
+      usersQueriesMock.usersWhitelist.mockResolvedValueOnce([])
+      vi.mocked(intersectPermissions).mockReturnValueOnce('').mockReturnValueOnce('')
+
+      const hiddenMember = { id: '2', type: MEMBER_TYPE.USER, linkId: '42' }
+      const dto = createOrUpdateShareSchema.parse({
+        name: share.name,
+        members: collection === 'members' ? [hiddenMember] : [],
+        links: collection === 'links' ? [link, hiddenMember] : [link]
+      })
+
+      await service.updateShare(user, share.id, dto)
+
+      expect(sharesQueriesMock.updateMembers).toHaveBeenCalledExactlyOnceWith(share.id, [], [], [], undefined)
+    })
   })
 
   it('clears cached denials when adding a member to a share', async () => {
