@@ -1,7 +1,7 @@
 import { KeyValuePipe, NgTemplateOutlet } from '@angular/common'
 import { HttpErrorResponse } from '@angular/common/http'
 import { AfterViewInit, Component, computed, ElementRef, inject, OnDestroy, OnInit, Renderer2, signal, viewChild } from '@angular/core'
-import { ActivatedRoute, Data, Router, UrlSegment } from '@angular/router'
+import { ActivatedRoute, Data, type ParamMap, Router, UrlSegment } from '@angular/router'
 import {
   LucideAnchor,
   LucideArchiveArrowUp,
@@ -298,7 +298,7 @@ export class SpacesBrowserComponent implements OnInit, AfterViewInit, OnDestroy 
   ngOnInit() {
     this.supportUploadFolder.set(this.filesUpload.supportUploadDirectory)
     this.activatedRoute.queryParamMap.subscribe((params) => {
-      this.setQueryParams(params.get('select'), params.get('open'))
+      this.setQueryParams(params)
       this.focusOn(this.focusOnSelect)
     })
     this.activatedRoute.data.subscribe((route: Data) => this.setSpace(route as { repository: SPACE_REPOSITORY; routes: UrlSegment[] }))
@@ -694,7 +694,7 @@ export class SpacesBrowserComponent implements OnInit, AfterViewInit, OnDestroy 
 
   private setSpace(route: { repository: SPACE_REPOSITORY; routes: UrlSegment[] }) {
     this.currentRoute = this.filesService.currentRoute = `${route.repository}${pathFromRoutes(route.routes)}`
-    this.setQueryParams(this.activatedRoute.snapshot.queryParamMap.get('select'), this.activatedRoute.snapshot.queryParamMap.get('open'))
+    this.setQueryParams(this.activatedRoute.snapshot.queryParamMap)
     this.baseRepoUrl = `${route.repository}${route.routes.length ? `/${route.routes[0].path}` : ''}`
     this.isSharesRepo.set(route.repository === SPACES_PATH.SHARES)
     this.isTrashRepo.set(route.repository === SPACES_PATH.TRASH)
@@ -704,9 +704,9 @@ export class SpacesBrowserComponent implements OnInit, AfterViewInit, OnDestroy 
     this.loadFiles(true)
   }
 
-  private setQueryParams(selectName: string, openName: string) {
-    this.focusOnSelect = openName || selectName
-    this.openOnSelect = openName
+  private setQueryParams(params: ParamMap) {
+    this.openOnSelect = params.get('open')
+    this.focusOnSelect = this.openOnSelect || params.get('selectRoot') || params.get('select')
   }
 
   private onFileEvent(ev: FileEvent) {
@@ -811,8 +811,12 @@ export class SpacesBrowserComponent implements OnInit, AfterViewInit, OnDestroy 
     const open = this.openOnSelect === selectName
     const files = this.files()
     const foldedName = selectName.toLowerCase()
-    let f = files.find((file) => file.name === selectName) ?? files.find((file) => file.name.toLowerCase() === foldedName)
-    if (!f && this.hasRoots()) {
+    // A share alias can match the display name of another share. Root links use exact aliases.
+    const selectByAlias = !open && this.activatedRoute.snapshot.queryParamMap.get('selectRoot') === selectName
+    let f = selectByAlias
+      ? files.find((file) => file.root?.alias === selectName)
+      : (files.find((file) => file.name === selectName) ?? files.find((file) => file.name.toLowerCase() === foldedName))
+    if (!f && !selectByAlias && this.hasRoots()) {
       f = files.find((file) => file.root?.alias.toLowerCase() === foldedName)
     }
     if (f) {

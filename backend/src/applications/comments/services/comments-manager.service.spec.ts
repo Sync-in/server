@@ -7,7 +7,9 @@ import { FilesQueries } from '../../files/core/services/files-queries.service.js
 import { dirName, fileName, getProps, isPathExists } from '../../files/core/utils/files.js'
 import { NotificationsManager } from '../../notifications/services/notifications-manager.service.js'
 import { SharesQueries } from '../../shares/services/shares-queries.service.js'
+import { SpacesManager } from '../../spaces/services/spaces-manager.service.js'
 import { SpacesQueries } from '../../spaces/services/spaces-queries.service.js'
+import { UsersManager } from '../../users/services/users-manager.service.js'
 import { CommentsManager } from './comments-manager.service.js'
 import { CommentsQueries } from './comments-queries.service.js'
 import { Mock } from 'vitest'
@@ -39,6 +41,10 @@ describe(CommentsManager.name, () => {
     getOrCreateSpaceFile: Mock
   }
   let notificationsManager: { create: Mock }
+  let spacesManager: { resolveAccessibleSpace: Mock }
+  let spacesQueries: { spaces: Mock; getSpaceRoots: Mock }
+  let usersManager: { fromUserId: Mock }
+  let sharesQueries: { shareRootFiles: Mock; shareEnv: Mock }
 
   const user = { id: '42', email: 'john@doe.tld' } as any
 
@@ -71,6 +77,10 @@ describe(CommentsManager.name, () => {
     notificationsManager = {
       create: vi.fn().mockResolvedValue(undefined)
     }
+    spacesManager = { resolveAccessibleSpace: vi.fn() }
+    spacesQueries = { spaces: vi.fn(), getSpaceRoots: vi.fn() }
+    usersManager = { fromUserId: vi.fn() }
+    sharesQueries = { shareRootFiles: vi.fn(), shareEnv: vi.fn() }
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         {
@@ -82,8 +92,10 @@ describe(CommentsManager.name, () => {
         { provide: CommentsManager, useClass: CommentsManager },
         { provide: CommentsQueries, useValue: commentQueries },
         { provide: FilesQueries, useValue: filesQueries },
-        { provide: SpacesQueries, useValue: {} },
-        { provide: SharesQueries, useValue: {} }
+        { provide: SpacesManager, useValue: spacesManager },
+        { provide: UsersManager, useValue: usersManager },
+        { provide: SpacesQueries, useValue: spacesQueries },
+        { provide: SharesQueries, useValue: sharesQueries }
       ]
     }).compile()
 
@@ -97,6 +109,12 @@ describe(CommentsManager.name, () => {
     vi.mocked(dirName).mockReturnValue('/space/folder')
     vi.mocked(fileName).mockReturnValue('file.txt')
     filesQueries.getOrCreateSpaceFile.mockImplementation(async (fileId: string) => fileId)
+    spacesManager.resolveAccessibleSpace.mockReset().mockResolvedValue(makeSpace())
+    spacesQueries.spaces.mockReset().mockResolvedValue([])
+    spacesQueries.getSpaceRoots.mockReset().mockResolvedValue([])
+    usersManager.fromUserId.mockReset().mockImplementation(async (id: string) => ({ id, isActive: true, havePermission: () => true }))
+    sharesQueries.shareRootFiles.mockReset().mockResolvedValue([])
+    sharesQueries.shareEnv.mockReset().mockResolvedValue(undefined)
   })
 
   it('should be defined', () => {
@@ -215,6 +233,7 @@ describe(CommentsManager.name, () => {
 
     it('notifies members when present', async () => {
       filesQueries.getOrCreateSpaceFile.mockResolvedValue('10')
+      filesQueries.getSpaceFileId.mockResolvedValue('10')
       commentQueries.createComment.mockResolvedValue('1')
       commentQueries.getComments.mockResolvedValue([{ id: '1', fileId: '10', content: 'c' }])
       commentQueries.membersToNotify.mockResolvedValue([{ id: '2', email: 'a@b.c' }])
@@ -233,6 +252,7 @@ describe(CommentsManager.name, () => {
 
       const space = makeSpace()
       await commentsManager.createComment(user, space, { fileId: '10', content: 'c' } as any)
+      await new Promise((resolve) => setImmediate(resolve))
 
       expect(commentQueries.membersToNotify).toHaveBeenCalledWith('42', '10')
       expect(notificationsManager.create).toHaveBeenCalledTimes(1)
@@ -246,6 +266,7 @@ describe(CommentsManager.name, () => {
       })
       expect(fileName).toHaveBeenCalledWith(space.url)
       expect(dirName).toHaveBeenCalledWith(space.url)
+      expect(sharesQueries.shareRootFiles).not.toHaveBeenCalled()
       expect(data).toMatchObject({
         author: user,
         content: 'c'
@@ -254,6 +275,7 @@ describe(CommentsManager.name, () => {
 
     it('logs an error if notificationsManager.create rejects (covers catch in notify)', async () => {
       filesQueries.getOrCreateSpaceFile.mockResolvedValue('10')
+      filesQueries.getSpaceFileId.mockResolvedValue('10')
       commentQueries.createComment.mockResolvedValue('1')
       commentQueries.getComments.mockResolvedValue([{ id: '1', fileId: '10', content: 'c' }])
       commentQueries.membersToNotify.mockResolvedValue([{ id: '2', email: 'a@b.c' }])
@@ -279,6 +301,185 @@ describe(CommentsManager.name, () => {
       await commentsManager.createComment(user, makeSpace(), { fileId: '10', content: 'c' } as any)
 
       expect(notificationsManager.create).not.toHaveBeenCalled()
+    })
+
+    it('only notifies recipients who can resolve the commented file in the notification context', async () => {
+      const revoked = { id: '2', email: 'removed@example.com' }
+      const otherFile = { id: '3', email: 'other@example.com' }
+      const allowed = { id: '4', email: 'allowed@example.com' }
+      const space = makeSpace({ url: 'shares/project/folder/file.txt' })
+      commentQueries.createComment.mockResolvedValueOnce('1')
+      commentQueries.getComments.mockResolvedValueOnce([{ id: '1', fileId: '10' }])
+      commentQueries.membersToNotify.mockResolvedValueOnce([revoked, otherFile, allowed])
+      spacesManager.resolveAccessibleSpace.mockRejectedValueOnce(new HttpException('Space not found', HttpStatus.NOT_FOUND))
+      filesQueries.getSpaceFileId.mockResolvedValueOnce('11').mockResolvedValueOnce('10')
+
+      await commentsManager.createComment(user, space, { fileId: '10', content: 'comment' })
+      await new Promise((resolve) => setImmediate(resolve))
+
+      expect(spacesManager.resolveAccessibleSpace).toHaveBeenCalledWith(expect.objectContaining({ id: allowed.id }), [
+        'shares',
+        'project',
+        'folder',
+        'file.txt'
+      ])
+      expect(notificationsManager.create).toHaveBeenCalledExactlyOnceWith([allowed], expect.objectContaining({ element: 'file.txt' }), {
+        author: user,
+        content: 'comment'
+      })
+    })
+
+    it('sends the owner the validated personal file link when the share is inaccessible to them', async () => {
+      const owner = { id: '2', email: 'owner@example.com' }
+      const space = makeSpace({
+        url: 'shares/project/folder/file.txt',
+        dbFile: { ownerId: owner.id, path: 'private/folder/file.txt', inTrash: false }
+      })
+      commentQueries.createComment.mockResolvedValueOnce('1')
+      commentQueries.getComments.mockResolvedValueOnce([{ id: '1', fileId: '10' }])
+      commentQueries.membersToNotify.mockResolvedValueOnce([owner])
+      spacesManager.resolveAccessibleSpace.mockRejectedValueOnce(new HttpException('Space not found', HttpStatus.NOT_FOUND))
+      filesQueries.getSpaceFileId.mockResolvedValueOnce('10')
+      vi.mocked(dirName).mockReturnValueOnce('files/personal/private/folder')
+
+      await commentsManager.createComment(user, space, { fileId: '10', content: 'comment' })
+      await new Promise((resolve) => setImmediate(resolve))
+
+      expect(spacesManager.resolveAccessibleSpace).toHaveBeenNthCalledWith(1, expect.objectContaining({ id: owner.id }), [
+        'shares',
+        'project',
+        'folder',
+        'file.txt'
+      ])
+      expect(spacesManager.resolveAccessibleSpace).toHaveBeenNthCalledWith(2, expect.objectContaining({ id: owner.id }), [
+        'files',
+        'personal',
+        'private',
+        'folder',
+        'file.txt'
+      ])
+      expect(notificationsManager.create).toHaveBeenCalledExactlyOnceWith(
+        [owner],
+        expect.objectContaining({ element: 'file.txt', url: 'files/personal/private/folder' }),
+        { author: user, content: 'comment' }
+      )
+      expect(sharesQueries.shareRootFiles).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      {
+        root: 'an external space root',
+        scope: { spaceId: '17', spaceExternalRootId: '18' },
+        otherScope: { spaceId: '17', spaceExternalRootId: '19' }
+      },
+      { root: 'an external share root', scope: { shareExternalId: '18' }, otherScope: { shareExternalId: '19' } }
+    ])('uses the accessible share of the same file under $root', async ({ scope, otherScope }) => {
+      const recipient = { id: '2', email: 'previous-commenter@example.com' }
+      const space = makeSpace({
+        url: 'shares/author-share/folder/file.txt',
+        alias: 'author-share',
+        inSharesRepository: true,
+        dbFile: { ...scope, path: 'team/folder/file.txt', inTrash: false }
+      })
+      const shareRoot = (alias: string, dbFile: object) => ({ file: { root: { alias, enabled: true } }, dbFile: { ...dbFile, inTrash: false } })
+      sharesQueries.shareRootFiles.mockResolvedValueOnce([
+        shareRoot('different-storage', { ...otherScope, path: '.' }),
+        shareRoot('not-an-ancestor', { ...scope, path: 'tea' }),
+        shareRoot('different-file', { ...scope, path: 'team' }),
+        shareRoot('recipient-share', { ...scope, path: '.' })
+      ])
+      spacesManager.resolveAccessibleSpace.mockRejectedValueOnce(new HttpException('Space not found', HttpStatus.NOT_FOUND))
+      filesQueries.getSpaceFileId.mockResolvedValueOnce('11').mockResolvedValueOnce('10')
+      commentQueries.createComment.mockResolvedValueOnce('1')
+      commentQueries.getComments.mockResolvedValueOnce([{ id: '1', fileId: '10' }])
+      commentQueries.membersToNotify.mockResolvedValueOnce([recipient])
+      vi.mocked(dirName).mockReturnValueOnce('shares/recipient-share/team/folder')
+
+      await commentsManager.createComment(user, space, { fileId: '10', content: 'comment' })
+      await new Promise((resolve) => setImmediate(resolve))
+
+      expect(sharesQueries.shareRootFiles).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: recipient.id }), null)
+      expect(spacesManager.resolveAccessibleSpace.mock.calls.map(([, segments]) => segments)).toEqual([
+        ['shares', 'author-share', 'folder', 'file.txt'],
+        ['shares', 'different-file', 'folder', 'file.txt'],
+        ['shares', 'recipient-share', 'team', 'folder', 'file.txt']
+      ])
+      expect(dirName).toHaveBeenCalledExactlyOnceWith('shares/recipient-share/team/folder/file.txt')
+      expect(notificationsManager.create).toHaveBeenCalledExactlyOnceWith(
+        [recipient],
+        expect.objectContaining({ element: 'file.txt', url: 'shares/recipient-share/team/folder' }),
+        { author: user, content: 'comment' }
+      )
+    })
+
+    it('links to an accessible share rooted at the commented file', async () => {
+      const recipient = { id: '2', email: 'previous-commenter@example.com' }
+      const space = makeSpace({ url: 'shares/author-share/folder/file.txt' })
+      sharesQueries.shareRootFiles.mockResolvedValueOnce([{ file: { id: '10', root: { alias: 'shared-file', enabled: true } } }])
+      spacesManager.resolveAccessibleSpace.mockRejectedValueOnce(new HttpException('Space not found', HttpStatus.NOT_FOUND))
+      filesQueries.getSpaceFileId.mockResolvedValueOnce('10')
+      commentQueries.createComment.mockResolvedValueOnce('1')
+      commentQueries.getComments.mockResolvedValueOnce([{ id: '1', fileId: '10' }])
+      commentQueries.membersToNotify.mockResolvedValueOnce([recipient])
+      vi.mocked(dirName).mockReturnValueOnce('shares')
+      vi.mocked(fileName).mockReturnValueOnce('shared-file')
+
+      await commentsManager.createComment(user, space, { fileId: '10', content: 'comment' })
+      await new Promise((resolve) => setImmediate(resolve))
+
+      expect(spacesManager.resolveAccessibleSpace).toHaveBeenLastCalledWith(expect.objectContaining({ id: recipient.id }), ['shares', 'shared-file'])
+      expect(dirName).toHaveBeenCalledExactlyOnceWith('shares/shared-file')
+      expect(notificationsManager.create).toHaveBeenCalledExactlyOnceWith(
+        [recipient],
+        expect.objectContaining({ element: 'shared-file', url: 'shares' }),
+        { author: user, content: 'comment' }
+      )
+    })
+
+    it.each([
+      {
+        label: 'a file stored in the space',
+        storage: { spaceId: '17' },
+        segments: ['files', 'team', 'folder', 'file.txt']
+      },
+      {
+        label: 'a file in an external root',
+        storage: { spaceId: '17', spaceExternalRootId: '18' },
+        root: { id: '18', alias: 'external' },
+        segments: ['files', 'team', 'external', 'folder', 'file.txt']
+      },
+      {
+        label: 'a file anchored from personal storage',
+        storage: { ownerId: '42' },
+        source: { spaceId: '17', spaceRootId: '19' },
+        root: { id: '19', alias: 'anchor', owner: { id: '42' }, file: { path: 'folder/file.txt' } },
+        segments: ['files', 'team', 'anchor']
+      }
+    ])('links to the accessible origin space for $label', async ({ storage, source, root, segments }) => {
+      const recipient = { id: '2', email: 'previous-commenter@example.com' }
+      const space = makeSpace({
+        id: '20',
+        url: 'shares/author-share/file.txt',
+        alias: 'author-share',
+        inSharesRepository: true,
+        dbFile: { ...storage, path: 'folder/file.txt', inTrash: false }
+      })
+      commentQueries.createComment.mockResolvedValueOnce('1')
+      commentQueries.getComments.mockResolvedValueOnce([{ id: '1', fileId: '10' }])
+      commentQueries.membersToNotify.mockResolvedValueOnce([recipient])
+      spacesManager.resolveAccessibleSpace.mockRejectedValueOnce(new HttpException('Space not found', HttpStatus.NOT_FOUND))
+      filesQueries.getSpaceFileId.mockResolvedValueOnce('10')
+      spacesQueries.spaces.mockResolvedValueOnce([{ id: '17', alias: 'team', enabled: true }])
+      if (root) spacesQueries.getSpaceRoots.mockResolvedValueOnce([root])
+      if (source) sharesQueries.shareEnv.mockResolvedValueOnce(source)
+
+      await commentsManager.createComment(user, space, { fileId: '10', content: 'comment' })
+      await new Promise((resolve) => setImmediate(resolve))
+
+      expect(spacesQueries.spaces).toHaveBeenCalledExactlyOnceWith(recipient.id, true, '17')
+      expect(spacesManager.resolveAccessibleSpace).toHaveBeenLastCalledWith(expect.objectContaining({ id: recipient.id }), segments)
+      expect(dirName).toHaveBeenCalledExactlyOnceWith(segments.join('/'))
+      expect(notificationsManager.create).toHaveBeenCalledTimes(1)
     })
   })
 

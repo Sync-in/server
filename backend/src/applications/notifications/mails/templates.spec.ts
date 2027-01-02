@@ -47,4 +47,16 @@ describe('mail templates escaping', () => {
     expect(html).not.toContain('https://attacker.example')
     expect(html).not.toContain('<img src=x onerror=')
   })
+
+  it('links to a directly shared commented file by its root alias', () => {
+    const [, html] = commentMail(language, {
+      app: NOTIFICATION_APP.COMMENTS,
+      event: 'Comment',
+      element: 'shared-file',
+      url: 'shares',
+      options: { author: { login: 'author', fullName: 'Author' } as any, content: 'Comment' }
+    })
+
+    expect(html).toContain('/shares?selectRoot=shared-file')
+  })
 })

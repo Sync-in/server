@@ -1,7 +1,9 @@
 import { configuration } from '../../../configuration/config.environment.js'
 import { PUBLIC_LINKS_ROUTE } from '../../links/constants/routes.js'
 import { SPACES_BASE_ROUTE } from '../../spaces/constants/routes.js'
+import { SPACE_REPOSITORY } from '../../spaces/constants/spaces.js'
 import { SYNC_BASE_ROUTE } from '../../sync/constants/routes.js'
+import { NOTIFICATION_APP } from '../constants/notifications.js'
 import type { NotificationContentWithUrl } from '../interfaces/notification-properties.interface.js'
 
 function encodePath(path: string): string {
@@ -16,7 +18,9 @@ function urlSpaceBase(): string {
 }
 
 export function urlFromSpaceFile(notification: NotificationContentWithUrl): string {
-  return `${urlSpaceBase()}/${encodePath(notification.url)}?select=${encodeURIComponent(notification.element)}`
+  // A directly shared file uses its share alias, which may match another share's display name.
+  const selector = notification.app === NOTIFICATION_APP.COMMENTS && notification.url === SPACE_REPOSITORY.SHARES ? 'selectRoot' : 'select'
+  return `${urlSpaceBase()}/${encodePath(notification.url)}?${selector}=${encodeURIComponent(notification.element)}`
 }
 
 export function urlFromLink(uuid: string): string {
