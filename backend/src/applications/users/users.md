@@ -22,8 +22,7 @@ every authenticated user type. The numeric order is therefore security-sensitive
 | `LINK` (`3`)          | Link pseudo-user | An internal account created for a space or share access link. It cannot use the normal login flow and authenticates through the link UUID and optional password. It is restricted to the linked space or share, is excluded from user searches, and has only an identifier-based temporary home created lazily. |
 
 `UserModel.isUser` includes both `ADMINISTRATOR` and `USER`. `isGuest` and
-`isLink` match only their exact roles. `USER_GROUP_ROLE` values (`MEMBER` and
-`MANAGER`) describe membership inside a group and are independent of these user types.
+`isLink` match only their exact roles.
 
 A guest must keep at least one manager. Deleting a manager account returns `409 Conflict` before archiving the account's home if any guest would lose
 their last manager.
@@ -107,12 +106,11 @@ throttling is documented in [`auth.md`](../../authentication/auth.md#authenticat
 Application permissions control access to features and protected operations. They are independent from the role hierarchy and from the permissions
 granted inside a particular space, root, or share.
 
-For a regular user, the effective permissions are the union of the permissions assigned directly to the account and those inherited from its user
-groups. They are stored as comma-separated values and exposed by `UserModel` through the `applications` list. `UserModel.havePermission()` checks that
-effective list, with the following role-specific behavior:
+Assigned permissions are stored as comma-separated values. `UserModel` exposes the effective permissions through the `applications` list.
+`UserModel.havePermission()` checks permissions according to the account role.
 
 - administrators satisfy every application permission;
-- regular users receive their direct and inherited permissions;
+- regular users receive their direct permissions and the permissions inherited from groups;
 - guests always receive `SPACES`, `SHARES`, and `WEBDAV`, but never `PERSONAL_SPACE`;
 - link pseudo-users receive `SPACES` for a space link or `SHARES` for a share link. Repository access checks this application permission alongside
   the link's scope.
@@ -136,7 +134,7 @@ Permissions do not imply one another. When `@UserHavePermission()` receives an a
 of them. Endpoint guards and storage-context checks can also impose a role, membership, or repository permission in addition to the application
 permission.
 
-Regular users can manage existing guest accounts assigned to them and existing personal groups where they hold the `MANAGER` role.
+Regular users can manage existing guest accounts assigned to them.
 
 For a regular user, `SPACES_ADMIN` allows space creation. Managing an existing space, its members, all its roots, or its originating shares requires
 the user to be a manager of that space. Administrators can administer every space. To browse a collaborative space's files, administrators need

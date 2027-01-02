@@ -12,9 +12,9 @@
     </button>
     <ul *dropdownMenu class="dropdown-menu" role="menu">
       <li role="menuitem">
-        <a (click)="openDialog(true)" class="dropdown-item" [class.disabled]="!!currentGroup() && personalGroupsView()">
+        <a (click)="openCreateGroupDialog()" class="dropdown-item" [class.disabled]="!canCreateGroup()">
           <span l10nTranslate><svg [lucideIcon]="icons.GROUPS"></svg>
-            {{ personalGroupsView() ? 'Personal group' : 'Group' }}</span>
+            {{ personalGroupsView() ? 'Personal group' : 'New group' }}</span>
         </a>
       </li>
       <li role="menuitem">
@@ -33,9 +33,9 @@
     <svg [lucideIcon]="icons.LucidePencil"></svg>
     <span class="app-top-menu-tool-bar__label" l10nTranslate>Edit</span>
   </button>
-  <button (click)="openDialog(false, true)"
+  <button (click)="openDialog(true)"
           [attr.aria-label]="(selected()?.isUser ? 'Remove from group' : 'Delete group') | translate:locale.language"
-          class="d-none d-sm-block btn btn-default app-top-menu-tool-bar__action--quiet"
+          class="d-none d-sm-inline-flex btn btn-default app-top-menu-tool-bar__action--quiet"
           [disabled]="!selected()"
           type="button">
     <svg [lucideIcon]="selected()?.isUser ? icons.LucideUserMinus : icons.LucideTrash"></svg>
@@ -50,24 +50,17 @@
   </button>
   <div class="d-flex align-items-center ms-auto">
     <div class="view-switch" role="group" aria-label="Select group type">
-      <button
-        type="button"
-        class="view-switch__option"
-        [class.active]="!personalGroupsView()"
-        [attr.aria-pressed]="!personalGroupsView()"
-        (click)="onPersonalGroupsView(false)"
-      >
-        {{ 'administrative_groups_short' | translate:locale.language }}
-      </button>
-      <button
-        type="button"
-        class="view-switch__option"
-        [class.active]="personalGroupsView()"
-        [attr.aria-pressed]="personalGroupsView()"
-        (click)="onPersonalGroupsView(true)"
-      >
-        {{ 'personal_groups_short' | translate:locale.language }}
-      </button>
+      @for (view of groupViews; track view.key) {
+        <button
+          type="button"
+          class="view-switch__option"
+          [class.active]="groupView() === view.key"
+          [attr.aria-pressed]="groupView() === view.key"
+          (click)="onGroupView(view.key)"
+        >
+          {{ view.label | translate:locale.language }}
+        </button>
+      }
     </div>
   </div>
 </div>
@@ -96,7 +89,7 @@
 </table>
 <app-virtual-scroll (contextmenu)="onContextMenu($event)"
                     [bufferAmount]="5"
-                    [items]="members() | searchFilter:navbarSearch.viewFilter()">
+                    [items]="filteredMembers()">
   <table class="app-table">
     <tbody tabindex="-1">
       @for (m of scrollView().viewPortItems(); track m.mid) {
@@ -115,7 +108,9 @@
                       @if (m.isUser) {
                         <img class="avatar-img" [src]="m.avatarUrl" alt="">
                       } @else {
-                        <span class="{{m.isPersonalGroup ? 'circle-purple-icon' : 'circle-primary-icon'}}">
+                        <span [class.circle-success-icon]="m.isPermissionGroup"
+                              [class.circle-purple-icon]="m.isPersonalGroup"
+                              [class.circle-primary-icon]="!m.isPermissionGroup && !m.isPersonalGroup">
                           <svg [lucideIcon]="icons.GROUPS"></svg>
                         </span>
                       }
@@ -136,11 +131,16 @@
                     }
                   }
                   @case ('type') {
-                    @if (m.isUser && m.isGroupManager) {
-                      <span l10nTranslate>manager</span>
-                    } @else {
-                      <span l10nTranslate>{{ m.type }}</span>
-                    }
+                    <div class="d-flex flex-column align-items-center">
+                      @if (m.isUser && m.isGroupManager) {
+                        <span l10nTranslate>manager</span>
+                      } @else {
+                        <span l10nTranslate>{{ m.type }}</span>
+                      }
+                      @if (!personalGroupsView() && m.isGroup && m.visibility !== null && m.visibility !== undefined) {
+                        <span class="fs-xs text-muted text-lowercase" l10nTranslate>{{ groupVisibilityLabels[m.visibility] }}</span>
+                      }
+                    </div>
                   }
                   @case ('createdAndModified') {
                     <span class="d-flex justify-content-center {{th.value.newly && m[th.value.newly] ? 'badge prop-newly-' + m[th.value.newly] : ''}}">
@@ -164,15 +164,17 @@
 <!--End Table Files Content-->
 <!--Start Foot Content-->
 <div class="app-foot-menu">
-  <span class="mx-auto">{{ members().length }} {{ 'groups' | translate:locale.language }}</span>
+  <span class="mx-auto">
+    {{ members().length }} {{ (currentGroup() ? 'members' : 'groups') | translate:locale.language }}
+  </span>
 </div>
 <!--End Foot Content-->
 <!--Start Context Menu -->
 <context-menu #MainContextMenu>
-  @if (!!currentGroup() && !personalGroupsView() || !currentGroup() && personalGroupsView()) {
-    <ng-template (execute)="openDialog(true)" contextMenuItem>
+  @if (canCreateGroup()) {
+    <ng-template (execute)="openCreateGroupDialog()" contextMenuItem>
       <span l10nTranslate><svg [lucideIcon]="icons.LucidePlus"></svg>
-        {{ personalGroupsView() ? 'Personal group' : 'Group' }}</span>
+        {{ personalGroupsView() ? 'Personal group' : 'New group' }}</span>
     </ng-template>
   }
   @if (!!currentGroup()) {
@@ -192,11 +194,11 @@
         {{ selected().isGroup ? 'Edit group' : 'Edit user' }}</span>
     </ng-template>
     @if (selected().isGroup) {
-      <ng-template (execute)="openDialog(false, true)" contextMenuItem>
+      <ng-template (execute)="openDialog(true)" contextMenuItem>
         <span l10nTranslate><svg [lucideIcon]="icons.LucideTrash"></svg>Delete group</span>
       </ng-template>
     } @else {
-      <ng-template (execute)="openDialog(false, true)" contextMenuItem>
+      <ng-template (execute)="openDialog(true)" contextMenuItem>
         <span l10nTranslate><svg [lucideIcon]="icons.LucideUserMinus"></svg>Remove from group</span>
       </ng-template>
     }

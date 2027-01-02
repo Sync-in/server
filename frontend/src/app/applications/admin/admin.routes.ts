@@ -1,5 +1,4 @@
 import { Routes } from '@angular/router'
-import { GROUP_TYPE } from '@sync-in-server/backend/src/applications/users/constants/group'
 import { USER_ROLE } from '@sync-in-server/backend/src/applications/users/constants/user'
 import { routeResolver } from '../../common/resolvers/route.resolver'
 import { ADMIN_PATH } from './admin.constants'
@@ -27,7 +26,7 @@ export const adminRoutes: Routes = [
           {
             path: '**',
             resolve: { routes: routeResolver },
-            data: { type: GROUP_TYPE.USER, navbarViewSearch: true },
+            data: { groupView: ADMIN_PATH.GROUPS, navbarViewSearch: true },
             loadComponent: () => import('./components/admin-groups.component').then((c) => c.AdminGroupsComponent)
           }
         ]
@@ -38,7 +37,7 @@ export const adminRoutes: Routes = [
           {
             path: '**',
             resolve: { routes: routeResolver },
-            data: { type: GROUP_TYPE.PERSONAL, navbarViewSearch: true },
+            data: { groupView: ADMIN_PATH.PGROUPS, navbarViewSearch: true },
             loadComponent: () => import('./components/admin-groups.component').then((c) => c.AdminGroupsComponent)
           }
         ]

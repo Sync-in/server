@@ -27,6 +27,7 @@ export class AdminUserModel implements AdminUser {
   storageUsage: number
   createdAt: Date
   groups?: MemberModel[]
+  personalGroups?: MemberModel[]
   managers?: MemberModel[]
 
   // extra properties
@@ -62,6 +63,9 @@ export class AdminUserModel implements AdminUser {
   private setGroups(user: AdminUser) {
     if (user?.groups) {
       user.groups = user.groups.map((g) => new MemberModel(g))
+    }
+    if (user?.personalGroups) {
+      user.personalGroups = user.personalGroups.map((g) => new MemberModel(g))
     }
   }
 

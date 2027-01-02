@@ -19,8 +19,13 @@ export const searchMembersSchema = z.object({
   withPermissions: z.boolean().nullish().default(false)
 })
 
+export const adminSearchMembersSchema = searchMembersSchema.extend({
+  excludePermissionGroups: z.boolean().optional()
+})
+
 type SearchMembersSchemaInput = z.input<typeof searchMembersSchema>
-type SearchMembersSchemaOutput = z.output<typeof searchMembersSchema>
 
 export type SearchMembersDto = Omit<SearchMembersSchemaInput, 'search'> & { search: string }
-export type ValidatedSearchMembersDto = SearchMembersSchemaOutput & Required<Pick<SearchMembersSchemaOutput, 'search'>>
+export type ValidatedSearchMembersDto = z.output<typeof searchMembersSchema>
+export type AdminSearchMembersDto = SearchMembersDto & Pick<z.input<typeof adminSearchMembersSchema>, 'excludePermissionGroups'>
+export type ValidatedAdminSearchMembersDto = z.output<typeof adminSearchMembersSchema>

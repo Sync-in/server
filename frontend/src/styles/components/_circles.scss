@@ -27,6 +27,7 @@
 .circle-gray-icon-sm,
 .circle-primary-icon,
 .circle-primary-icon-sm,
+.circle-success-icon,
 .circle-purple-icon,
 .circle-purple-icon-sm,
 .circle-error-icon,
@@ -59,6 +60,13 @@
   );
 }
 
+.circle-success-icon {
+  @include circle-icon-vars(
+    semantic-tone('success'),
+    semantic-ink('success', 88%)
+  );
+}
+
 .circle-purple-icon,
 .circle-purple-icon-sm {
   @include circle-icon-vars(
@@ -81,6 +89,10 @@ body.theme-dark {
   .circle-primary-icon,
   .circle-primary-icon-sm {
     @include circle-icon-dark-vars('primary');
+  }
+
+  .circle-success-icon {
+    @include circle-icon-dark-vars('success');
   }
 
   .circle-purple-icon,

@@ -144,19 +144,20 @@
   .dialog-check-card--active {
     border-color: $dark-dialog-check-card-active-border-color;
   }
-  tabset {
+  tabset,
+  .dialog-tab-switch {
     > .nav.nav-pills,
     > ul.nav.nav-pills {
       border-bottom: 1px solid $dark-dialog-tabs-bar-border-color;
       background: transparent;
 
-      .nav-link {
+      :is(.nav-link, .dialog-tab-button) {
         background: $dark-dialog-tab-bg;
         color: $dark-dialog-tab-color;
         border-color: $dark-surface-border;
       }
 
-      .nav-link:hover:not(.active) {
+      :is(.nav-link, .dialog-tab-button):hover:not(.active) {
         background: $dark-dialog-tab-hover-bg;
         color: $dark-dialog-tab-hover-color;
         border-color: $dark-dialog-tab-hover-border-color;
@@ -167,7 +168,7 @@
         color: $dark-dialog-tab-count-hover-color;
       }
 
-      .nav-link.active {
+      :is(.nav-link, .dialog-tab-button).active {
         background: $dark-dialog-tab-active-bg;
         color: $white;
         border-color: $dark-dialog-tab-active-border-color;
@@ -180,7 +181,8 @@
       color: $dark-dialog-tab-count-color;
     }
   }
-  .btn {
+  .btn,
+  .dialog-tab-button {
     &:focus-visible {
       outline: 2px solid $dark-btn-focus-color;
       outline-offset: 1px;

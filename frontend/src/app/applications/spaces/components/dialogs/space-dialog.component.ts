@@ -16,7 +16,7 @@ import { SPACE_MAX_DISABLED_DAYS, SPACE_OPERATION, SPACE_ROLE } from '@sync-in-s
 import { SpaceProps } from '@sync-in-server/backend/src/applications/spaces/models/space-props.model'
 import type { SpaceRootProps } from '@sync-in-server/backend/src/applications/spaces/models/space-root-props.model'
 import { USER_ROLE } from '@sync-in-server/backend/src/applications/users/constants/user'
-import type { SearchMembersDto } from '@sync-in-server/backend/src/applications/users/dto/search-members.dto'
+import type { AdminSearchMembersDto, SearchMembersDto } from '@sync-in-server/backend/src/applications/users/dto/search-members.dto'
 import { L10nTranslateDirective } from 'angular-l10n'
 import { BsModalRef } from 'ngx-bootstrap/modal'
 import { TabsModule } from 'ngx-bootstrap/tabs'
@@ -126,8 +126,9 @@ export class SpaceDialogComponent implements OnInit {
   }
 
   searchMembers(query: string): Observable<MemberModel[]> {
-    const search: SearchMembersDto = {
+    const search: AdminSearchMembersDto = {
       search: query,
+      excludePermissionGroups: this.fromAdmin || undefined,
       ignoreUserIds: [
         ...this.space.managers.map((m: MemberModel) => m.id),
         ...this.space.members.filter((m: MemberModel) => m.isUser).map((m: MemberModel) => m.id)

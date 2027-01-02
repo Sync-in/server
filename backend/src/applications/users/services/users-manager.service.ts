@@ -526,11 +526,11 @@ export class UsersManager {
 
   async browseGroups(user: UserModel, name?: string): Promise<GroupBrowse> {
     if (name) {
-      const group = await this.usersQueries.groupFromName(user.id, name)
+      const group = await this.usersQueries.browseGroup(user.id, name)
       if (!group) {
         throw new HttpException('Group not found', HttpStatus.NOT_FOUND)
       }
-      return { parentGroup: group, members: await this.usersQueries.browseGroupMembers(group.id) }
+      return group
     }
     return { parentGroup: undefined, members: await this.usersQueries.browseRootGroups(user.id) }
   }

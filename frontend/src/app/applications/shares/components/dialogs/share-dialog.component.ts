@@ -5,7 +5,7 @@ import { LucideDynamicIcon, LucideLoader, LucidePlus, LucideSettings, LucideUser
 import type { FileSpace } from '@sync-in-server/backend/src/applications/files/core/interfaces/file-space.interface'
 import { LINK_TYPE } from '@sync-in-server/backend/src/applications/links/constants/links'
 import { SPACE_ALIAS, SPACE_OPERATION } from '@sync-in-server/backend/src/applications/spaces/constants/spaces'
-import type { SearchMembersDto } from '@sync-in-server/backend/src/applications/users/dto/search-members.dto'
+import type { AdminSearchMembersDto } from '@sync-in-server/backend/src/applications/users/dto/search-members.dto'
 import { L10nTranslateDirective } from 'angular-l10n'
 import { BsModalRef } from 'ngx-bootstrap/modal'
 import { TabsModule } from 'ngx-bootstrap/tabs'
@@ -100,8 +100,9 @@ export class ShareDialogComponent implements OnInit {
   }
 
   searchMembers(query: string): Observable<MemberModel[]> {
-    const search: SearchMembersDto = {
+    const search: AdminSearchMembersDto = {
       search: query,
+      excludePermissionGroups: this.fromAdmin || undefined,
       ignoreUserIds: [
         this.user.id,
         ...(this.share.parent?.ownerId ? [this.share.parent.ownerId] : []),

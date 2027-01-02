@@ -266,7 +266,7 @@
                     @if (g.permissions) {
                       <div class="d-flex align-items-center mb-1 gap-2">
                         <div class="d-flex align-items-center me-4">
-                          <span class="circle-primary-icon me-2">
+                          <span class="me-2" [class.circle-success-icon]="g.isPermissionGroup" [class.circle-primary-icon]="!g.isPermissionGroup">
                             <svg [lucideIcon]="icons.GROUPS"></svg>
                           </span>
                           <span>{{ g.name }}</span>
@@ -288,17 +288,47 @@
         <span class="app-tab-heading">
           <svg [lucideIcon]="icons.LucideUsersRound"></svg>
           <span class="app-tab-label" l10nTranslate>Groups</span>
-          <span class="app-tab-count">{{ userForm.value.groups.length || 0 }}</span>
+          <span class="app-tab-count">{{ userForm.value.groups.length + (user?.personalGroups?.length ?? 0) }}</span>
         </span>
       </ng-template>
+      @if (user?.personalGroups?.length) {
+        <div class="dialog-tab-switch">
+          <div class="nav nav-pills" role="group" [attr.aria-label]="'Groups' | translate: locale.language">
+            <button type="button"
+                    class="dialog-tab-button"
+                    [class.active]="!showPersonalGroups()"
+                    [attr.aria-pressed]="!showPersonalGroups()"
+                    (click)="showPersonalGroups.set(false)">
+              <span class="app-tab-label" l10nTranslate>Administrative groups</span>
+            </button>
+            <button type="button"
+                    class="dialog-tab-button"
+                    [class.active]="showPersonalGroups()"
+                    [attr.aria-pressed]="showPersonalGroups()"
+                    (click)="showPersonalGroups.set(true)">
+              <span class="app-tab-label" l10nTranslate>Personal groups</span>
+            </button>
+          </div>
+        </div>
+      }
       <div class="app-tab-content my-3">
-        <app-user-search
-          [members]="userForm.value.groups"
-          (membersChange)="updateMembers($event)"
-          [withPermissions]="false"
-          [customPlaceholder]="'Type to search for groups to add'"
-          [searchFunction]="searchMembers.bind(this)">
-        </app-user-search>
+        @if (showPersonalGroups() && user?.personalGroups?.length) {
+          <app-user-search
+            [members]="user.personalGroups"
+            [hideInput]="true"
+            [editMode]="false"
+            [showGroupRole]="true">
+          </app-user-search>
+        } @else {
+          <app-user-search
+            [members]="userForm.value.groups"
+            (membersChange)="updateMembers($event)"
+            [withPermissions]="false"
+            [showAdministrativeGroupType]="true"
+            [customPlaceholder]="'Type to search for groups to add'"
+            [searchFunction]="searchMembers.bind(this)">
+          </app-user-search>
+        }
       </div>
     </tab>
   </tabset>

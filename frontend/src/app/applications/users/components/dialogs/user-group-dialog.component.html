@@ -23,7 +23,7 @@
 </div>
 <div class="modal-body">
   <div class="app-tab-content row g-3">
-    <div class="col-12 d-flex flex-column">
+    <div class="col-12 d-flex flex-column" [class.col-lg-6]="fromAdmin && !!group.id">
       <div class="card dialog-tab-card w-100">
         <div class="card-body d-flex flex-column gap-3">
           <div>
@@ -49,8 +49,10 @@
           </div>
         </div>
       </div>
-      @if (group.id) {
-        <div class="card dialog-tab-card w-100 mt-3">
+    </div>
+    @if (group.id) {
+      <div class="col-12 d-flex flex-column" [class.col-lg-6]="fromAdmin">
+        <div class="card dialog-tab-card w-100">
           <div class="card-body">
             <div class="row g-3">
               <div class="col-12 col-md-6">
@@ -68,8 +70,8 @@
             </div>
           </div>
         </div>
-      }
-    </div>
+      </div>
+    }
   </div>
 </div>
 <div class="modal-footer">

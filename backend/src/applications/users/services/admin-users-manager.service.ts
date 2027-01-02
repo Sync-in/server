@@ -12,7 +12,7 @@ import { USER_NOTIFICATION, USER_ROLE } from '../constants/user.js'
 import type { CreateOrUpdateGroupDto } from '../dto/create-or-update-group.dto.js'
 import type { CreateUserDto, UpdateUserDto, UpdateUserFromGroupDto } from '../dto/create-or-update-user.dto.js'
 import type { DeleteUserDto } from '../dto/delete-user.dto.js'
-import type { ValidatedSearchMembersDto } from '../dto/search-members.dto.js'
+import type { ValidatedAdminSearchMembersDto } from '../dto/search-members.dto.js'
 import type { AdminGroup } from '../interfaces/admin-group.interface.js'
 import type { AdminUser } from '../interfaces/admin-user.interface.js'
 import type { GroupBrowse } from '../interfaces/group-browse.interface.js'
@@ -309,7 +309,7 @@ export class AdminUsersManager {
   async browseGroups(name?: string, type: GROUP_TYPE = GROUP_TYPE.USER): Promise<GroupBrowse> {
     if (name) {
       const group = await this.adminQueries.groupFromName(name)
-      if (!group) {
+      if (group?.type !== type) {
         throw new HttpException('Group not found', HttpStatus.NOT_FOUND)
       }
       return { parentGroup: group, members: await this.adminQueries.browseGroupMembers(group.id, type) }
@@ -336,6 +336,7 @@ export class AdminUsersManager {
       this.logger.log({ tag: this.createGroup.name, msg: `group (${groupId}) was created : ${JSON.stringify(createGroupDto)}` })
       return this.getGroup(groupId)
     } catch (e) {
+      if (e instanceof HttpException) throw e
       this.logger.error({ tag: this.createGroup.name, msg: `group was not created : ${JSON.stringify(createGroupDto)} : ${toErrorMessage(e)}` })
       throw new HttpException('Unable to create group', HttpStatus.INTERNAL_SERVER_ERROR)
     }
@@ -355,9 +356,9 @@ export class AdminUsersManager {
     if (affectedUserIds.length) {
       await this.adminQueries.usersQueries.clearWebDAVAuthCache(affectedUserIds)
     }
-    // Clear whitelist caches when the group’s visibility is changed
+    // Changing visibility can affect discovery for users outside the group.
     if (updateGroupDto.visibility !== undefined) {
-      void this.adminQueries.usersQueries.clearWhiteListCaches('*')
+      await this.adminQueries.usersQueries.clearWhiteListCaches('*')
     }
     return this.getGroup(groupId)
   }
@@ -404,8 +405,8 @@ export class AdminUsersManager {
     }
   }
 
-  searchMembers(searchMembersDto: ValidatedSearchMembersDto): Promise<Member[]> {
-    return this.adminQueries.usersQueries.searchUsersOrGroups(searchMembersDto)
+  searchMembers(searchMembersDto: ValidatedAdminSearchMembersDto): Promise<Member[]> {
+    return this.adminQueries.usersQueries.searchUsersOrGroups(searchMembersDto, undefined, searchMembersDto.excludePermissionGroups)
   }
 
   async impersonateUser(admin: UserModel, userId: string, res: FastifyReply): Promise<LoginResponseDto> {

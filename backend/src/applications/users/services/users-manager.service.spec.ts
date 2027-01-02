@@ -946,15 +946,11 @@ describe(UsersManager.name, () => {
     const root = await usersManager.browseGroups(userTest, '')
     expect(root.parentGroup).toBeUndefined()
     expect(root.members.length).toBe(1)
-    usersQueriesService.groupFromName = vi.fn().mockResolvedValue(null)
-    await expect(usersManager.browseGroups(userTest, 'unknown')).rejects.toThrow('Group not found')
-    const group = { id: '42', name: 'Team' }
-    usersQueriesService.groupFromName = vi.fn().mockResolvedValue(group)
-    usersQueriesService.browseGroupMembers = vi.fn().mockResolvedValue([{ id: '7' }, { id: '8' }])
-    const g2 = await usersManager.browseGroups(userTest, 'Team')
-    expect(g2.parentGroup).toEqual(group)
-    expect(g2.members).toEqual([{ id: '7' }, { id: '8' }])
-    expect(usersQueriesService.browseGroupMembers).toHaveBeenCalledWith('42')
+    const group = { parentGroup: { id: '42', name: 'Team' }, members: [{ id: '7' }, { id: '8' }] }
+    usersQueriesService.browseGroup = vi.fn().mockResolvedValueOnce(undefined).mockResolvedValueOnce(group)
+    await expect(usersManager.browseGroups(userTest, 'unknown')).rejects.toMatchObject({ status: HttpStatus.NOT_FOUND })
+    await expect(usersManager.browseGroups(userTest, 'Team')).resolves.toEqual(group)
+    expect(usersQueriesService.browseGroup).toHaveBeenLastCalledWith(userTest.id, 'Team')
 
     usersQueriesService.getGroupWithMembers = vi.fn().mockResolvedValue({ id: '1', members: [] })
     await expect(usersManager.getGroup(userTest, '1')).resolves.toEqual({ id: '1', members: [] })

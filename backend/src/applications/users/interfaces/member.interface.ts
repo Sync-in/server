@@ -1,5 +1,6 @@
 import type { CreateOrUpdateLinkDto } from '../../links/dto/create-or-update-link.dto.js'
 import type { SPACE_ROLE } from '../../spaces/constants/spaces.js'
+import type { GROUP_VISIBILITY } from '../constants/group.js'
 import type { MEMBER_TYPE } from '../constants/member.js'
 import type { USER_GROUP_ROLE } from '../constants/user.js'
 
@@ -15,6 +16,7 @@ export interface Member {
   createdAt?: Date | null
   modifiedAt?: Date | null
   spaceRole?: SPACE_ROLE // only for user
-  groupRole?: USER_GROUP_ROLE // only for groups
+  groupRole?: USER_GROUP_ROLE | null // only for groups
+  visibility?: GROUP_VISIBILITY | null // only for groups in administration
   counts?: { users?: number; groups?: number } // only for admin group members
 }

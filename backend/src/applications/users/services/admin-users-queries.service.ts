@@ -1,13 +1,13 @@
 import { toErrorMessage } from '../../../common/errors.js'
 import { BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common'
-import { and, count, countDistinct, eq, inArray, isNotNull, isNull, lte, ne, notExists, SQL, sql } from 'drizzle-orm'
-import { alias, union } from 'drizzle-orm/mysql-core'
+import { and, countDistinct, eq, inArray, isNull, lte, ne, notExists, SQL, sql } from 'drizzle-orm'
+import { alias, unionAll } from 'drizzle-orm/mysql-core'
 import { DB_TOKEN_PROVIDER } from '../../../infrastructure/database/constants.js'
 import type { DBSchema, DBTransaction } from '../../../infrastructure/database/interfaces/database.interface.js'
 import { concatDistinctObjectsInArray, dateTimeUTC, dbCheckAffectedRows, dbGetInsertedUnsignedId } from '../../../infrastructure/database/utils.js'
 import { UserMailNotification } from '../../notifications/interfaces/user-mail-notification.interface.js'
 import { USER_ERROR_CODE } from '../constants/errors.js'
-import { GROUP_TYPE } from '../constants/group.js'
+import { GROUP_TYPE, GROUP_VISIBILITY } from '../constants/group.js'
 import { MEMBER_TYPE } from '../constants/member.js'
 import { USER_GROUP_ROLE, USER_ROLE, USER_SECRET } from '../constants/user.js'
 import type { CreateOrUpdateGroupDto } from '../dto/create-or-update-group.dto.js'
@@ -35,6 +35,7 @@ export class AdminUsersQueries {
   async listUsers(userId: string): Promise<AdminUser | null>
   async listUsers(userId?: string): Promise<AdminUser | AdminUser[] | null> {
     const where: SQL[] = [lte(users.role, USER_ROLE.USER), ...(userId ? [eq(users.id, userId)] : [])]
+    const personalGroup = alias(groups, 'personalGroup')
     const q = this.db
       .select({
         id: users.id,
@@ -54,7 +55,16 @@ export class AdminUsersQueries {
             name: groups.name,
             description: groups.description,
             type: sql`${MEMBER_TYPE.GROUP}`,
+            visibility: groups.visibility,
             permissions: groups.permissions,
+            createdAt: dateTimeUTC(usersGroups.createdAt)
+          } satisfies { [K in keyof Member]: any }),
+          personalGroups: concatDistinctObjectsInArray(personalGroup.id, {
+            id: sql`CAST(${personalGroup.id} AS CHAR)`,
+            name: personalGroup.name,
+            description: personalGroup.description,
+            type: sql`${MEMBER_TYPE.PGROUP}`,
+            groupRole: usersGroups.role,
             createdAt: dateTimeUTC(usersGroups.createdAt)
           } satisfies { [K in keyof Member]: any })
         }),
@@ -72,6 +82,7 @@ export class AdminUsersQueries {
     if (userId) {
       q.leftJoin(usersGroups, eq(usersGroups.userId, users.id))
       q.leftJoin(groups, and(eq(groups.id, usersGroups.groupId), eq(groups.type, GROUP_TYPE.USER)))
+      q.leftJoin(personalGroup, and(eq(personalGroup.id, usersGroups.groupId), eq(personalGroup.type, GROUP_TYPE.PERSONAL)))
       q.limit(1)
     }
     q.where(and(...where)).groupBy(users.id)
@@ -104,7 +115,7 @@ export class AdminUsersQueries {
         parent: { id: groupParent.id, name: groupParent.name }
       } satisfies Record<keyof AdminGroup, any>)
       .from(groups)
-      .leftJoin(groupParent, eq(groupParent.id, groups.parentId))
+      .leftJoin(groupParent, and(eq(groupParent.id, groups.parentId), eq(groupParent.type, GROUP_TYPE.USER), eq(groups.type, GROUP_TYPE.USER)))
       .where(eq(groups.id, groupId))
       .limit(1)
     return group
@@ -183,69 +194,77 @@ export class AdminUsersQueries {
     return group
   }
 
-  async browseRootGroupMembers(type: GROUP_TYPE = GROUP_TYPE.USER): Promise<Member[]> {
+  async browseRootGroupMembers(type: GROUP_TYPE): Promise<Member[]> {
+    const hasHierarchy = type === GROUP_TYPE.USER
+    const parentGroups = alias(groups, 'parentGroups')
     const childGroups = alias(groups, 'childGroups')
-    return this.db
+    const rootMembers = this.db
       .select({
         id: groups.id,
         name: groups.name,
         description: groups.description,
         createdAt: groups.createdAt,
         modifiedAt: groups.modifiedAt,
-        type: sql<MEMBER_TYPE>`IF(${groups.type} = ${GROUP_TYPE.USER}, ${MEMBER_TYPE.GROUP}, ${MEMBER_TYPE.PGROUP})`,
-        counts: { users: count(usersGroups.userId), groups: countDistinct(childGroups.id) }
+        type: sql<MEMBER_TYPE>`${hasHierarchy ? MEMBER_TYPE.GROUP : MEMBER_TYPE.PGROUP}`,
+        visibility: groups.visibility,
+        counts: { users: countDistinct(usersGroups.userId), groups: hasHierarchy ? countDistinct(childGroups.id) : sql<number>`0` }
       } satisfies { [K in keyof Member]: any })
       .from(groups)
       .leftJoin(usersGroups, eq(usersGroups.groupId, groups.id))
-      .leftJoin(childGroups, eq(childGroups.parentId, groups.id))
-      .where(and(isNull(groups.parentId), eq(groups.type, type)))
+    if (!hasHierarchy) {
+      return rootMembers.where(eq(groups.type, type)).groupBy(groups.id)
+    }
+    // Groups with a legacy personal parent remain reachable from the administrative root.
+    return rootMembers
+      .leftJoin(parentGroups, and(eq(parentGroups.id, groups.parentId), eq(parentGroups.type, type)))
+      .leftJoin(childGroups, and(eq(childGroups.parentId, groups.id), eq(childGroups.type, type)))
+      .where(and(eq(groups.type, type), isNull(parentGroups.id)))
       .groupBy(groups.id)
   }
 
-  async browseGroupMembers(groupId: string, type: GROUP_TYPE = GROUP_TYPE.USER): Promise<Member[]> {
-    const childGroups = alias(groups, 'childGroups')
-    const childGroupMembers = alias(usersGroups, 'childGroupMembers')
-    const subChildGroups = alias(groups, 'subChildGroups')
+  async browseGroupMembers(groupId: string, type: GROUP_TYPE): Promise<Member[]> {
     const userMembers = this.db
       .select({
         id: users.id,
-        login: users.login,
+        login: sql<string | null>`${users.login}`,
         name: userFullNameSQL(users).as('name'),
-        description: users.email,
+        description: sql<string | null>`${users.email}`,
         createdAt: usersGroups.createdAt,
-        modifiedAt: sql<Date>`NULL`,
+        modifiedAt: sql<Date | null>`NULL`,
         type: sql<MEMBER_TYPE>`${MEMBER_TYPE.USER}`,
-        groupRole: sql<USER_GROUP_ROLE>`${usersGroups.role}`.mapWith(Number),
+        visibility: sql`NULL`.mapWith((visibility: unknown): GROUP_VISIBILITY | null => Number(visibility)),
+        groupRole: sql`${usersGroups.role}`.mapWith((role: unknown): USER_GROUP_ROLE | null => Number(role)),
         counts: { users: sql<number>`0`, groups: sql<number>`0` }
       } satisfies { [K in keyof Member]: any })
       .from(groups)
       .innerJoin(usersGroups, eq(usersGroups.groupId, groups.id))
-      .leftJoin(users, eq(users.id, usersGroups.userId))
-      .where(and(eq(groups.id, groupId), eq(groups.type, type), isNotNull(users.id)))
-      .groupBy(users.id)
+      .innerJoin(users, eq(users.id, usersGroups.userId))
+      .where(and(eq(groups.id, groupId), eq(groups.type, type)))
     if (type === GROUP_TYPE.PERSONAL) {
-      return userMembers as Promise<Member[]>
+      return userMembers
     }
-    const groupMembers: any = this.db
+    const childGroups = alias(groups, 'childGroups')
+    const subChildGroups = alias(groups, 'subChildGroups')
+    const groupMembers = this.db
       .select({
         id: childGroups.id,
-        login: sql`NULL`,
+        login: sql<null>`NULL`,
         name: childGroups.name,
         description: childGroups.description,
         createdAt: childGroups.createdAt,
         modifiedAt: childGroups.modifiedAt,
         type: sql<MEMBER_TYPE>`${MEMBER_TYPE.GROUP}`,
-        groupRole: sql<USER_GROUP_ROLE>`null`,
-        counts: { users: count(usersGroups.userId), groups: count(subChildGroups.id) }
+        visibility: childGroups.visibility,
+        groupRole: sql<null>`NULL`,
+        counts: { users: countDistinct(usersGroups.userId), groups: countDistinct(subChildGroups.id) }
       } satisfies { [K in keyof Member]: any })
       .from(groups)
-      .innerJoin(childGroups, eq(childGroups.parentId, groups.id))
+      .innerJoin(childGroups, and(eq(childGroups.parentId, groups.id), eq(childGroups.type, GROUP_TYPE.USER)))
       .leftJoin(usersGroups, eq(usersGroups.groupId, childGroups.id))
-      .leftJoin(childGroupMembers, eq(childGroupMembers.groupId, childGroups.id))
-      .leftJoin(subChildGroups, eq(subChildGroups.parentId, childGroups.id))
-      .where(and(eq(groups.id, groupId), eq(groups.type, type), isNotNull(childGroups.id)))
+      .leftJoin(subChildGroups, and(eq(subChildGroups.parentId, childGroups.id), eq(subChildGroups.type, GROUP_TYPE.USER)))
+      .where(and(eq(groups.id, groupId), eq(groups.type, type)))
       .groupBy(childGroups.id)
-    return union(userMembers, groupMembers) as Promise<Member[]>
+    return unionAll(userMembers, groupMembers)
   }
 
   async demoteAdministrator(userId: string, tx: DBTransaction): Promise<void> {
@@ -304,10 +323,24 @@ export class AdminUsersQueries {
   }
 
   async createGroup(createGroupDto: CreateOrUpdateGroupDto): Promise<Group['id']> {
+    if (createGroupDto.parentId) await this.validateGroupParent(createGroupDto.parentId)
     return dbGetInsertedUnsignedId(await this.db.insert(groups).values({ ...createGroupDto, type: GROUP_TYPE.USER } as Group))
   }
 
   async updateGroup(groupId: string, set: Partial<Record<keyof Group, any>>): Promise<boolean> {
+    if (set.parentId || set.visibility === GROUP_VISIBILITY.PERMISSIONS) {
+      const group = await this.groupHierarchyRow(groupId)
+      if (group && group.type !== GROUP_TYPE.USER) {
+        if (set.visibility === GROUP_VISIBILITY.PERMISSIONS) {
+          throw new BadRequestException('A personal group cannot become a permission group')
+        }
+        if (set.parentId) throw new BadRequestException('A personal group cannot have a parent')
+      }
+      // Keeping the stored parent lets unrelated edits succeed on legacy administrative groups.
+      if (group && set.parentId && set.parentId !== group.parentId) {
+        await this.validateGroupParent(set.parentId, groupId)
+      }
+    }
     try {
       dbCheckAffectedRows(await this.db.update(groups).set(set).where(eq(groups.id, groupId)), 1)
       this.logger.log({ tag: this.updateGroup.name, msg: `group (${groupId}) was updated : ${JSON.stringify(set)}` })
@@ -319,16 +352,41 @@ export class AdminUsersQueries {
   }
 
   async deleteGroup(groupId: string, tx: DBTransaction): Promise<boolean> {
-    const [parent] = await tx.select({ id: groups.parentId }).from(groups).where(eq(groups.id, groupId)).limit(1)
-    const parentId = parent?.id
-    if (parentId) {
-      // attach child groups to current parent
+    const parentGroups = alias(groups, 'parentGroups')
+    const [parent] = await tx
+      .select({ id: parentGroups.id })
+      .from(groups)
+      .innerJoin(parentGroups, and(eq(parentGroups.id, groups.parentId), eq(parentGroups.type, GROUP_TYPE.USER)))
+      .where(and(eq(groups.id, groupId), eq(groups.type, GROUP_TYPE.USER)))
+      .limit(1)
+    // When the deleted group has no administrative parent, ON DELETE SET NULL moves its children to the root.
+    if (parent) {
       await tx
         .update(groups)
-        .set({ parentId: parentId } as Partial<Group>)
-        .where(eq(groups.parentId, groupId))
+        .set({ parentId: parent.id })
+        .where(and(eq(groups.parentId, groupId), eq(groups.type, GROUP_TYPE.USER)))
     }
     return dbCheckAffectedRows(await tx.delete(groups).where(eq(groups.id, groupId)).limit(1), 1, false)
+  }
+
+  private async groupHierarchyRow(groupId: string) {
+    const [group] = await this.db.select({ parentId: groups.parentId, type: groups.type }).from(groups).where(eq(groups.id, groupId)).limit(1)
+    return group
+  }
+
+  private async validateGroupParent(parentId: string, groupId?: string): Promise<void> {
+    const visited = new Set<string>()
+    if (groupId !== undefined) visited.add(groupId)
+    let ancestorId: string | null = parentId
+    while (ancestorId !== null) {
+      if (visited.has(ancestorId)) throw new BadRequestException('The parent would create a cycle in the group hierarchy')
+      visited.add(ancestorId)
+      const ancestor = await this.groupHierarchyRow(ancestorId)
+      if (!ancestor || (ancestorId === parentId && ancestor.type !== GROUP_TYPE.USER)) {
+        throw new BadRequestException('The parent must be an administrative group')
+      }
+      ancestorId = ancestor.parentId
+    }
   }
 
   async addUsersToGroup(groupId: string, userIds: string[], lowerOrEqualUserRole: USER_ROLE = USER_ROLE.GUEST): Promise<void> {

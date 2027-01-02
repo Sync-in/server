@@ -20,6 +20,7 @@ import { UserService } from '../../user.service'
 })
 export class UserGroupDialogComponent implements OnInit {
   @Input() originalGroup: MemberModel
+  @Input() fromAdmin = false
   @Output() groupChange = new EventEmitter<['add' | 'update', MemberModel]>()
   protected readonly layout = inject(LayoutService)
   protected group: MemberModel

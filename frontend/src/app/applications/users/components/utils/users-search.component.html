@@ -1,10 +1,13 @@
 <ng-template #searchMembers let-member="item">
+  @let groupType = groupTypeLabel(member);
   <div class="d-flex w-100 overflow-hidden typeahead-option" role="button">
     <div class="d-flex align-items-center text-truncate flex-shrink-0">
       @if (member.isUser) {
         <img alt="" class="avatar-base-img" height="32" width="32" [src]="member.avatarUrl" />
       } @else {
-        <span class="{{member.isPersonalGroup ? 'circle-purple-icon' : 'circle-primary-icon'}}">
+        <span [class.circle-success-icon]="member.isPermissionGroup"
+              [class.circle-purple-icon]="member.isPersonalGroup"
+              [class.circle-primary-icon]="!member.isPermissionGroup && !member.isPersonalGroup">
           <svg [lucideIcon]="icons.GROUPS"></svg>
         </span>
       }
@@ -18,7 +21,7 @@
       }
     </div>
     <div class="ms-auto ps-5 me-1 text-muted d-none d-lg-block fs-2xs align-self-center">
-      <span l10nTranslate>{{ member.type }}</span>
+      <span [class.text-lowercase]="!!groupType" l10nTranslate>{{ groupType ?? member.type }}</span>
     </div>
   </div>
 </ng-template>
@@ -50,6 +53,7 @@
 }
 <div class="col-12 mt-1">
   @for (member of members(); track member.mid) {
+    @let groupType = groupTypeLabel(member);
     <div class="{{rowBackgroundClass()}} mb-1 px-3 py-2" style="border-radius: 4px">
       <div
         class="d-flex align-items-center text-truncate no-select user-search-member-row"
@@ -63,7 +67,9 @@
                 <svg [lucideIcon]="icons.LINKS"></svg>
               </span>
             } @else {
-              <span class="{{member.isPersonalGroup ? 'circle-purple-icon' : 'circle-primary-icon'}}">
+              <span [class.circle-success-icon]="member.isPermissionGroup"
+                    [class.circle-purple-icon]="member.isPersonalGroup"
+                    [class.circle-primary-icon]="!member.isPermissionGroup && !member.isPersonalGroup">
                 <svg [lucideIcon]="icons.GROUPS"></svg>
               </span>
             }
@@ -73,13 +79,19 @@
                 @if (member.description) {
                   <span>{{ member.description }}</span>
                 } @else if (!member.linkId) {
-                  <span l10nTranslate>{{ member.type }}</span>
+                  <span [class.text-lowercase]="!!groupType" l10nTranslate>{{ groupType ?? member.type }}</span>
                 }
               </div>
             </div>
           </div>
           <div class="d-flex flex-column flex-shrink-0 fs-2xs text-muted ms-3">
-            <div class="d-flex justify-content-end" l10nTranslate>{{ member.isLink ? MEMBER_TYPE.LINK : member.type }}</div>
+            @if (showGroupRole() && member.groupRole !== null && member.groupRole !== undefined) {
+              <div class="d-flex justify-content-end" l10nTranslate>{{ member.isGroupManager ? 'Manager' : 'Member' }}</div>
+            } @else {
+              <div class="d-flex justify-content-end" [class.text-lowercase]="!!groupType" l10nTranslate>
+                {{ member.isLink ? MEMBER_TYPE.LINK : (groupType ?? member.type) }}
+              </div>
+            }
             <div class="d-flex justify-content-end">{{ member.createdAt | amTimeAgo }}</div>
           </div>
         </div>

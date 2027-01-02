@@ -53,7 +53,7 @@
           <div class="card dialog-tab-card w-100">
             <div class="card-body d-flex flex-column gap-2">
               <div>
-                <label class="form-label" for="visibility" l10nTranslate>Visibility</label>
+                <label class="form-label" for="visibility" l10nTranslate>Type</label>
                 <select id="visibility"
                         formControlName="visibility"
                         class="form-control form-select">
@@ -70,8 +70,10 @@
                   @case (allVisibilities.Private) {
                     <span l10nTranslate>Users who are not members of this group cannot see it.</span>
                   }
-                  @case (allVisibilities.Isolated) {
-                    <span l10nTranslate>The group is not visible, its members cannot see it and cannot see each other.</span>
+                  @case (allVisibilities.Permissions) {
+                    <span l10nTranslate>
+                      Users cannot see this group in their group list or in member searches. Its members inherit its application permissions.
+                    </span>
                   }
                 }
               </div>
@@ -84,7 +86,7 @@
             <div class="card-body">
               <label class="form-label" for="parent" translate>Parent group</label>
               <app-select id="parent"
-                          [searchFunction]="searchGroups.bind(this)"
+                          [searchFunction]="searchGroups"
                           (data)="onSetParent($event)"
                           [active]="groupForm.value.parent"
                           [itemIcon]="icons.GROUPS"
@@ -136,7 +138,7 @@
 <div class="modal-footer">
   <button (click)="layout.closeDialog()" class="btn btn-secondary ms-auto" data-dismiss="modal" type="button" l10nTranslate>Cancel</button>
   <button (click)="onSubmit()"
-          [disabled]="submitted() || groupForm.invalid" class="btn btn-primary"
+          [disabled]="!canSubmit()" class="btn btn-primary"
           type="button"
           l10nTranslate>
     Confirm

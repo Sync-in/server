@@ -70,6 +70,8 @@ export class UserSearchComponent implements OnInit {
   readonly allowedPermissions = input<Partial<`${SPACE_OPERATION}`>[]>([])
   readonly editMode = input(true)
   readonly hideInput = input(false)
+  readonly showGroupRole = input(false)
+  readonly showAdministrativeGroupType = input(false)
   readonly searchFunction = input<((search: string) => any) | null>(null)
   readonly editFunction = input<((member: MemberModel) => void) | null>(null)
   readonly customPlaceholder = input<string>()
@@ -92,6 +94,12 @@ export class UserSearchComponent implements OnInit {
 
   ngOnInit() {
     this.setDefaultPlaceHolder()
+  }
+
+  protected groupTypeLabel(member: MemberModel): string | undefined {
+    if (member.isPermissionGroup) return 'Permissions'
+    if (this.showAdministrativeGroupType() && member.type === MEMBER_TYPE.GROUP) return 'Administrative'
+    return undefined
   }
 
   onSelect(selection: { item: MemberModel }) {

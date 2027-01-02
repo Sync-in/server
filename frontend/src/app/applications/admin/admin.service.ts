@@ -22,7 +22,7 @@ import type {
   UpdateUserFromGroupDto
 } from '@sync-in-server/backend/src/applications/users/dto/create-or-update-user.dto'
 import type { DeleteUserDto } from '@sync-in-server/backend/src/applications/users/dto/delete-user.dto'
-import type { SearchMembersDto } from '@sync-in-server/backend/src/applications/users/dto/search-members.dto'
+import type { AdminSearchMembersDto } from '@sync-in-server/backend/src/applications/users/dto/search-members.dto'
 import type { AdminGroup } from '@sync-in-server/backend/src/applications/users/interfaces/admin-group.interface'
 import type { AdminUser } from '@sync-in-server/backend/src/applications/users/interfaces/admin-user.interface'
 import type { GroupBrowse } from '@sync-in-server/backend/src/applications/users/interfaces/group-browse.interface'
@@ -36,6 +36,8 @@ import { GroupBrowseModel } from '../users/models/group-browse.model'
 import { GuestUserModel } from '../users/models/guest.model'
 import { MemberModel } from '../users/models/member.model'
 import { USER_PATH } from '../users/user.constants'
+import { ADMIN_PATH } from './admin.constants'
+import type { AdminGroupView } from './interfaces/admin-group-view.interface'
 import { AdminGroupModel } from './models/admin-group.model'
 import { AdminUserModel } from './models/admin-user.model'
 import {
@@ -47,6 +49,11 @@ import type { IndexingStatus } from '@sync-in-server/backend/src/applications/fi
 import type { SPACE_OPERATION } from '@sync-in-server/backend/src/applications/spaces/constants/spaces'
 
 type OptionalTwoFaHeaders = HttpHeaders | undefined
+
+const ADMIN_GROUP_BROWSE_ROUTES: Record<AdminGroupView, string> = {
+  [ADMIN_PATH.GROUPS]: API_ADMIN_GROUPS_BROWSE,
+  [ADMIN_PATH.PGROUPS]: API_ADMIN_PERSONAL_GROUPS_BROWSE
+}
 
 @Injectable({
   providedIn: 'root'
@@ -106,9 +113,9 @@ export class AdminService {
     return this.http.delete<void>(`${API_ADMIN_GUESTS}/${guestId}`, { headers: twoFaHeaders })
   }
 
-  browseGroup(name?: string, personalGroups = false): Observable<GroupBrowseModel> {
+  browseGroup(name?: string, view: AdminGroupView = ADMIN_PATH.GROUPS): Observable<GroupBrowseModel> {
     return this.http
-      .get<GroupBrowse>(`${personalGroups ? API_ADMIN_PERSONAL_GROUPS_BROWSE : API_ADMIN_GROUPS_BROWSE}${name ? `/${name}` : ''}`)
+      .get<GroupBrowse>(`${ADMIN_GROUP_BROWSE_ROUTES[view]}${name ? `/${name}` : ''}`)
       .pipe(map((browse) => new GroupBrowseModel(browse)))
   }
 
@@ -140,7 +147,7 @@ export class AdminService {
     return this.http.delete<void>(`${API_ADMIN_GROUPS}/${groupId}/${ADMIN_USERS_ROUTE.USERS}/${userId}`)
   }
 
-  searchMembers(search: SearchMembersDto, omitPermissions: SPACE_OPERATION[] = []): Observable<MemberModel[]> {
+  searchMembers(search: AdminSearchMembersDto, omitPermissions: SPACE_OPERATION[] = []): Observable<MemberModel[]> {
     return this.http.request<Member[]>('search', API_ADMIN_MEMBERS, { body: search }).pipe(
       map((members: Member[]) => members.map((m: Member) => new MemberModel(m, omitPermissions))),
       catchError(() => of([]))

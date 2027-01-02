@@ -63,7 +63,7 @@ describe(`${UsersQueries.name} access caches`, () => {
   })
 
   it('scans each whitelist once for a group and deletes only its members’ keys', async () => {
-    const memberKeys = ['usersqueries:userswhitelist:42', 'usersqueries:userswhitelist:42:2', 'usersqueries:groupswhitelist:100:1:0']
+    const memberKeys = ['usersqueries:userswhitelist:42', 'usersqueries:userswhitelist:42:2', 'usersqueries:groupswhitelist:100:true']
     const cache = cacheWithKeys([...memberKeys, 'usersqueries:userswhitelist:420', 'usersqueries:groupswhitelist:101'])
     const usersQueries = new UsersQueries({} as DBSchema, cache as unknown as Cache)
 

@@ -39,7 +39,8 @@
     padding: 10px;
   }
 
-  tabset {
+  tabset,
+  .dialog-tab-switch {
     > .nav.nav-pills,
     > ul.nav.nav-pills {
       display: grid;
@@ -53,7 +54,8 @@
         min-width: 0;
       }
 
-      .nav-link {
+      .nav-link,
+      .dialog-tab-button {
         width: 100% !important;
         height: 100%;
         margin: 0 !important;
@@ -66,6 +68,11 @@
         font-weight: $nav-link-font-weight;
         letter-spacing: .01em;
         transition: $nav-link-transition;
+      }
+
+      .dialog-tab-button {
+        min-width: 0;
+        font-size: $nav-link-font-size;
       }
     }
 

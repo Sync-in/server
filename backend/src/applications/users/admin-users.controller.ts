@@ -23,7 +23,7 @@ import {
   updateUserSchema
 } from './dto/create-or-update-user.dto.js'
 import { type DeleteUserDto, deleteUserSchema } from './dto/delete-user.dto.js'
-import { searchMembersSchema, type ValidatedSearchMembersDto } from './dto/search-members.dto.js'
+import { adminSearchMembersSchema, type ValidatedAdminSearchMembersDto } from './dto/search-members.dto.js'
 import { UserRolesGuard } from './guards/roles.guard.js'
 import { AdminGroup } from './interfaces/admin-group.interface.js'
 import { AdminUser } from './interfaces/admin-user.interface.js'
@@ -106,7 +106,7 @@ export class AdminUsersController {
   }
 
   @Search(ADMIN_USERS_ROUTE.MEMBERS)
-  searchMembers(@Body({ schema: searchMembersSchema }) searchMembersDto: ValidatedSearchMembersDto): Promise<Member[]> {
+  searchMembers(@Body({ schema: adminSearchMembersSchema }) searchMembersDto: ValidatedAdminSearchMembersDto): Promise<Member[]> {
     return this.adminUsersManager.searchMembers(searchMembersDto)
   }
 

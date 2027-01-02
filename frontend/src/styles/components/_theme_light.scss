@@ -156,19 +156,20 @@
   .text-muted.text-uppercase.text-bold {
     color: $light-text-muted-color !important;
   }
-  tabset {
+  tabset,
+  .dialog-tab-switch {
     > .nav.nav-pills,
     > ul.nav.nav-pills {
       border-bottom: 1px solid $light-dialog-tabs-bar-border-color;
       background: transparent;
 
-      .nav-link {
+      :is(.nav-link, .dialog-tab-button) {
         background: $light-dialog-tab-bg;
         color: $light-dialog-tab-color;
         border-color: $light-surface-border;
       }
 
-      .nav-link:hover:not(.active) {
+      :is(.nav-link, .dialog-tab-button):hover:not(.active) {
         background: $light-dialog-tab-hover-bg;
         color: $light-dialog-tab-hover-color;
         border-color: $light-dialog-tab-hover-border-color;
@@ -180,7 +181,7 @@
         border-color: mix($primary, $white, 34%);
       }
 
-      .nav-link.active {
+      :is(.nav-link, .dialog-tab-button).active {
         background: $light-dialog-tab-active-bg;
         color: $white;
         border-color: $light-dialog-tab-active-border-color;
@@ -201,7 +202,8 @@
     }
 
   }
-  .btn {
+  .btn,
+  .dialog-tab-button {
     &:focus-visible {
       outline: 2px solid $light-btn-focus-color;
       outline-offset: 1px;

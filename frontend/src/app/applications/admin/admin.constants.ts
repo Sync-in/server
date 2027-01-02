@@ -29,6 +29,11 @@ export const ADMIN_ICON = {
   TOOLS: LucideWrench
 } as const
 
+export const ADMIN_GROUP_VIEWS = {
+  [ADMIN_PATH.GROUPS]: { title: 'Administrative groups', label: 'administrative_groups_short' },
+  [ADMIN_PATH.PGROUPS]: { title: ADMIN_TITLE.PGROUPS, label: 'personal_groups_short' }
+} as const
+
 export const ADMIN_MENU: AppMenu = {
   title: ADMIN_TITLE.ADMIN,
   link: `${ADMIN_PATH.BASE}/${ADMIN_PATH.USERS}`,
@@ -46,7 +51,7 @@ export const ADMIN_MENU: AppMenu = {
       title: ADMIN_TITLE.GROUPS,
       icon: ADMIN_ICON.GROUPS,
       link: `${ADMIN_PATH.BASE}/${ADMIN_PATH.GROUPS}`,
-      matchLink: RegExp(`^${ADMIN_PATH.BASE}/${ADMIN_PATH.GROUPS}|^${ADMIN_PATH.BASE}/${ADMIN_PATH.PGROUPS}`)
+      matchLink: RegExp(`^${ADMIN_PATH.BASE}/(${ADMIN_PATH.GROUPS}|${ADMIN_PATH.PGROUPS})`)
     },
     {
       title: ADMIN_TITLE.SPACES,

@@ -1,5 +1,6 @@
 import type { LinkGuest } from '@sync-in-server/backend/src/applications/links/interfaces/link-guest.interface'
 import { SPACE_OPERATION, SPACE_ROLE } from '@sync-in-server/backend/src/applications/spaces/constants/spaces'
+import { GROUP_VISIBILITY } from '@sync-in-server/backend/src/applications/users/constants/group'
 import { MEMBER_TYPE } from '@sync-in-server/backend/src/applications/users/constants/member'
 import { USER_GROUP_ROLE } from '@sync-in-server/backend/src/applications/users/constants/user'
 import type { Member } from '@sync-in-server/backend/src/applications/users/interfaces/member.interface'
@@ -18,6 +19,7 @@ export class MemberModel implements Member {
   modifiedAt?: Date
   spaceRole?: SPACE_ROLE
   groupRole?: USER_GROUP_ROLE
+  visibility?: Member['visibility']
   login?: string
   linkId?: Member['linkId']
   counts?: { users?: number; groups?: number }
@@ -33,6 +35,7 @@ export class MemberModel implements Member {
   isLink: boolean
   isGroup: boolean
   isPersonalGroup: boolean
+  isPermissionGroup: boolean
   isGroupManager: boolean
 
   constructor(m: Member, omitPermissions: SPACE_OPERATION[] = [], linkUuid: string | null = null) {
@@ -47,6 +50,7 @@ export class MemberModel implements Member {
     this.isUser = this.isGuest || (this.type === MEMBER_TYPE.USER && !this.isLink)
     this.isGroup = this.type === MEMBER_TYPE.GROUP || this.type === MEMBER_TYPE.PGROUP
     this.isPersonalGroup = this.type === MEMBER_TYPE.PGROUP
+    this.isPermissionGroup = this.type === MEMBER_TYPE.GROUP && this.visibility === GROUP_VISIBILITY.PERMISSIONS
     this.setGroupRole()
     if (this.modifiedAt) {
       this.newly = getNewly(this.modifiedAt)

@@ -10,7 +10,7 @@ import { DB_TEXT_COLLATION } from '../../../infrastructure/database/constants.js
   visibility:
     0: visible (default)
     1: private (non-members users cannot see this group - default for personal group type)
-    2: isolated (hidden, its members cannot see it and cannot see each other)
+    2: permissions (administration only, hidden from user-facing group discovery)
   permissions: allows applications, only for user groups
 */
 

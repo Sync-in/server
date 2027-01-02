@@ -86,6 +86,7 @@ export class AdminUserDialogComponent implements OnInit {
   protected readonly loading = signal(false)
   protected readonly confirmDeletion = signal(false)
   protected readonly twoFaEnabled = signal(false)
+  protected readonly showPersonalGroups = signal(false)
   protected readonly icons = {
     GROUPS: USER_ICON.GROUPS,
     LucideUserRoundPlus,

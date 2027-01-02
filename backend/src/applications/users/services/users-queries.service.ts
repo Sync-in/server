@@ -26,6 +26,7 @@ import { USER_GROUP_ROLE, USER_MAX_PASSWORD_ATTEMPTS, USER_ONLINE_STATUS, USER_P
 import type { UserCreateOrUpdateGroupDto } from '../dto/create-or-update-group.dto.js'
 import type { CreateUserDto } from '../dto/create-or-update-user.dto.js'
 import type { ValidatedSearchMembersDto } from '../dto/search-members.dto.js'
+import type { GroupBrowse } from '../interfaces/group-browse.interface.js'
 import { GroupMember, GroupWithMembers } from '../interfaces/group-member.js'
 import { GuestUser } from '../interfaces/guest-user.interface.js'
 import { Member } from '../interfaces/member.interface.js'
@@ -397,7 +398,7 @@ export class UsersQueries {
     dbCheckAffectedRows(await (tx ?? this.db).delete(users).where(and(eq(users.id, userId), eq(users.role, USER_ROLE.LINK))), 1)
   }
 
-  async searchUsersOrGroups(searchMembersDto: ValidatedSearchMembersDto, userId?: string): Promise<Member[]> {
+  async searchUsersOrGroups(searchMembersDto: ValidatedSearchMembersDto, userId?: string, excludePermissionGroups = false): Promise<Member[]> {
     // `userId` is required for user routes to avoid searching across all users and groups
     const limit = searchMembersDto.onlyUsers || searchMembersDto.onlyGroups ? 6 : 3
     const members: Member[] = []
@@ -414,12 +415,13 @@ export class UsersQueries {
       }
     }
     if (!searchMembersDto.onlyUsers) {
-      for (const g of await this.searchGroups(searchMembersDto, userId, limit)) {
+      for (const g of await this.searchGroups(searchMembersDto, userId, limit, excludePermissionGroups)) {
         members.push({
           id: g.id,
           name: g.name,
           description: g.description,
           type: g.type === GROUP_TYPE.USER ? MEMBER_TYPE.GROUP : MEMBER_TYPE.PGROUP,
+          ...(userId === undefined && { visibility: g.visibility }),
           permissions: searchMembersDto.withPermissions ? g.permissions : undefined
         })
       }
@@ -427,19 +429,29 @@ export class UsersQueries {
     return members
   }
 
-  async groupFromName(userId: string, name: string): Promise<(Pick<Group, 'id' | 'name' | 'type'> & { role: UserGroup['role'] }) | undefined> {
-    const [group] = await this.db
+  async browseGroup(userId: string, name: string): Promise<GroupBrowse | undefined> {
+    const viewer = alias(usersGroups, 'groupViewer')
+    // Check visibility and read members in one statement so both see the same group state.
+    const rows = await this.db
       .select({
-        id: groups.id,
-        name: groups.name,
-        type: groups.type,
-        role: usersGroups.role
-      } satisfies Partial<Record<keyof Group, any>> & { role: any })
-      .from(usersGroups)
-      .innerJoin(groups, eq(groups.id, usersGroups.groupId))
-      .where(and(eq(usersGroups.userId, userId), eq(groups.name, name), ne(groups.visibility, GROUP_VISIBILITY.ISOLATED)))
-      .limit(1)
-    return group
+        parentGroup: { id: groups.id, name: groups.name, type: groups.type, role: sql<USER_GROUP_ROLE>`${viewer.role}` },
+        member: {
+          id: users.id,
+          login: users.login,
+          name: userFullNameSQL(users).as('name'),
+          description: users.email,
+          createdAt: usersGroups.createdAt,
+          type: sql<MEMBER_TYPE>`IF(${users.role} = ${USER_ROLE.GUEST}, ${MEMBER_TYPE.GUEST}, ${MEMBER_TYPE.USER})`,
+          groupRole: sql<USER_GROUP_ROLE>`${usersGroups.role}`
+        }
+      })
+      .from(viewer)
+      .innerJoin(groups, eq(groups.id, viewer.groupId))
+      .innerJoin(usersGroups, eq(usersGroups.groupId, groups.id))
+      .innerJoin(users, eq(users.id, usersGroups.userId))
+      .where(and(eq(viewer.userId, userId), eq(groups.name, name), ne(groups.visibility, GROUP_VISIBILITY.PERMISSIONS)))
+    if (!rows[0]) return undefined
+    return { parentGroup: rows[0].parentGroup, members: rows.map(({ member }) => member) }
   }
 
   async browseRootGroups(userId: string): Promise<Member[]> {
@@ -458,25 +470,8 @@ export class UsersQueries {
       .from(usersGroups)
       .innerJoin(groups, and(eq(groups.id, usersGroups.groupId), eq(usersGroups.userId, userId)))
       .leftJoin(members, eq(members.groupId, groups.id))
-      .where(ne(groups.visibility, GROUP_VISIBILITY.ISOLATED))
+      .where(ne(groups.visibility, GROUP_VISIBILITY.PERMISSIONS))
       .groupBy(groups.id)
-  }
-
-  browseGroupMembers(groupId: string): Promise<Member[]> {
-    return this.db
-      .select({
-        id: users.id,
-        login: users.login,
-        name: userFullNameSQL(users).as('name'),
-        description: users.email,
-        createdAt: usersGroups.createdAt,
-        type: sql<MEMBER_TYPE>`IF(${users.role} = ${USER_ROLE.GUEST}, ${MEMBER_TYPE.GUEST}, ${MEMBER_TYPE.USER})`,
-        groupRole: sql<USER_GROUP_ROLE>`${usersGroups.role}`
-      } satisfies { [K in keyof Member]: any })
-      .from(groups)
-      .innerJoin(usersGroups, and(eq(usersGroups.groupId, groups.id), eq(usersGroups.groupId, groupId)))
-      .leftJoin(users, eq(users.id, usersGroups.userId))
-      .groupBy(users.id) as Promise<Member[]>
   }
 
   async canDeletePersonalGroup(userId: string, groupId: string): Promise<boolean> {
@@ -511,7 +506,9 @@ export class UsersQueries {
       .where(
         and(
           eq(usersGroups.groupId, groupId),
-          sql`IF(${+asAdmin} = 0, ${usersGroups.userId} = ${BigInt(userId)} AND ${usersGroups.role} = ${USER_GROUP_ROLE.MANAGER}, 1)`
+          asAdmin
+            ? undefined
+            : and(eq(usersGroups.userId, userId), eq(usersGroups.role, USER_GROUP_ROLE.MANAGER), ne(groups.visibility, GROUP_VISIBILITY.PERMISSIONS))
         )
       )
       .limit(1)
@@ -545,7 +542,9 @@ export class UsersQueries {
       .where(
         and(
           eq(usersGroups.groupId, groupId),
-          sql`IF(${+asAdmin} = 0, ${usersGroups.userId} = ${BigInt(userId)} AND ${usersGroups.role} = ${USER_GROUP_ROLE.MANAGER}, 1)`
+          asAdmin
+            ? undefined
+            : and(eq(usersGroups.userId, userId), eq(usersGroups.role, USER_GROUP_ROLE.MANAGER), ne(groups.visibility, GROUP_VISIBILITY.PERMISSIONS))
         )
       )
       .groupBy(groups.id)
@@ -591,7 +590,7 @@ export class UsersQueries {
   async updateGroupMembers(
     groupId: string,
     members: {
-      add?: Pick<Member, 'id' | 'groupRole'>[]
+      add?: { id: string; groupRole?: USER_GROUP_ROLE }[]
     }
   ): Promise<void> {
     if (members?.add?.length) {
@@ -708,7 +707,7 @@ export class UsersQueries {
          (guest accounts are excluded from this global branch, and guest requesters never get this branch)
          (also excludes users with a role higher than lowerOrEqualUserRole)
        - all users who are members of groups visible to the current user
-         (VISIBLE groups for everyone, PRIVATE groups only if the current user is a member, never members of ISOLATED groups)
+         (VISIBLE groups for everyone, PRIVATE groups only if the current user is a member, excluding permission groups)
        - all guests managed by the current user
        - all managers who manage the current guest
     */
@@ -724,14 +723,10 @@ export class UsersQueries {
       LEFT JOIN ${usersGroups}
         ON ${usersGroups.groupId} = ${groups.id}
        AND ${usersGroups.userId} = ${BigInt(userId)}
-      WHERE
-        ${groups.visibility} != ${GROUP_VISIBILITY.ISOLATED}
-        AND (
-          ${groups.visibility} = ${GROUP_VISIBILITY.VISIBLE}
-          OR (
-            ${groups.visibility} = ${GROUP_VISIBILITY.PRIVATE}
-            AND ${usersGroups.userId} IS NOT NULL
-          )
+      WHERE ${groups.visibility} = ${GROUP_VISIBILITY.VISIBLE}
+        OR (
+          ${groups.visibility} = ${GROUP_VISIBILITY.PRIVATE}
+          AND ${usersGroups.userId} IS NOT NULL
         )
     )
     SELECT JSON_ARRAYAGG(CAST(id AS CHAR)) AS ids
@@ -796,34 +791,29 @@ export class UsersQueries {
   }
 
   @CacheDecorator(1800)
-  async groupsWhitelist(userId: string, groupType?: GROUP_TYPE, userGroupRole?: USER_GROUP_ROLE): Promise<string[]> {
+  async groupsWhitelist(userId: string, managersOnly = false): Promise<string[]> {
     /* Get the list of group IDs the current user is allowed to see.
-       - A group marked VISIBLE is always included.
-       - A group marked ISOLATED is always excluded.
+       - A group marked VISIBLE is discoverable by default.
+       - Permission groups are always excluded.
        - A PRIVATE group is included only if the user is a direct member of it.
+       - When managersOnly is set, the user must be a direct manager of the group.
        - Visibility does not inherit from parent or child groups.
     */
     if (await this.isGuestLink(userId)) {
       // Guest-link accounts must never receive a group whitelist
       return []
     }
-    const optionalFilters: SQL[] = [
-      ...(groupType != null ? [eq(groups.type, groupType)] : []),
-      ...(userGroupRole != null ? [eq(usersGroups.role, userGroupRole)] : [])
-    ]
-    const q = this.db
-      .select({ id: sql`JSON_ARRAYAGG(CAST(${groups.id} AS CHAR)) as ids` })
+    const visibleGroups = await this.db
+      .select({ id: groups.id })
       .from(groups)
       .leftJoin(usersGroups, and(eq(usersGroups.groupId, groups.id), eq(usersGroups.userId, userId)))
       .where(
         and(
-          ...optionalFilters,
-          ne(groups.visibility, GROUP_VISIBILITY.ISOLATED),
+          managersOnly ? eq(usersGroups.role, USER_GROUP_ROLE.MANAGER) : undefined,
           or(eq(groups.visibility, GROUP_VISIBILITY.VISIBLE), and(eq(groups.visibility, GROUP_VISIBILITY.PRIVATE), isNotNull(usersGroups.userId)))
         )
       )
-    const [r] = (await this.db.execute(q)) as unknown as [{ ids: unknown }[], unknown]
-    return dbParseJson(r[0]!.ids) || []
+    return visibleGroups.map(({ id }) => id)
   }
 
   async clearWhiteListCaches(userIds: string[] | '*'): Promise<void> {
@@ -952,9 +942,10 @@ export class UsersQueries {
 
   private async searchGroups(
     searchMembersDto: ValidatedSearchMembersDto,
-    userId?: string,
-    limit = 3
-  ): Promise<Pick<Group, 'id' | 'name' | 'description' | 'type' | 'permissions'>[]> {
+    userId: string | undefined,
+    limit: number,
+    excludePermissionGroups: boolean
+  ): Promise<Pick<Group, 'id' | 'name' | 'description' | 'type' | 'visibility' | 'permissions'>[]> {
     /* Search for groups */
     const where: SQL[] = [
       or(
@@ -963,8 +954,7 @@ export class UsersQueries {
       )!
     ]
     if (userId) {
-      const userRole = searchMembersDto.isGroupManager ? USER_GROUP_ROLE.MANAGER : undefined
-      let idsWhitelist: string[] = await this.groupsWhitelist(userId, undefined, userRole)
+      let idsWhitelist = await (searchMembersDto.isGroupManager ? this.groupsWhitelist(userId, true) : this.groupsWhitelist(userId))
       if (searchMembersDto.ignoreGroupIds?.length) {
         idsWhitelist = idsWhitelist.filter((id) => searchMembersDto.ignoreGroupIds!.indexOf(id) === -1)
       }
@@ -978,9 +968,20 @@ export class UsersQueries {
     } else if (searchMembersDto.onlyPersonalGroups) {
       where.unshift(eq(groups.type, GROUP_TYPE.PERSONAL))
     }
+    // A group may have become hidden since the whitelist was cached.
+    if (userId || excludePermissionGroups) {
+      where.unshift(ne(groups.visibility, GROUP_VISIBILITY.PERMISSIONS))
+    }
 
     return this.db
-      .select({ id: groups.id, name: groups.name, description: groups.description, type: groups.type, permissions: groups.permissions })
+      .select({
+        id: groups.id,
+        name: groups.name,
+        description: groups.description,
+        type: groups.type,
+        visibility: groups.visibility,
+        permissions: groups.permissions
+      })
       .from(groups)
       .where(and(...where))
       .limit(limit)

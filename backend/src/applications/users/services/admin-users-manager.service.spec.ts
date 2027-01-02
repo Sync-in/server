@@ -1,13 +1,13 @@
-import { ConflictException, HttpException } from '@nestjs/common'
+import { ConflictException, HttpException, HttpStatus } from '@nestjs/common'
 import { Test, TestingModule } from '@nestjs/testing'
 import { AuthManager } from '../../../authentication/auth.service.js'
 import type { DBTransaction } from '../../../infrastructure/database/interfaces/database.interface.js'
 import { USER_ERROR_CODE } from '../constants/errors.js'
-import { GROUP_TYPE } from '../constants/group.js'
+import { GROUP_TYPE, GROUP_VISIBILITY } from '../constants/group.js'
 import { USER_GROUP_ROLE, USER_ROLE } from '../constants/user.js'
 import type { CreateOrUpdateGroupDto } from '../dto/create-or-update-group.dto.js'
 import type { CreateUserDto, UpdateUserDto, UpdateUserFromGroupDto } from '../dto/create-or-update-user.dto.js'
-import { searchMembersSchema, type ValidatedSearchMembersDto } from '../dto/search-members.dto.js'
+import { adminSearchMembersSchema } from '../dto/search-members.dto.js'
 import { UserModel } from '../models/user.model.js'
 import { AdminUsersManager } from './admin-users-manager.service.js'
 import { AdminUsersQueries } from './admin-users-queries.service.js'
@@ -566,14 +566,21 @@ describe(AdminUsersManager.name, () => {
       const withName = await service.browseGroups('dev', GROUP_TYPE.USER)
       expect(withName.parentGroup).toEqual({ id: '5', name: 'dev', type: GROUP_TYPE.USER })
       expect(withName.members).toHaveLength(2)
+      expect(adminQueriesMock.groupFromName).toHaveBeenCalledExactlyOnceWith('dev')
+      expect(adminQueriesMock.browseGroupMembers).toHaveBeenCalledExactlyOnceWith('5', GROUP_TYPE.USER)
 
       adminQueriesMock.browseRootGroupMembers.mockResolvedValueOnce([{ id: '3' }])
       const root = await service.browseGroups(undefined, GROUP_TYPE.USER)
       expect(root.parentGroup).toBeUndefined()
       expect(root.members).toEqual([{ id: '3' }])
+      expect(adminQueriesMock.browseRootGroupMembers).toHaveBeenCalledExactlyOnceWith(GROUP_TYPE.USER)
 
       adminQueriesMock.groupFromName.mockResolvedValueOnce(undefined)
       await expectHttp(service.browseGroups('unknown'))
+
+      adminQueriesMock.groupFromName.mockResolvedValueOnce({ id: '6', name: 'personal', type: GROUP_TYPE.PERSONAL })
+      await expect(service.browseGroups('personal', GROUP_TYPE.USER)).rejects.toMatchObject({ status: HttpStatus.NOT_FOUND })
+      expect(adminQueriesMock.browseGroupMembers).toHaveBeenCalledTimes(1)
     })
 
     it('getGroup OK / NOT_FOUND', async () => {
@@ -609,6 +616,60 @@ describe(AdminUsersManager.name, () => {
 
       adminQueriesMock.updateGroup.mockResolvedValueOnce(false)
       await expectHttp(service.updateGroup('5', {} as any))
+    })
+
+    it('creates a permission group under a permission group', async () => {
+      const parent = { id: '4', type: GROUP_TYPE.USER, visibility: GROUP_VISIBILITY.PERMISSIONS }
+      const group = { id: '5', type: GROUP_TYPE.USER, visibility: GROUP_VISIBILITY.PERMISSIONS, parent: { id: parent.id } }
+      const dto = { name: 'Permissions', visibility: GROUP_VISIBILITY.PERMISSIONS, parentId: parent.id }
+      adminQueriesMock.usersQueries.checkGroupNameExists.mockResolvedValueOnce(false)
+      adminQueriesMock.createGroup.mockResolvedValueOnce(group.id)
+      adminQueriesMock.groupFromId.mockResolvedValueOnce(group)
+
+      await expect(service.createGroup(dto)).resolves.toEqual(group)
+      expect(adminQueriesMock.createGroup).toHaveBeenCalledExactlyOnceWith(dto)
+    })
+
+    it('passes a new parent and visibility to the same group update', async () => {
+      const parent = { id: '6', type: GROUP_TYPE.USER, visibility: GROUP_VISIBILITY.PERMISSIONS }
+      const savedGroup = { id: '5', type: GROUP_TYPE.USER, parent: { id: parent.id }, visibility: GROUP_VISIBILITY.PERMISSIONS }
+      const dto = { parentId: parent.id, visibility: savedGroup.visibility }
+      adminQueriesMock.groupFromId.mockResolvedValueOnce(savedGroup)
+      adminQueriesMock.updateGroup.mockResolvedValueOnce(true)
+
+      await expect(service.updateGroup(savedGroup.id, dto)).resolves.toEqual(savedGroup)
+      expect(adminQueriesMock.updateGroup).toHaveBeenCalledExactlyOnceWith(savedGroup.id, dto)
+    })
+
+    it('propagates parent validation errors from group writes', async () => {
+      const error = new HttpException('The parent must be an administrative group', HttpStatus.BAD_REQUEST)
+      adminQueriesMock.createGroup.mockRejectedValueOnce(error)
+      adminQueriesMock.updateGroup.mockRejectedValueOnce(error)
+      adminQueriesMock.usersQueries.checkGroupNameExists.mockResolvedValueOnce(false)
+
+      await expect(
+        service.createGroup({ name: 'Permissions', visibility: GROUP_VISIBILITY.PERMISSIONS, parentId: '4' })
+      ).rejects.toBe(error)
+      await expect(service.updateGroup('5', { parentId: '4' })).rejects.toBe(error)
+    })
+
+    it('passes a legacy parent detachment to the group update', async () => {
+      const group = { id: '5', type: GROUP_TYPE.PERSONAL, visibility: GROUP_VISIBILITY.PRIVATE, parent: null }
+      adminQueriesMock.groupFromId.mockResolvedValueOnce(group)
+      adminQueriesMock.updateGroup.mockResolvedValueOnce(true)
+
+      await expect(service.updateGroup(group.id, { parentId: null })).resolves.toEqual(group)
+      expect(adminQueriesMock.updateGroup).toHaveBeenCalledExactlyOnceWith(group.id, { parentId: null })
+    })
+
+    it.each([GROUP_VISIBILITY.VISIBLE, GROUP_VISIBILITY.PRIVATE, GROUP_VISIBILITY.PERMISSIONS])('passes the group visibility %s to the update', async (visibility) => {
+      const savedGroup = { id: '5', type: GROUP_TYPE.USER, visibility, description: 'Updated', parent: { id: '4' } }
+      adminQueriesMock.groupFromId.mockResolvedValueOnce(savedGroup)
+      adminQueriesMock.updateGroup.mockResolvedValueOnce(true)
+
+      await expect(service.updateGroup('5', { visibility, description: 'Updated' })).resolves.toEqual(savedGroup)
+      expect(adminQueriesMock.updateGroup).toHaveBeenCalledExactlyOnceWith('5', { visibility, description: 'Updated' })
+      expect(adminQueriesMock.usersQueries.clearWhiteListCaches).toHaveBeenCalledExactlyOnceWith('*')
     })
 
     it('clears WebDAV authentication for users affected by a group permission change', async () => {
@@ -650,10 +711,10 @@ describe(AdminUsersManager.name, () => {
 
   describe('searchMembers', () => {
     it('forwards to usersQueries.searchUsersOrGroups', async () => {
-      const dto = searchMembersSchema.parse({ search: 'jo' }) as ValidatedSearchMembersDto
+      const dto = adminSearchMembersSchema.parse({ search: 'jo', excludePermissionGroups: true })
       adminQueriesMock.usersQueries.searchUsersOrGroups.mockResolvedValueOnce([{ id: '1' }])
       expect(await service.searchMembers(dto)).toEqual([{ id: '1' }])
-      expect(adminQueriesMock.usersQueries.searchUsersOrGroups).toHaveBeenCalledWith(dto)
+      expect(adminQueriesMock.usersQueries.searchUsersOrGroups).toHaveBeenCalledWith(dto, undefined, true)
     })
   })
 
