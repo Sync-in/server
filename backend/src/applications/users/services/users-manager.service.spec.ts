@@ -1,6 +1,6 @@
 import { SharesQueries } from '../../shares/services/shares-queries.service.js'
 import { SpacesQueries } from '../../spaces/services/spaces-queries.service.js'
-import { HttpStatus } from '@nestjs/common'
+import { HttpException, HttpStatus } from '@nestjs/common'
 import { Test, TestingModule } from '@nestjs/testing'
 import bcrypt from 'bcryptjs'
 import { MySqlDialect } from 'drizzle-orm/mysql-core'
@@ -986,34 +986,32 @@ describe(UsersManager.name, () => {
     usersQueriesService.updateGroup = vi.fn().mockResolvedValue(true)
     usersManager.getGroup = vi.fn().mockResolvedValue({ id: '1', type: MEMBER_TYPE.PGROUP })
     await expect(usersManager.updatePersonalGroup(userTest, '1', { name: 'ok' })).resolves.not.toThrow()
+    expect(usersQueriesService.checkGroupNameExists).toHaveBeenLastCalledWith('ok', '1')
     expect(usersManager.getGroup).toHaveBeenCalledWith(userTest, '1', false, userTest.isAdmin)
   })
 
   it('addUsersToGroup (GROUP/PGROUP)', async () => {
-    usersManager.getGroup = vi.fn().mockResolvedValue({ id: '1', type: MEMBER_TYPE.GROUP, members: [{ id: '2' }, { id: '3' }] })
+    usersManager.getGroup = vi
+      .fn()
+      .mockRejectedValueOnce(new HttpException('You are not allowed to do this action', HttpStatus.FORBIDDEN))
+      .mockResolvedValue({ id: '1', type: MEMBER_TYPE.GROUP, members: [{ id: '3' }] })
     usersQueriesService.usersWhitelist = vi.fn().mockResolvedValue(['3', '4', '5'])
+    const addMembers = vi.spyOn(usersQueriesService, 'addGroupMembers').mockResolvedValue(true)
+    await expect(usersManager.addUsersToGroup(userTest, '1', ['3'])).rejects.toMatchObject({ status: HttpStatus.FORBIDDEN })
+    await expect(usersManager.addUsersToGroup(userTest, '1', ['2'])).rejects.toThrow('No users to add to group')
     await expect(usersManager.addUsersToGroup(userTest, '1', ['2', '3'])).rejects.toThrow('No users to add to group')
-    usersQueriesService.updateGroupMembers = vi.fn().mockResolvedValue(undefined)
+    expect(addMembers).not.toHaveBeenCalled()
     await expect(usersManager.addUsersToGroup(userTest, '1', ['3', '4', '5'])).resolves.toBeUndefined()
-    expect(usersQueriesService.updateGroupMembers).toHaveBeenCalledWith('1', {
-      add: [
-        { id: '4', groupRole: USER_GROUP_ROLE.MEMBER },
-        { id: '5', groupRole: USER_GROUP_ROLE.MEMBER }
-      ]
-    })
+    expect(addMembers).toHaveBeenCalledExactlyOnceWith('1', ['4', '5'], USER_ROLE.USER)
     expect(usersQueriesService.usersWhitelist).toHaveBeenCalledWith(userTest.id, USER_ROLE.USER)
+    addMembers.mockResolvedValueOnce(false)
+    await expect(usersManager.addUsersToGroup(userTest, '1', ['4'])).rejects.toThrow('No users to add to group')
 
     usersManager.getGroup = vi.fn().mockResolvedValue({ id: '2', type: MEMBER_TYPE.PGROUP, members: [] })
     usersQueriesService.usersWhitelist = vi.fn().mockResolvedValue(['10', '11'])
-    usersQueriesService.updateGroupMembers = vi.fn().mockResolvedValue(undefined)
     await expect(usersManager.addUsersToGroup(userTest, '2', ['10', '11'])).resolves.toBeUndefined()
     expect(usersQueriesService.usersWhitelist).toHaveBeenCalledWith(userTest.id, undefined)
-    expect(usersQueriesService.updateGroupMembers).toHaveBeenCalledWith('2', {
-      add: [
-        { id: '10', groupRole: USER_GROUP_ROLE.MEMBER },
-        { id: '11', groupRole: USER_GROUP_ROLE.MEMBER }
-      ]
-    })
+    expect(addMembers).toHaveBeenLastCalledWith('2', ['10', '11'], undefined)
   })
 
   it('updateUserFromPersonalGroup', async () => {
@@ -1073,19 +1071,19 @@ describe(UsersManager.name, () => {
   })
 
   it('removeUserFromGroup', async () => {
-    usersManager.getGroup = vi.fn().mockResolvedValue({ id: '1', members: [] })
+    const getGroup = vi.fn().mockRejectedValueOnce(new HttpException('You are not allowed to do this action', HttpStatus.FORBIDDEN))
+    usersManager.getGroup = getGroup
+    const removeGroupMember = vi.spyOn(usersQueriesService, 'removeGroupMember').mockResolvedValue(undefined)
+    await expect(usersManager.removeUserFromGroup(userTest, '1', '9')).rejects.toMatchObject({ status: HttpStatus.FORBIDDEN })
+    expect(removeGroupMember).not.toHaveBeenCalled()
+    getGroup.mockResolvedValueOnce({ type: MEMBER_TYPE.PGROUP, members: [] })
     await expect(usersManager.removeUserFromGroup(userTest, '1', '9')).rejects.toThrow('User was not found')
-    usersManager.getGroup = vi
-      .fn()
-      .mockResolvedValue({ id: '1', type: MEMBER_TYPE.GROUP, members: [{ id: '9', groupRole: USER_GROUP_ROLE.MANAGER }] })
+    getGroup.mockResolvedValueOnce({ type: MEMBER_TYPE.GROUP, members: [{ id: '9', groupRole: USER_GROUP_ROLE.MANAGER }] })
     await expect(usersManager.removeUserFromGroup(userTest, '1', '9')).rejects.toThrow('You are not allowed to do this action')
-    usersManager.getGroup = vi
-      .fn()
-      .mockResolvedValue({ id: '1', type: MEMBER_TYPE.PGROUP, members: [{ id: '9', groupRole: USER_GROUP_ROLE.MANAGER }] })
+    getGroup.mockResolvedValueOnce({ type: MEMBER_TYPE.PGROUP, members: [{ id: '9', groupRole: USER_GROUP_ROLE.MANAGER }] })
     await expect(usersManager.removeUserFromGroup(userTest, '1', '9')).rejects.toThrow('Group must have at least one manager')
-    usersQueriesService.removeGroupMembers = vi.fn().mockResolvedValue(undefined)
-    usersManager.getGroup = vi.fn().mockResolvedValue({
-      id: '1',
+    expect(removeGroupMember).not.toHaveBeenCalled()
+    getGroup.mockResolvedValueOnce({
       type: MEMBER_TYPE.PGROUP,
       members: [
         { id: '9', groupRole: USER_GROUP_ROLE.MEMBER },
@@ -1093,10 +1091,7 @@ describe(UsersManager.name, () => {
       ]
     })
     await expect(usersManager.removeUserFromGroup(userTest, '1', '9')).resolves.toBeUndefined()
-    expect(usersQueriesService.removeGroupMembers).toHaveBeenCalledWith('1', ['9'], groupTransaction)
-    usersQueriesService.removeGroupMembers = vi.fn().mockResolvedValue(undefined)
-    usersManager.getGroup = vi.fn().mockResolvedValue({
-      id: '1',
+    getGroup.mockResolvedValueOnce({
       type: MEMBER_TYPE.PGROUP,
       members: [
         { id: '9', groupRole: USER_GROUP_ROLE.MANAGER },
@@ -1104,7 +1099,9 @@ describe(UsersManager.name, () => {
       ]
     })
     await expect(usersManager.removeUserFromGroup(userTest, '1', '9')).resolves.toBeUndefined()
-    expect(usersQueriesService.removeGroupMembers).toHaveBeenCalledWith('1', ['9'], groupTransaction)
+    expect(getGroup).toHaveBeenLastCalledWith(userTest, '1')
+    expect(removeGroupMember).toHaveBeenCalledTimes(2)
+    expect(removeGroupMember).toHaveBeenLastCalledWith('1', '9', groupTransaction)
   })
 
   it('leave/delete personal group', async () => {
@@ -1129,10 +1126,10 @@ describe(UsersManager.name, () => {
       ]
     })
     const lSpy = vi.spyOn((usersManager as any)['logger'], 'log').mockImplementation(() => undefined as any)
-    usersQueriesService.removeGroupMembers = vi.fn().mockResolvedValue(undefined)
+    usersQueriesService.removeGroupMember = vi.fn().mockResolvedValue(undefined)
     await expect(usersManager.leavePersonalGroup(userTest, '1')).resolves.toBeUndefined()
     expect(lSpy).toHaveBeenCalledWith(expect.objectContaining({ msg: expect.stringMatching(/has left group/) }))
-    usersQueriesService.removeGroupMembers = vi.fn().mockRejectedValue(new Error('DB'))
+    usersQueriesService.removeGroupMember = vi.fn().mockRejectedValue(new Error('DB'))
     await expect(usersManager.leavePersonalGroup(userTest, '1')).rejects.toThrow('DB')
     usersQueriesService.getGroupWithMembers = vi.fn().mockResolvedValue({
       id: '1',
@@ -1142,7 +1139,7 @@ describe(UsersManager.name, () => {
         { id: '9', groupRole: USER_GROUP_ROLE.MANAGER }
       ]
     })
-    usersQueriesService.removeGroupMembers = vi.fn().mockResolvedValue(undefined)
+    usersQueriesService.removeGroupMember = vi.fn().mockResolvedValue(undefined)
     await expect(usersManager.leavePersonalGroup(userTest, '1')).resolves.toBeUndefined()
 
     usersQueriesService.canDeletePersonalGroup = vi.fn().mockResolvedValue(false)

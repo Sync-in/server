@@ -94,8 +94,12 @@ export class UsersQueries {
       .where(inArray(users.id, userIds))
   }
 
-  async checkGroupNameExists(groupName: string): Promise<boolean> {
-    const [group] = await this.db.select({ name: groups.name }).from(groups).where(eq(groups.name, groupName)).limit(1)
+  async checkGroupNameExists(groupName: string, excludedGroupId?: string): Promise<boolean> {
+    const [group] = await this.db
+      .select({ name: groups.name })
+      .from(groups)
+      .where(and(eq(groups.name, groupName), excludedGroupId ? ne(groups.id, excludedGroupId) : undefined))
+      .limit(1)
     return !!group?.name
   }
 
@@ -587,44 +591,40 @@ export class UsersQueries {
     }
   }
 
-  async updateGroupMembers(
-    groupId: string,
-    members: {
-      add?: { id: string; groupRole?: USER_GROUP_ROLE }[]
+  async addGroupMembers(groupId: string, userIds: string[], roleLimit?: USER_ROLE): Promise<boolean> {
+    // A cached user whitelist can be stale. Apply the role limit again before inserting memberships.
+    const memberIds =
+      roleLimit === undefined
+        ? userIds
+        : (await this.selectUsers(['id'], [inArray(users.id, userIds), lte(users.role, roleLimit)])).map(({ id }) => id)
+    if (!memberIds.length) return false
+
+    try {
+      await this.db.insert(usersGroups).values(memberIds.map((userId) => ({ userId, groupId, role: USER_GROUP_ROLE.MEMBER })))
+    } catch (e) {
+      this.logger.error({
+        tag: this.addGroupMembers.name,
+        msg: `users ${JSON.stringify(memberIds)} were not added to group (${groupId}) : ${toErrorMessage(e)}`
+      })
+      throw new Error('Group members was not added', { cause: e })
     }
-  ): Promise<void> {
-    if (members?.add?.length) {
-      try {
-        await this.db.insert(usersGroups).values(members.add.map((m) => ({ userId: m.id, groupId: groupId, role: m.groupRole })))
-        // clear cache
-        const userIds = members.add.map((m) => m.id)
-        void this.clearWhiteListCaches(userIds)
-        await this.clearSpaceAndSharePermissions(userIds)
-        this.logger.log({
-          tag: this.updateGroupMembers.name,
-          msg: `users ${JSON.stringify(userIds)} was added to group (${groupId})`
-        })
-      } catch (e) {
-        this.logger.error({
-          tag: this.updateGroupMembers.name,
-          msg: `users ${JSON.stringify(members.add.map((m) => m.id))} was not added to group (${groupId}) : ${toErrorMessage(e)}`
-        })
-        throw new Error('Group members was not added', { cause: e })
-      }
-    }
+    void this.clearWhiteListCaches(memberIds)
+    await this.clearSpaceAndSharePermissions(memberIds)
+    this.logger.log({ tag: this.addGroupMembers.name, msg: `users ${JSON.stringify(memberIds)} were added to group (${groupId})` })
+    return true
   }
 
-  async removeGroupMembers(groupId: string, userIds: string[], tx: DBTransaction): Promise<void> {
+  async removeGroupMember(groupId: string, userId: string, tx: DBTransaction): Promise<void> {
     try {
       await tx
         .delete(usersGroups)
-        .where(and(eq(usersGroups.groupId, groupId), inArray(usersGroups.userId, userIds)))
-        .limit(userIds.length)
-      this.logger.log({ tag: this.removeGroupMembers.name, msg: `users ${JSON.stringify(userIds)} was removed from group (${groupId})` })
+        .where(and(eq(usersGroups.groupId, groupId), eq(usersGroups.userId, userId)))
+        .limit(1)
+      this.logger.log({ tag: this.removeGroupMember.name, msg: `user (${userId}) was removed from group (${groupId})` })
     } catch (e) {
       this.logger.error({
-        tag: this.removeGroupMembers.name,
-        msg: `users ${JSON.stringify(userIds)} was not removed from group (${groupId}) : ${toErrorMessage(e)}`
+        tag: this.removeGroupMember.name,
+        msg: `user (${userId}) was not removed from group (${groupId}) : ${toErrorMessage(e)}`
       })
       throw new Error('Group members was not removed', { cause: e })
     }
@@ -701,11 +701,10 @@ export class UsersQueries {
 
   @CacheDecorator(1800)
   async usersWhitelist(userId: string, lowerOrEqualUserRole: USER_ROLE = USER_ROLE.GUEST): Promise<string[]> {
-    /* Get the list of user ids allowed to the current user
-       - the current user, when their role is lower than or equal to lowerOrEqualUserRole
+    /* Get the list of user ids allowed to the current user, subject to lowerOrEqualUserRole
+       - the current user
        - users with no groups only when applications.users.showUngroupedUsers = true
          (guest accounts are excluded from this global branch, and guest requesters never get this branch)
-         (also excludes users with a role higher than lowerOrEqualUserRole)
        - all users who are members of groups visible to the current user
          (VISIBLE groups for everyone, PRIVATE groups only if the current user is a member, excluding permission groups)
        - all guests managed by the current user
@@ -777,13 +776,15 @@ export class UsersQueries {
       UNION
 
       -- 3) Guests managed by the user and managers of the current guest
-      SELECT CASE
-               WHEN ${usersGuests.userId} = ${BigInt(userId)} THEN ${usersGuests.guestId}
-               WHEN ${usersGuests.guestId} = ${BigInt(userId)} THEN ${usersGuests.userId}
-             END AS id
+      SELECT ${users.id} AS id
       FROM ${usersGuests}
-      WHERE ${usersGuests.userId} = ${BigInt(userId)}
-         OR ${usersGuests.guestId} = ${BigInt(userId)}
+      INNER JOIN ${users}
+        ON ${users.id} = CASE
+          WHEN ${usersGuests.userId} = ${BigInt(userId)} THEN ${usersGuests.guestId}
+          ELSE ${usersGuests.userId}
+        END
+      WHERE (${usersGuests.userId} = ${BigInt(userId)} OR ${usersGuests.guestId} = ${BigInt(userId)})
+        AND ${users.role} <= ${lowerOrEqualUserRole}
     ) AS usersUnion
   `
     const [r] = (await this.db.execute(userIds)) as unknown as [{ ids: unknown }[], unknown]

@@ -578,7 +578,7 @@ export class UsersManager {
     if (currentGroup.type !== MEMBER_TYPE.PGROUP) {
       throw new HttpException('You are not allowed to do this action', HttpStatus.FORBIDDEN)
     }
-    if (userCreateOrUpdateGroupDto.name && (await this.usersQueries.checkGroupNameExists(userCreateOrUpdateGroupDto.name))) {
+    if (userCreateOrUpdateGroupDto.name && (await this.usersQueries.checkGroupNameExists(userCreateOrUpdateGroupDto.name, groupId))) {
       throw new HttpException('Name already used', HttpStatus.BAD_REQUEST)
     }
     try {
@@ -590,19 +590,16 @@ export class UsersManager {
   }
 
   async addUsersToGroup(user: UserModel, groupId: string, userIds: string[]): Promise<void> {
-    const currentGroup: GroupWithMembers = await this.getGroup(user, groupId)
+    const currentGroup = await this.getGroup(user, groupId)
     // only users can be added to users groups
     // guests and users can be added to personal groups
-    const userWhiteList: string[] = await this.usersQueries.usersWhitelist(
-      user.id,
-      currentGroup.type === MEMBER_TYPE.GROUP ? USER_ROLE.USER : undefined
-    )
-    // ignore user ids that are already group members & filter on user ids allowed to current user
-    userIds = userIds.filter((id) => !currentGroup.members.find((m) => m.id === id)).filter((id) => userWhiteList.indexOf(id) > -1)
-    if (!userIds.length) {
+    const roleLimit = currentGroup.type === MEMBER_TYPE.GROUP ? USER_ROLE.USER : undefined
+    const allowedUserIds = new Set(await this.usersQueries.usersWhitelist(user.id, roleLimit))
+    const existingUserIds = new Set(currentGroup.members.map(({ id }) => id))
+    const newUserIds = userIds.filter((id) => allowedUserIds.has(id) && !existingUserIds.has(id))
+    if (!newUserIds.length || !(await this.usersQueries.addGroupMembers(groupId, newUserIds, roleLimit))) {
       throw new HttpException('No users to add to group', HttpStatus.BAD_REQUEST)
     }
-    return this.usersQueries.updateGroupMembers(groupId, { add: userIds.map((id) => ({ id: id, groupRole: USER_GROUP_ROLE.MEMBER })) })
   }
 
   async updateUserFromPersonalGroup(user: UserModel, groupId: string, userId: string, updateUserFromGroupDto: UpdateUserFromGroupDto): Promise<void> {
@@ -628,20 +625,20 @@ export class UsersManager {
   }
 
   async removeUserFromGroup(user: UserModel, groupId: string, userId: string): Promise<void> {
-    const currentGroup: GroupWithMembers = await this.getGroup(user, groupId)
-    const userToRemove = currentGroup.members.find((m) => m.id === userId)
+    const group = await this.getGroup(user, groupId)
+    const userToRemove = group.members.find((member) => member.id === userId)
     if (!userToRemove) {
       throw new HttpException('User was not found', HttpStatus.BAD_REQUEST)
     }
     if (userToRemove.groupRole === USER_GROUP_ROLE.MANAGER) {
-      if (currentGroup.type === MEMBER_TYPE.GROUP) {
+      if (group.type === MEMBER_TYPE.GROUP) {
         throw new HttpException('You are not allowed to do this action', HttpStatus.FORBIDDEN)
       }
-      if (currentGroup.members.filter((m) => m.groupRole === USER_GROUP_ROLE.MANAGER).length === 1) {
+      if (!group.members.some((member) => member.id !== userId && member.groupRole === USER_GROUP_ROLE.MANAGER)) {
         throw new HttpException('Group must have at least one manager', HttpStatus.BAD_REQUEST)
       }
     }
-    return this.groupsManager.revokeMemberships([groupId], [userId], (tx) => this.usersQueries.removeGroupMembers(groupId, [userId], tx))
+    return this.groupsManager.revokeMemberships([groupId], [userId], (tx) => this.usersQueries.removeGroupMember(groupId, userId, tx))
   }
 
   async leavePersonalGroup(user: UserModel, groupId: string): Promise<void> {
@@ -659,7 +656,7 @@ export class UsersManager {
       }
     }
     try {
-      await this.groupsManager.revokeMemberships([groupId], [user.id], (tx) => this.usersQueries.removeGroupMembers(groupId, [user.id], tx))
+      await this.groupsManager.revokeMemberships([groupId], [user.id], (tx) => this.usersQueries.removeGroupMember(groupId, user.id, tx))
       this.logger.log({ tag: this.leavePersonalGroup.name, msg: `user (${user.id}) has left group (${groupId})` })
     } catch (e) {
       this.logger.error({ tag: this.leavePersonalGroup.name, msg: `user (${user.id}) has not left group (${groupId}) : ${toErrorMessage(e)}` })

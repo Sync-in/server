@@ -12,7 +12,7 @@
   </h4>
   @if (group.id) {
     <h4 class="modal-title ms-auto">
-      @if (isPersonalGroup()) {
+      @if (group.isPersonalGroup) {
         <span l10nTranslate>Edit personal group</span>
       } @else {
         <span l10nTranslate>Edit group</span>
@@ -30,7 +30,7 @@
             <label class="form-label" for="name" l10nTranslate>Name</label>
             <input id="name"
                    appAutofocus
-                   [disabled]="!isPersonalGroup()"
+                   [disabled]="!group.isPersonalGroup"
                    [autoSelect]="false"
                    [(ngModel)]="group.name"
                    [class.is-invalid]="!group.name"
@@ -42,7 +42,7 @@
             <label class="form-label" for="description" l10nTranslate>Description</label>
             <input id="description"
                    [(ngModel)]="group.description"
-                   [disabled]="!isPersonalGroup()"
+                   [disabled]="!group.isPersonalGroup"
                    class="form-control"
                    autocomplete="off"
                    type="text">
@@ -75,9 +75,9 @@
   </div>
 </div>
 <div class="modal-footer">
-  <button (click)="onCancel()" class="btn btn-secondary ms-auto" data-dismiss="modal" type="button" l10nTranslate>Cancel</button>
+  <button (click)="layout.closeDialog()" class="btn btn-secondary ms-auto" data-dismiss="modal" type="button" l10nTranslate>Cancel</button>
   <button (click)="onSubmit()"
-          [disabled]="!this.group.name || submitted()"
+          [disabled]="!canSubmit()"
           class="btn btn-primary"
           type="button"
           l10nTranslate>

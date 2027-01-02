@@ -82,6 +82,27 @@ describe('Users (e2e)', () => {
     expect(content.user.id).toBe(userTest.id)
   })
 
+  it('checks a group name against the other groups when editing', async () => {
+    const groupIds: string[] = []
+    try {
+      const group = await adminUsersManager.createGroup({ name: `rename-group-${userTest.id}` })
+      groupIds.push(group.id)
+      const other = await adminUsersManager.createGroup({ name: `rename-other-${userTest.id}` })
+      groupIds.push(other.id)
+
+      await expect(adminUsersManager.updateGroup(group.id, { name: group.name, description: 'Updated' })).resolves.toMatchObject({
+        name: group.name,
+        description: 'Updated'
+      })
+      await expect(adminUsersManager.updateGroup(group.id, { name: other.name })).rejects.toMatchObject({
+        status: HttpStatus.BAD_REQUEST,
+        message: 'Name already used'
+      })
+    } finally {
+      for (const groupId of groupIds) await adminUsersManager.deleteGroup(groupId)
+    }
+  })
+
   it('keeps permission groups under their administrative parent when visibility changes', async () => {
     const member = await adminUsersManager.createUserOrGuest(generateUserTest(false) as CreateUserDto, USER_ROLE.USER)
     const groupIds: string[] = []
@@ -296,6 +317,26 @@ describe('Users (e2e)', () => {
           await adminUsersManager.deleteUserOrGuest(manager.id, manager.login, { deleteSpace: true })
         }
       }
+    }
+  })
+
+  it('applies the user whitelist role limit to guest manager relationships', async () => {
+    const manager = await adminUsersManager.createUserOrGuest(generateUserTest(false) as CreateUserDto, USER_ROLE.USER)
+    let guest: GuestUser | undefined
+    try {
+      guest = await adminUsersManager.createUserOrGuest(
+        { ...generateUserTest(false), managers: [manager.id] } as CreateUserDto,
+        USER_ROLE.GUEST,
+        true
+      )
+
+      await expect(usersQueries.usersWhitelist(manager.id)).resolves.toContain(guest.id)
+      await expect(usersQueries.usersWhitelist(manager.id, USER_ROLE.USER)).resolves.not.toContain(guest.id)
+      await expect(usersQueries.usersWhitelist(guest.id)).resolves.toContain(manager.id)
+      await expect(usersQueries.usersWhitelist(guest.id, USER_ROLE.USER)).resolves.toContain(manager.id)
+    } finally {
+      if (guest) await adminUsersManager.deleteUserOrGuest(guest.id, guest.login, { deleteSpace: true })
+      await adminUsersManager.deleteUserOrGuest(manager.id, manager.login, { deleteSpace: true })
     }
   })
 

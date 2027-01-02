@@ -114,8 +114,9 @@ export class AdminService {
   }
 
   browseGroup(name?: string, view: AdminGroupView = ADMIN_PATH.GROUPS): Observable<GroupBrowseModel> {
+    // The raw name is a single path segment and can contain literal escapes such as %23.
     return this.http
-      .get<GroupBrowse>(`${ADMIN_GROUP_BROWSE_ROUTES[view]}${name ? `/${name}` : ''}`)
+      .get<GroupBrowse>(`${ADMIN_GROUP_BROWSE_ROUTES[view]}${name ? `/${encodeURIComponent(name)}` : ''}`)
       .pipe(map((browse) => new GroupBrowseModel(browse)))
   }
 

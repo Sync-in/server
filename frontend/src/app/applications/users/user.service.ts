@@ -187,7 +187,10 @@ export class UserService {
   }
 
   browseGroup(name?: string): Observable<GroupBrowseModel> {
-    return this.http.get<GroupBrowse>(`${API_USERS_MY_GROUPS_BROWSE}${name ? `/${name}` : ''}`).pipe(map((browse) => new GroupBrowseModel(browse)))
+    // Encode the raw name as a single segment to preserve literal escapes such as %23.
+    return this.http
+      .get<GroupBrowse>(`${API_USERS_MY_GROUPS_BROWSE}${name ? `/${encodeURIComponent(name)}` : ''}`)
+      .pipe(map((browse) => new GroupBrowseModel(browse)))
   }
 
   createPersonalGroup(userCreateOrUpdateGroupDto: UserCreateOrUpdateGroupDto): Observable<MemberModel> {

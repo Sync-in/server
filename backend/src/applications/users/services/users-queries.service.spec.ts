@@ -5,10 +5,34 @@ import { createCacheKeySlug } from '../../../common/shared.js'
 import type { Cache } from '../../../infrastructure/cache/cache.service.js'
 import { DB_SEARCH_COLLATION } from '../../../infrastructure/database/constants.js'
 import type { DBSchema } from '../../../infrastructure/database/interfaces/database.interface.js'
+import { USER_GROUP_ROLE, USER_ROLE } from '../constants/user.js'
 import { searchMembersSchema } from '../dto/search-members.dto.js'
 import { UsersQueries } from './users-queries.service.js'
 
 Logger.overrideLogger(['fatal'])
+
+describe(`${UsersQueries.name}.addGroupMembers`, () => {
+  it('checks roles before inserting the memberships and invalidates only the added members', async () => {
+    const values = vi.fn().mockResolvedValue(undefined)
+    const where = vi.fn().mockResolvedValue([{ id: '3' }])
+    const db = {
+      select: vi.fn().mockReturnValue({ from: vi.fn().mockReturnValue({ where }) }),
+      insert: vi.fn().mockReturnValue({ values })
+    } as unknown as DBSchema
+    const usersQueries = new UsersQueries(db, {} as Cache)
+    const clearWhiteListCaches = vi.spyOn(usersQueries, 'clearWhiteListCaches').mockResolvedValue(undefined)
+    const clearPermissions = vi.spyOn(usersQueries, 'clearSpaceAndSharePermissions').mockResolvedValue(undefined)
+
+    await expect(usersQueries.addGroupMembers('4', ['3', '2'], USER_ROLE.USER)).resolves.toBe(true)
+
+    expect(new MySqlDialect().sqlToQuery(where.mock.calls[0][0]).params).toEqual([3n, 2n, USER_ROLE.USER])
+    expect(values).toHaveBeenCalledExactlyOnceWith([{ userId: '3', groupId: '4', role: USER_GROUP_ROLE.MEMBER }])
+    expect(clearWhiteListCaches).toHaveBeenCalledExactlyOnceWith(['3'])
+    expect(clearPermissions).toHaveBeenCalledExactlyOnceWith(['3'])
+    expect(clearWhiteListCaches.mock.invocationCallOrder[0]).toBeGreaterThan(values.mock.invocationCallOrder[0]!)
+    expect(clearPermissions.mock.invocationCallOrder[0]).toBeGreaterThan(values.mock.invocationCallOrder[0]!)
+  })
+})
 
 describe(`${UsersQueries.name}.searchUsersOrGroups`, () => {
   it('uses the accent-insensitive collation only for member search predicates', async () => {

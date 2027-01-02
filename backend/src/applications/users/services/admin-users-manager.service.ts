@@ -345,7 +345,7 @@ export class AdminUsersManager {
 
   async updateGroup(groupId: string, updateGroupDto: CreateOrUpdateGroupDto): Promise<AdminGroup> {
     if (updateGroupDto.name) {
-      await this.checkGroupNameExists(updateGroupDto.name)
+      await this.checkGroupNameExists(updateGroupDto.name, groupId)
     }
     // Group permissions follow direct memberships. Parent links organize the admin tree.
     const affectedMembers = updateGroupDto.permissions !== undefined ? await this.adminQueries.usersQueries.groupMemberships([groupId]) : []
@@ -499,8 +499,8 @@ export class AdminUsersManager {
     await moveFiles(archivedUserSpace, userSpace)
   }
 
-  private async checkGroupNameExists(groupName: string): Promise<void> {
-    if (await this.adminQueries.usersQueries.checkGroupNameExists(groupName)) {
+  private async checkGroupNameExists(groupName: string, excludedGroupId?: string): Promise<void> {
+    if (await this.adminQueries.usersQueries.checkGroupNameExists(groupName, excludedGroupId)) {
       throw new HttpException('Name already used', HttpStatus.BAD_REQUEST)
     }
   }
