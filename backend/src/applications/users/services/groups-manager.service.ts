@@ -15,7 +15,7 @@ export class GroupsManager {
   revokeMemberships<T>(
     groupIds: string[] | ((tx: DBTransaction) => Promise<string[]>),
     userIds: string[] | undefined,
-    change: (tx: DBTransaction) => Promise<T>,
+    change: (tx: DBTransaction, hasMembershipsToRevoke: boolean) => Promise<T>,
     formerAdminId?: string
   ): Promise<T> {
     return this.sharesManager.inPermissionTransaction(async (transaction) => {
@@ -24,19 +24,24 @@ export class GroupsManager {
         userIds,
         transaction.tx
       )
-      if (!memberships.length && !formerAdminId) return change(transaction.tx)
+      const hasMembershipsToRevoke = memberships.length > 0
+      if (!hasMembershipsToRevoke && !formerAdminId) return change(transaction.tx, false)
 
       // Capture the grants first, since deleting a group also deletes its grants.
-      const revokeSpaceAccess = memberships.length ? await this.spacesManager.captureSpaceGroupRevocation(memberships, transaction) : undefined
-      const revokeShareAccess = memberships.length ? await this.sharesManager.captureShareGroupRevocation(memberships, transaction) : undefined
-      const result = await change(transaction.tx)
+      const revokeSpaceAccess = hasMembershipsToRevoke ? await this.spacesManager.captureSpaceGroupRevocation(memberships, transaction) : undefined
+      const revokeShareAccess = hasMembershipsToRevoke ? await this.sharesManager.captureShareGroupRevocation(memberships, transaction) : undefined
+      const result = await change(transaction.tx, hasMembershipsToRevoke)
       if (result !== false) {
         await revokeSpaceAccess?.()
         await revokeShareAccess?.()
         if (formerAdminId) await this.sharesManager.revokeAdminShareAccess(formerAdminId, transaction)
-        if (memberships.length) {
+        if (hasMembershipsToRevoke) {
           const affectedUsers = [...new Set(memberships.map(({ userId }) => userId))]
-          transaction.afterCommit.push(() => this.usersQueries.clearWhiteListCaches(affectedUsers))
+          // Invalidating before commit could let readers cache the old memberships again.
+          transaction.afterCommit.push(
+            () => this.usersQueries.clearWhiteListCaches(affectedUsers),
+            () => this.usersQueries.clearWebDAVAuthCache(affectedUsers)
+          )
         }
       }
       return result

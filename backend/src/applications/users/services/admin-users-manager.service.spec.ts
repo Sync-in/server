@@ -67,7 +67,8 @@ describe(AdminUsersManager.name, () => {
       clearWhiteListCaches: Mock
       clearSpaceAndSharePermissions: Mock
       clearWebDAVAuthCache: Mock
-      allUserIdsFromGroupsAndSubGroups: Mock
+      groupMemberships: Mock
+      lockManagedPersonalGroups: Mock
     }
     demoteAdministrator: Mock
     updateUserGroups: Mock
@@ -115,7 +116,8 @@ describe(AdminUsersManager.name, () => {
         clearWhiteListCaches: vi.fn(),
         clearSpaceAndSharePermissions: vi.fn(),
         clearWebDAVAuthCache: vi.fn(),
-        allUserIdsFromGroupsAndSubGroups: vi.fn().mockResolvedValue([])
+        groupMemberships: vi.fn().mockResolvedValue([]),
+        lockManagedPersonalGroups: vi.fn()
       },
       demoteAdministrator: vi.fn(),
       updateUserGroups: vi.fn(),
@@ -139,7 +141,10 @@ describe(AdminUsersManager.name, () => {
         {
           provide: GroupsManager,
           useValue: {
-            revokeMemberships: vi.fn<GroupsManager['revokeMemberships']>(async (_groupIds, _userIds, change) => change(groupTransaction))
+            revokeMemberships: vi.fn<GroupsManager['revokeMemberships']>(async (groupIds, _userIds, change) => {
+              if (typeof groupIds === 'function') await groupIds(groupTransaction)
+              return change(groupTransaction, false)
+            })
           }
         },
         { provide: AuthManager, useValue: authManagerMock },
@@ -255,6 +260,7 @@ describe(AdminUsersManager.name, () => {
       fs.moveFiles.mockResolvedValueOnce(undefined)
       adminQueriesMock.usersQueries.updateUserOrGuest.mockResolvedValueOnce(true)
       adminQueriesMock.updateUserGroups.mockResolvedValueOnce(undefined)
+      vi.mocked(groupsManager.revokeMemberships).mockImplementationOnce(async (_groupIds, _userIds, change) => change(groupTransaction, true))
 
       const dto: UpdateUserDto = { login: 'johnny', email: 'j@new', isActive: true, password: 'newpwd', groups: ['3', '5'] }
       const res = await service.updateUserOrGuest(current.id, dto)
@@ -267,14 +273,18 @@ describe(AdminUsersManager.name, () => {
       expect(adminQueriesMock.updateUserGroups).toHaveBeenCalledWith(current.id, { add: ['5'], delete: ['1'] }, groupTransaction)
       expect(adminQueriesMock.usersQueries.clearSpaceAndSharePermissions).toHaveBeenCalledExactlyOnceWith([current.id])
       expect(adminQueriesMock.updateUserGroups).toHaveBeenCalledBefore(adminQueriesMock.usersQueries.clearSpaceAndSharePermissions)
+      expect(adminQueriesMock.usersQueries.clearWebDAVAuthCache).not.toHaveBeenCalled()
       expect(res).toEqual(updated)
     })
 
-    it('demotes an administrator in the same revocation transaction as the group changes', async () => {
+    it.each([true, false])('deduplicates WebDAV invalidation during demotion when a removal was found (%s)', async (hasMembershipsToRevoke) => {
       const current = { ...baseUser, role: USER_ROLE.ADMINISTRATOR, groups: [{ id: '1' }] }
       const updated = { ...current, role: USER_ROLE.USER, groups: [{ id: '5' }] }
       setUser(current)
       setUser(updated)
+      vi.mocked(groupsManager.revokeMemberships).mockImplementationOnce(async (_groupIds, _userIds, change) =>
+        change(groupTransaction, hasMembershipsToRevoke)
+      )
 
       await expect(service.updateUserOrGuest(current.id, { role: USER_ROLE.USER, groups: ['5'] })).resolves.toEqual(updated)
 
@@ -282,6 +292,22 @@ describe(AdminUsersManager.name, () => {
       expect(adminQueriesMock.usersQueries.updateUserOrGuest).not.toHaveBeenCalled()
       expect(adminQueriesMock.demoteAdministrator).toHaveBeenCalledExactlyOnceWith(current.id, groupTransaction)
       expect(adminQueriesMock.updateUserGroups).toHaveBeenCalledExactlyOnceWith(current.id, { add: ['5'], delete: ['1'] }, groupTransaction)
+      if (hasMembershipsToRevoke) {
+        expect(adminQueriesMock.usersQueries.clearWebDAVAuthCache).not.toHaveBeenCalled()
+      } else {
+        expect(adminQueriesMock.usersQueries.clearWebDAVAuthCache).toHaveBeenCalledExactlyOnceWith(current.id)
+      }
+    })
+
+    it('clears WebDAV authentication after a demotion without membership changes', async () => {
+      const current = { ...baseUser, role: USER_ROLE.ADMINISTRATOR }
+      const updated = { ...current, role: USER_ROLE.USER }
+      setUser(current)
+      setUser(updated)
+
+      await expect(service.updateUserOrGuest(current.id, { role: USER_ROLE.USER })).resolves.toEqual(updated)
+
+      expect(adminQueriesMock.updateUserGroups).not.toHaveBeenCalled()
       expect(adminQueriesMock.usersQueries.clearWebDAVAuthCache).toHaveBeenCalledExactlyOnceWith(current.id)
     })
 
@@ -391,6 +417,19 @@ describe(AdminUsersManager.name, () => {
       expect(adminQueriesMock.updateUserGroups).toHaveBeenCalledWith(guest.id, { add: ['5'], delete: ['1'] }, groupTransaction)
       expect(adminQueriesMock.updateGuestManagers).not.toHaveBeenCalled()
       expect(res).toEqual(updatedGuest)
+    })
+
+    it('clears WebDAV authentication after a delegated addition with no managed membership to remove', async () => {
+      const guest = { id: '33', login: 'g', email: 'g@x', managers: [{ id: '2' }], groups: [{ id: '1' }], role: USER_ROLE.GUEST }
+      const updatedGuest = { ...guest, groups: [...guest.groups, { id: '5' }] }
+      setGuest(guest)
+      setGuest(updatedGuest)
+      adminQueriesMock.usersQueries.lockManagedPersonalGroups.mockResolvedValueOnce(new Set(['5']))
+
+      await expect(service.updateUserOrGuest(guest.id, { groups: ['5'] }, USER_ROLE.GUEST, '2')).resolves.toEqual(updatedGuest)
+
+      expect(adminQueriesMock.updateUserGroups).toHaveBeenCalledExactlyOnceWith(guest.id, { add: ['5'], delete: [] }, groupTransaction)
+      expect(adminQueriesMock.usersQueries.clearWebDAVAuthCache).toHaveBeenCalledExactlyOnceWith(guest.id)
     })
 
     it('validations updateGuest', async () => {
@@ -647,9 +686,7 @@ describe(AdminUsersManager.name, () => {
       adminQueriesMock.updateGroup.mockRejectedValueOnce(error)
       adminQueriesMock.usersQueries.checkGroupNameExists.mockResolvedValueOnce(false)
 
-      await expect(
-        service.createGroup({ name: 'Permissions', visibility: GROUP_VISIBILITY.PERMISSIONS, parentId: '4' })
-      ).rejects.toBe(error)
+      await expect(service.createGroup({ name: 'Permissions', visibility: GROUP_VISIBILITY.PERMISSIONS, parentId: '4' })).rejects.toBe(error)
       await expect(service.updateGroup('5', { parentId: '4' })).rejects.toBe(error)
     })
 
@@ -660,33 +697,42 @@ describe(AdminUsersManager.name, () => {
 
       await expect(service.updateGroup(group.id, { parentId: null })).resolves.toEqual(group)
       expect(adminQueriesMock.updateGroup).toHaveBeenCalledExactlyOnceWith(group.id, { parentId: null })
+      expect(adminQueriesMock.usersQueries.groupMemberships).not.toHaveBeenCalled()
+      expect(adminQueriesMock.usersQueries.clearWebDAVAuthCache).not.toHaveBeenCalled()
     })
 
-    it.each([GROUP_VISIBILITY.VISIBLE, GROUP_VISIBILITY.PRIVATE, GROUP_VISIBILITY.PERMISSIONS])('passes the group visibility %s to the update', async (visibility) => {
-      const savedGroup = { id: '5', type: GROUP_TYPE.USER, visibility, description: 'Updated', parent: { id: '4' } }
-      adminQueriesMock.groupFromId.mockResolvedValueOnce(savedGroup)
-      adminQueriesMock.updateGroup.mockResolvedValueOnce(true)
+    it.each([GROUP_VISIBILITY.VISIBLE, GROUP_VISIBILITY.PRIVATE, GROUP_VISIBILITY.PERMISSIONS])(
+      'passes the group visibility %s to the update',
+      async (visibility) => {
+        const savedGroup = { id: '5', type: GROUP_TYPE.USER, visibility, description: 'Updated', parent: { id: '4' } }
+        adminQueriesMock.groupFromId.mockResolvedValueOnce(savedGroup)
+        adminQueriesMock.updateGroup.mockResolvedValueOnce(true)
 
-      await expect(service.updateGroup('5', { visibility, description: 'Updated' })).resolves.toEqual(savedGroup)
-      expect(adminQueriesMock.updateGroup).toHaveBeenCalledExactlyOnceWith('5', { visibility, description: 'Updated' })
-      expect(adminQueriesMock.usersQueries.clearWhiteListCaches).toHaveBeenCalledExactlyOnceWith('*')
-    })
+        await expect(service.updateGroup('5', { visibility, description: 'Updated' })).resolves.toEqual(savedGroup)
+        expect(adminQueriesMock.updateGroup).toHaveBeenCalledExactlyOnceWith('5', { visibility, description: 'Updated' })
+        expect(adminQueriesMock.usersQueries.clearWhiteListCaches).toHaveBeenCalledExactlyOnceWith('*')
+      }
+    )
 
-    it('clears WebDAV authentication for users affected by a group permission change', async () => {
-      adminQueriesMock.usersQueries.allUserIdsFromGroupsAndSubGroups.mockResolvedValueOnce(['10', '11'])
+    it('clears WebDAV authentication for direct members after a group permission change', async () => {
+      adminQueriesMock.usersQueries.groupMemberships.mockResolvedValueOnce([
+        { groupId: '5', userId: '10' },
+        { groupId: '5', userId: '11' }
+      ])
       adminQueriesMock.updateGroup.mockResolvedValueOnce(true)
       adminQueriesMock.groupFromId.mockResolvedValueOnce({ id: '5', permissions: '' })
 
       await service.updateGroup('5', { permissions: '' } as any)
 
-      expect(adminQueriesMock.usersQueries.clearWebDAVAuthCache).toHaveBeenCalledWith(['10', '11'])
+      expect(adminQueriesMock.usersQueries.groupMemberships).toHaveBeenCalledExactlyOnceWith(['5'])
+      expect(adminQueriesMock.usersQueries.clearWebDAVAuthCache).toHaveBeenCalledExactlyOnceWith(['10', '11'])
     })
 
     it('deleteGroup success / fail', async () => {
-      adminQueriesMock.usersQueries.allUserIdsFromGroupsAndSubGroups.mockResolvedValueOnce(['10', '11'])
       adminQueriesMock.deleteGroup.mockResolvedValueOnce(true)
       await expect(service.deleteGroup('5')).resolves.toBeUndefined()
-      expect(adminQueriesMock.usersQueries.clearWebDAVAuthCache).toHaveBeenCalledWith(['10', '11'])
+      expect(groupsManager.revokeMemberships).toHaveBeenCalledExactlyOnceWith(['5'], undefined, expect.any(Function))
+      expect(adminQueriesMock.deleteGroup).toHaveBeenCalledExactlyOnceWith('5', groupTransaction)
       adminQueriesMock.deleteGroup.mockResolvedValueOnce(false)
       await expectHttp(service.deleteGroup('6'))
     })

@@ -121,7 +121,7 @@ describe(UsersManager.name, () => {
         {
           provide: GroupsManager,
           useValue: {
-            revokeMemberships: vi.fn<GroupsManager['revokeMemberships']>(async (_groupIds, _userIds, change) => change(groupTransaction))
+            revokeMemberships: vi.fn<GroupsManager['revokeMemberships']>(async (_groupIds, _userIds, change) => change(groupTransaction, false))
           }
         },
         { provide: SharesQueries, useValue: {} },

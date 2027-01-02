@@ -72,7 +72,7 @@ access. People authorized to manage the space or share can still see these assig
 
 When a user is removed from a group or leaves a personal group, the server recalculates the user's access to spaces and shares granted through that
 group. Direct grants and grants through other groups still contribute to effective access. The changes apply to resource access during existing
-sessions.
+sessions. The WebDAV authentication cache for affected members is cleared after the removal commits.
 
 Application permissions are recorded in the access token. A token issued before the membership change retains those permissions until it expires.
 Refreshing the token or signing in again uses the current permissions.

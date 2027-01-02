@@ -186,7 +186,7 @@ export class AdminUsersManager {
     if (demotesAdministrator || delegatedGroupUpdate || updateUserGroups.add.length || updateUserGroups.delete.length) {
       try {
         if (demotesAdministrator || delegatedGroupUpdate || updateUserGroups.delete.length) {
-          await this.groupsManager.revokeMemberships(
+          const { hasMembershipsToRevoke } = await this.groupsManager.revokeMemberships(
             delegatedGroupUpdate
               ? async (tx: DBTransaction) => {
                   const managedGroupIds = await this.adminQueries.usersQueries.lockManagedPersonalGroups(tx, delegatedGroupUpdate.operatorId, [
@@ -197,11 +197,12 @@ export class AdminUsersManager {
                 }
               : updateUserGroups.delete,
             [user.id],
-            async (tx) => {
+            async (tx, hasMembershipsToRevoke) => {
               if (demotesAdministrator) await this.adminQueries.demoteAdministrator(user.id, tx)
               if (updateUserGroups.add.length || updateUserGroups.delete.length) {
                 await this.adminQueries.updateUserGroups(user.id, updateUserGroups, tx)
               }
+              return { hasMembershipsToRevoke }
             },
             demotesAdministrator ? user.id : undefined
           )
@@ -209,7 +210,7 @@ export class AdminUsersManager {
             await this.adminQueries.usersQueries.clearSpaceAndSharePermissions([user.id])
             if (!updateUserGroups.delete.length) await this.adminQueries.usersQueries.clearWhiteListCaches([user.id])
           }
-          if (demotesAdministrator || updateUserGroups.add.length || updateUserGroups.delete.length) {
+          if (!hasMembershipsToRevoke && (demotesAdministrator || updateUserGroups.add.length)) {
             await this.adminQueries.usersQueries.clearWebDAVAuthCache(user.id)
           }
         } else {
@@ -346,15 +347,13 @@ export class AdminUsersManager {
     if (updateGroupDto.name) {
       await this.checkGroupNameExists(updateGroupDto.name)
     }
-    const affectedUserIds =
-      updateGroupDto.permissions !== undefined || updateGroupDto.parentId !== undefined
-        ? await this.adminQueries.usersQueries.allUserIdsFromGroupsAndSubGroups([groupId])
-        : []
+    // Group permissions follow direct memberships. Parent links organize the admin tree.
+    const affectedMembers = updateGroupDto.permissions !== undefined ? await this.adminQueries.usersQueries.groupMemberships([groupId]) : []
     if (!(await this.adminQueries.updateGroup(groupId, updateGroupDto))) {
       throw new HttpException('Unable to update group', HttpStatus.INTERNAL_SERVER_ERROR)
     }
-    if (affectedUserIds.length) {
-      await this.adminQueries.usersQueries.clearWebDAVAuthCache(affectedUserIds)
+    if (affectedMembers.length) {
+      await this.adminQueries.usersQueries.clearWebDAVAuthCache(affectedMembers.map(({ userId }) => userId))
     }
     // Changing visibility can affect discovery for users outside the group.
     if (updateGroupDto.visibility !== undefined) {
@@ -364,11 +363,7 @@ export class AdminUsersManager {
   }
 
   async deleteGroup(groupId: string): Promise<void> {
-    const affectedUserIds = await this.adminQueries.usersQueries.allUserIdsFromGroupsAndSubGroups([groupId])
     if (await this.groupsManager.revokeMemberships([groupId], undefined, (tx) => this.adminQueries.deleteGroup(groupId, tx))) {
-      if (affectedUserIds.length) {
-        await this.adminQueries.usersQueries.clearWebDAVAuthCache(affectedUserIds)
-      }
       this.logger.log({ tag: this.deleteGroup.name, msg: `group (${groupId}) was deleted` })
     } else {
       this.logger.warn({ tag: this.deleteGroup.name, msg: `group (${groupId}) does not exist` })
@@ -399,7 +394,6 @@ export class AdminUsersManager {
   async removeUserFromGroup(groupId: string, userId: string): Promise<void> {
     try {
       await this.groupsManager.revokeMemberships([groupId], [userId], (tx) => this.adminQueries.removeUserFromGroup(groupId, userId, tx))
-      await this.adminQueries.usersQueries.clearWebDAVAuthCache(userId)
     } catch (e) {
       throw new HttpException(toErrorMessage(e), HttpStatus.BAD_REQUEST)
     }

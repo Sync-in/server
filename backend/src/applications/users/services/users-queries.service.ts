@@ -2,7 +2,7 @@ import { toErrorMessage } from '../../../common/errors.js'
 import { Inject, Injectable, Logger } from '@nestjs/common'
 import { and, countDistinct, eq, gte, inArray, isNotNull, isNull, like, lte, ne, notInArray, or, SQL, sql } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/mysql-core'
-import { MySql2PreparedQuery, MySqlQueryResult } from 'drizzle-orm/mysql2'
+import { MySql2PreparedQuery } from 'drizzle-orm/mysql2'
 import { CACHE_AUTH_WEBDAV_PREFIX } from '../../../authentication/constants/cache.js'
 import { anonymizePassword, comparePassword, uniquePermissions } from '../../../common/functions.js'
 import { CacheDecorator } from '../../../infrastructure/cache/cache.decorator.js'
@@ -912,27 +912,6 @@ export class UsersQueries {
       .select({ userId: usersGroups.userId, groupId: usersGroups.groupId })
       .from(usersGroups)
       .where(and(inArray(usersGroups.groupId, groupIds), userIds ? inArray(usersGroups.userId, userIds) : undefined))
-  }
-
-  async allUserIdsFromGroupsAndSubGroups(groupIds: string[]): Promise<string[]> {
-    if (!groupIds.length) return []
-    const subGroup: any = alias(groups, 'subGroup')
-    const withChildren: any = sql`
-      WITH RECURSIVE child (id, parentId) AS
-                       (SELECT ${groups.id}, ${groups.parentId}
-                        FROM ${groups}
-                        WHERE ${inArray(groups.id, groupIds)}
-                        UNION
-                        SELECT ${subGroup.id},
-                               ${subGroup.parentId}
-                        FROM ${groups} AS subGroup
-                               INNER JOIN child AS cs ON ${subGroup.parentId} = cs.id)
-      SELECT DISTINCT CAST(${usersGroups.userId} AS CHAR) AS userId
-      FROM child
-             INNER JOIN ${usersGroups} ON child.id = ${usersGroups.groupId}
-    `
-    const [r]: { userId: string }[][] = (await this.db.execute(withChildren)) as MySqlQueryResult
-    return r.map(({ userId }) => userId)
   }
 
   private async isGuestLink(userId: string): Promise<boolean> {
