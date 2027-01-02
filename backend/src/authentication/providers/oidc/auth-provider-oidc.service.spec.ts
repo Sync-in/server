@@ -613,6 +613,22 @@ describe(AuthProviderOIDC.name, () => {
     expect(usersManager.updateAccesses).not.toHaveBeenCalled()
   })
 
+  it('rejects an active guest already linked to the OIDC identity', async () => {
+    usersManager.findUserByExternalId.mockResolvedValue(
+      new UserModel({ id: '19', login: 'alice', email: 'alice@example.org', externalId: 'subject-1', role: USER_ROLE.GUEST, isActive: true })
+    )
+
+    await expect(
+      (service as any).processUserInfo(
+        { sub: 'subject-1', email: 'alice@example.org', email_verified: true, preferred_username: 'alice' },
+        'subject-1',
+        '127.0.0.1'
+      )
+    ).rejects.toMatchObject({ status: HttpStatus.FORBIDDEN, message: 'Guest accounts cannot sign in with OIDC' })
+    expect(adminUsersManager.createUserOrGuest).not.toHaveBeenCalled()
+    expect(adminUsersManager.updateUserOrGuest).not.toHaveBeenCalled()
+  })
+
   it('keeps the local login stable after the external identity is linked', async () => {
     const existingUser = {
       id: '20',

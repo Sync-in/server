@@ -350,6 +350,10 @@ export class AuthProviderOIDC implements AuthProvider {
       throw new HttpException('Account locked', HttpStatus.FORBIDDEN)
     }
 
+    if (user?.isGuest) {
+      throw new HttpException('Guest accounts cannot sign in with OIDC', HttpStatus.FORBIDDEN)
+    }
+
     if (!user && !this.oidcConfig.options.autoCreateUser) {
       this.logger.warn({ tag: this.processUserInfo.name, msg: `User not found and autoCreateUser is disabled` })
       throw new HttpException('User not found', HttpStatus.UNAUTHORIZED)
