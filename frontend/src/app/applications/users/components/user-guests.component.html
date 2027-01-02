@@ -18,15 +18,13 @@
     <svg [lucideIcon]="icons.LucidePencil"></svg>
     <span class="app-top-menu-tool-bar__label" l10nTranslate>Edit guest</span>
   </button>
-  <div class="d-flex align-items-center">
-    <button (click)="loadGuests()"
-            [attr.aria-label]="'Refresh' | translate:locale.language"
-            class="d-none d-md-block btn btn-default"
-            [tooltip]="'Refresh' | translate:locale.language"
-            type="button">
-      <svg [lucideIcon]="icons.LucideRotateCw" [class]="loading() ? 'icon-spin' : ''"></svg>
-    </button>
-  </div>
+  <button (click)="loadGuests()"
+          [attr.aria-label]="'Refresh' | translate:locale.language"
+          class="d-none d-md-inline-flex btn btn-default"
+          [tooltip]="'Refresh' | translate:locale.language"
+          type="button">
+    <svg [lucideIcon]="icons.LucideRotateCw" [class]="loading() ? 'icon-spin' : ''"></svg>
+  </button>
 </div>
 <!--End Top Menu-->
 <!--Start Table Files Content-->

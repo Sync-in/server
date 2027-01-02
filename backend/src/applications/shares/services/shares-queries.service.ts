@@ -44,6 +44,7 @@ import { usersGroups } from '../../users/schemas/users-groups.schema.js'
 import { userFullNameSQL, users } from '../../users/schemas/users.schema.js'
 import { SHARE_ALL_OPERATIONS, SHARE_TYPE } from '../constants/shares.js'
 import type { ShareMemberDto } from '../dto/create-or-update-share.dto.js'
+import type { AdminExternalShare } from '../interfaces/admin-external-share.interface.js'
 import type { ShareChildMember, ShareChildQuery, ShareDeletionRow } from '../interfaces/share-child.interface.js'
 import type { ShareEnv } from '../interfaces/share-env.interface.js'
 import type { ShareFile } from '../interfaces/share-file.interface.js'
@@ -59,6 +60,12 @@ import { shares } from '../schemas/shares.schema.js'
 import { externalShareScopeSQL } from '../utils/external-share-scope.sql.js'
 
 const fileExternalRoot = alias(spacesRoots, 'fileExternalRoot')
+const shareMembers = alias(sharesMembers, 'shareMembers')
+const shareMemberCounts = {
+  users: count(sql`CASE WHEN ${shareMembers.userId} IS NOT NULL AND ${shareMembers.linkId} IS NULL THEN 1 END`),
+  groups: count(shareMembers.groupId),
+  links: count(shareMembers.linkId)
+}
 
 @Injectable()
 export class SharesQueries {
@@ -743,11 +750,7 @@ export class SharesQueries {
         hasComments: fileHasCommentsSubquerySQL(
           sql`IF (${shares.fileId} IS NULL AND ${shareRootFile.id} IS NOT NULL, ${shareRootFile.id}, ${files.id})`
         ),
-        counts: {
-          users: count(sql`CASE WHEN ${shareMembers.userId} IS NOT NULL AND ${shareMembers.linkId} IS NULL THEN 1 END`),
-          groups: count(shareMembers.groupId),
-          links: count(shareMembers.linkId)
-        }
+        counts: shareMemberCounts
       } satisfies Record<keyof Omit<ShareFile, 'syncs'>, any>
       this.sharesListQuery = this.shareFileJoin(select, shareRootFile, parentShare, parentShareFile, childShareFromRoot, shareMembers)
         .where(
@@ -760,8 +763,35 @@ export class SharesQueries {
         .prepare()
     }
     const r: ShareFile[] = await this.sharesListQuery!.execute({ userId: BigInt(user.id), shareType: SHARE_TYPE.COMMON, isAdmin: +user.isAdmin })
-    await this.setShareCounts(r)
+    for (const share of r) {
+      share.counts.shares = await this.childSharesCount(share.id)
+    }
     return r
+  }
+
+  async listExternalSharesAsAdmin(): Promise<AdminExternalShare[]> {
+    const sharesWithCounts = await this.db
+      .select({
+        id: shares.id,
+        alias: shares.alias,
+        name: shares.name,
+        description: shares.description,
+        enabled: shares.enabled,
+        createdAt: shares.createdAt,
+        modifiedAt: shares.modifiedAt,
+        externalPath: sql<string>`${shares.externalPath}`,
+        storageUsage: shares.storageUsage,
+        storageQuota: shares.storageQuota,
+        counts: { ...shareMemberCounts, shares: sql<number>`0` }
+      })
+      .from(shares)
+      .leftJoin(shareMembers, eq(shareMembers.shareId, shares.id))
+      .where(and(eq(shares.type, SHARE_TYPE.COMMON), isNotNull(shares.externalPath), isNull(shares.ownerId), isNull(shares.parentId)))
+      .groupBy(shares.id)
+    for (const share of sharesWithCounts) {
+      share.counts.shares = await this.countChildShares(share.id)
+    }
+    return sharesWithCounts
   }
 
   async listChildShares(userId: string, shareId: string, isAdmin: number): Promise<ShareChild[]> {
@@ -1215,6 +1245,10 @@ export class SharesQueries {
 
   @CacheDecorator(900, true)
   async childSharesCount(shareId: string): Promise<number> {
+    return this.countChildShares(shareId)
+  }
+
+  private async countChildShares(shareId: string): Promise<number> {
     const childShare: any = alias(shares, 'childShare')
     const withChildren: any = sql`
       WITH RECURSIVE children (id, parentId) AS
@@ -1371,7 +1405,6 @@ export class SharesQueries {
     const parentShare = alias(shares, 'parentShare')
     const parentShareFile = alias(files, 'parentShareFile')
     const childShareFromRoot = alias(spacesRoots, 'childShareFromRoot')
-    const shareMembers = alias(sharesMembers, 'shareMembers')
     const selectedFilePath = filePathSQL(files)
     const shareRootFilePath = filePathSQL(shareRootFile)
     const parentShareFilePath = filePathSQL(parentShareFile)
@@ -1466,12 +1499,5 @@ export class SharesQueries {
       .leftJoin(parentShareFile, and(isNotNull(shares.parentId), isNotNull(parentShare.fileId), eq(parentShareFile.id, parentShare.fileId)))
       .leftJoin(shareMembers, eq(shareMembers.shareId, shares.id))
       .$dynamic()
-  }
-
-  private async setShareCounts(shares: ShareFile[]) {
-    if (!shares.length) return
-    for (const share of shares) {
-      share.counts.shares = await this.childSharesCount(share.id)
-    }
   }
 }

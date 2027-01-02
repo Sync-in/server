@@ -54,6 +54,11 @@ export const adminRoutes: Routes = [
         ]
       },
       {
+        path: ADMIN_PATH.SHARES,
+        data: { navbarViewSearch: true },
+        loadComponent: () => import('./components/admin-shares.component').then((c) => c.AdminSharesComponent)
+      },
+      {
         path: ADMIN_PATH.TOOLS,
         loadComponent: () => import('./components/admin-tools.component').then((c) => c.AdminToolsComponent)
       },

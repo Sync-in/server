@@ -56,15 +56,13 @@
       </ul>
     </div>
   }
-  <div class="d-flex align-items-center">
-    <button (click)="refresh()"
-            [attr.aria-label]="'Refresh' | translate:locale.language"
-            class="d-none d-md-block btn btn-default"
-            [tooltip]="'Refresh' | translate:locale.language"
-            type="button">
-      <svg [lucideIcon]="icons.LucideRotateCw" [class]="loading() ? 'icon-spin' : ''"></svg>
-    </button>
-  </div>
+  <button (click)="refresh()"
+          [attr.aria-label]="'Refresh' | translate:locale.language"
+          class="d-none d-md-inline-flex btn btn-default"
+          [tooltip]="'Refresh' | translate:locale.language"
+          type="button">
+    <svg [lucideIcon]="icons.LucideRotateCw" [class]="loading() ? 'icon-spin' : ''"></svg>
+  </button>
 </div>
 <!--End Top Menu-->
 <!--Start Table Files Content-->

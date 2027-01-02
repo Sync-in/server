@@ -143,14 +143,12 @@
       </ul>
     </div>
   </div>
-  <div class="d-flex align-items-center">
-    <button (click)="onRefresh()"
-            [attr.aria-label]="'Refresh' | translate:locale.language"
-            [tooltip]="'Refresh' | translate:locale.language"
-            class="d-none d-md-block btn btn-default app-top-menu-tool-bar__action--icon" type="button">
-      <svg [lucideIcon]="icons.LucideRotateCw"></svg>
-    </button>
-  </div>
+  <button (click)="onRefresh()"
+          [attr.aria-label]="'Refresh' | translate:locale.language"
+          [tooltip]="'Refresh' | translate:locale.language"
+          class="d-none d-md-inline-flex btn btn-default app-top-menu-tool-bar__action--icon" type="button">
+    <svg [lucideIcon]="icons.LucideRotateCw"></svg>
+  </button>
 </div>
 <table class="app-table">
   <thead>

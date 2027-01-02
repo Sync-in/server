@@ -36,7 +36,7 @@
       [disabled]="!canUndo()"
       [tooltip]="'Undo' | translate:locale.language"
       triggers="hover"
-      class="d-none d-sm-block btn btn-custom"
+      class="d-none d-sm-inline-flex btn btn-custom"
       type="button">
       <svg [lucideIcon]="icons.LucideUndo"></svg>
     </button>
@@ -46,7 +46,7 @@
       [disabled]="!canRedo()"
       [tooltip]="'Redo' | translate:locale.language"
       triggers="hover"
-      class="d-none d-sm-block btn btn-custom"
+      class="d-none d-sm-inline-flex btn btn-custom"
       type="button">
       <svg [lucideIcon]="icons.LucideRedo"></svg>
     </button>
@@ -68,7 +68,7 @@
       (ngModelChange)="toggleSearch()"
       [tooltip]="'Search' | translate:locale.language"
       triggers="hover"
-      class="d-none d-sm-block btn btn-custom"
+      class="d-none d-sm-inline-flex btn btn-custom"
       type="button">
       <svg [lucideIcon]="icons.LucideSearch"></svg>
     </button>

@@ -1,4 +1,4 @@
-import { LucideLayers, LucideSettings, LucideUserRoundCog, LucideUsersRound, LucideWrench } from '@lucide/angular'
+import { LucideLayers, LucideSettings, LucideShare2, LucideUserRoundCog, LucideUsersRound, LucideWrench } from '@lucide/angular'
 import { AppMenu } from '../../layout/layout.interfaces'
 
 export const ADMIN_PATH = {
@@ -8,6 +8,7 @@ export const ADMIN_PATH = {
   GROUPS: 'groups',
   PGROUPS: 'personal_groups',
   SPACES: 'spaces',
+  SHARES: 'shares',
   TOOLS: 'tools'
 } as const
 
@@ -18,6 +19,7 @@ export const ADMIN_TITLE = {
   GUESTS: 'Guests',
   PGROUPS: 'Personal groups',
   SPACES: 'Spaces',
+  SHARES: 'Shares',
   TOOLS: 'Tools'
 } as const
 
@@ -26,6 +28,7 @@ export const ADMIN_ICON = {
   USERS: LucideUserRoundCog,
   GROUPS: LucideUsersRound,
   SPACES: LucideLayers,
+  SHARES: LucideShare2,
   TOOLS: LucideWrench
 } as const
 
@@ -57,6 +60,11 @@ export const ADMIN_MENU: AppMenu = {
       title: ADMIN_TITLE.SPACES,
       icon: ADMIN_ICON.SPACES,
       link: `${ADMIN_PATH.BASE}/${ADMIN_PATH.SPACES}`
+    },
+    {
+      title: ADMIN_TITLE.SHARES,
+      icon: ADMIN_ICON.SHARES,
+      link: `${ADMIN_PATH.BASE}/${ADMIN_PATH.SHARES}`
     },
     {
       title: ADMIN_TITLE.TOOLS,

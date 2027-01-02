@@ -18,7 +18,7 @@ import { SpacesService } from '../../../spaces/services/spaces.service'
 import { SPACES_ICON } from '../../../spaces/spaces.constants'
 import { UserAvatarComponent } from '../../../users/components/utils/user-avatar.component'
 import { ShareChildModel } from '../../models/share-child.model'
-import { ShareFileModel } from '../../models/share-file.model'
+import type { ShareFileModel } from '../../models/share-file.model'
 import { ShareModel } from '../../models/share.model'
 import { SharesService } from '../../services/shares.service'
 import { ShareDialogComponent } from './share-dialog.component'
@@ -30,7 +30,7 @@ import { ShareDialogComponent } from './share-dialog.component'
   styleUrls: ['shared-children-dialog.component.scss']
 })
 export class SharedChildrenDialogComponent implements OnInit {
-  @Input() share: ShareFileModel
+  @Input() share: Pick<ShareFileModel, 'id' | 'name'>
   @Input() space: SpaceModel
   @Input() fromAdmin = false
   @Output() sharesCountEvent = new EventEmitter<number>()
@@ -81,8 +81,9 @@ export class SharedChildrenDialogComponent implements OnInit {
   }
 
   openChildShare() {
-    if (this.selected()!.isShareLink) {
-      const childShare = this.selected()!
+    const childShare = this.selected()
+    if (!childShare) return
+    if (childShare.isShareLink) {
       let req: Observable<ShareLinkModel>
       if (this.share) {
         req = this.linksService.shareLinkChild(this.share.id, childShare.id)
@@ -112,9 +113,9 @@ export class SharedChildrenDialogComponent implements OnInit {
     } else {
       let req: Observable<ShareModel>
       if (this.share) {
-        req = this.sharesService.getShareChild(this.share.id, this.selected()!.id)
+        req = this.sharesService.getShareChild(this.share.id, childShare.id)
       } else if (this.space) {
-        req = this.spacesService.getSpaceShare(this.space.id, this.selected()!.id)
+        req = this.spacesService.getSpaceShare(this.space.id, childShare.id)
       } else {
         console.error('share or space not defined')
         return
@@ -132,15 +133,15 @@ export class SharedChildrenDialogComponent implements OnInit {
           modalRef.content.shareChange.pipe(take(1)).subscribe((r: ['update' | 'delete' | string, ShareModel]) => {
             const [action, s] = r
             if (action === 'update') {
-              this.selected()!.name = s.name
-              this.selected()!.alias = s.alias
+              childShare.name = s.name
+              childShare.alias = s.alias
               this.childShares.update((shares) => [...shares])
             } else {
               this.loadChildShares()
             }
           })
         },
-        error: (e: HttpErrorResponse) => this.layout.sendNotification('error', 'Edit children shares', this.selected()!.name, e)
+        error: (e: HttpErrorResponse) => this.layout.sendNotification('error', 'Edit children shares', childShare.name, e)
       })
     }
   }

@@ -1,0 +1,145 @@
+<div class="app-top-menu app-top-menu-tool-bar"
+     [attr.aria-label]="'Actions' | translate:locale.language"
+     role="toolbar">
+  <button (click)="openShareDialog()"
+          [attr.aria-label]="'New share' | translate:locale.language"
+          class="btn btn-default app-top-menu-tool-bar__action--quiet app-top-menu-tool-bar__action--breadcrumb-aligned"
+          [tooltip]="'New share' | translate:locale.language"
+          type="button">
+    <svg [lucideIcon]="icons.LucidePlus"></svg>
+    <span class="app-top-menu-tool-bar__label" l10nTranslate>New</span>
+  </button>
+  <button (click)="openEditDialog()"
+          [attr.aria-label]="'Edit share' | translate:locale.language"
+          [disabled]="!selected()"
+          class="btn btn-default app-top-menu-tool-bar__action--quiet"
+          [tooltip]="'Edit share' | translate:locale.language"
+          type="button">
+    <svg [lucideIcon]="icons.LucidePencil"></svg>
+    <span class="app-top-menu-tool-bar__label" l10nTranslate>Edit</span>
+  </button>
+  <button (click)="openChildShareDialog()"
+          [attr.aria-label]="'Edit children shares' | translate:locale.language"
+          [disabled]="!selected()?.counts.shares"
+          class="btn btn-default"
+          [tooltip]="'Edit children shares' | translate:locale.language"
+          type="button">
+    <svg [lucideIcon]="icons.SHARES"></svg>
+  </button>
+  <button (click)="loadShares()"
+          [attr.aria-label]="'Refresh' | translate:locale.language"
+          class="d-none d-md-inline-flex btn btn-default"
+          [tooltip]="'Refresh' | translate:locale.language"
+          type="button">
+    <svg [lucideIcon]="icons.LucideRotateCw" [class]="loading() ? 'icon-spin' : ''"></svg>
+  </button>
+</div>
+
+<table class="app-table">
+  <thead>
+  <tr>
+    @for (th of tableHeaders | keyvalue: originalOrderKeyValue; track th.key) {
+      <th (click)="th.value.sortable && sortBy(th.key)"
+          [style.width.%]="th.value.width"
+          [class.text-align-center]="th.value.textCenter"
+          [class.cursor-pointer]="th.value.sortable"
+          class="{{ th.value.class }}"
+          l10nTranslate>
+        {{ th.value.label }}
+        @if (sortTable.sortParam.column === th.key) {
+          <svg [lucideIcon]="sortTable.sortParam.asc ? icons.LucideArrowDown : icons.LucideArrowUp"></svg>
+        }
+      </th>
+    }
+  </tr>
+  </thead>
+</table>
+<app-virtual-scroll (contextmenu)="onContextMenu($event)"
+                    [bufferAmount]="5"
+                    [items]="shares() | searchFilter:navbarSearch.viewFilter()">
+  <table class="app-table">
+    <tbody tabindex="-1">
+      @for (share of scrollView()?.viewPortItems(); track share.id) {
+        <tr (click)="onSelect(share)"
+            (contextmenu)="onContextMenu($event, share)"
+            (appTap)="openEditDialog(share)"
+            [class.disabled]="!share.enabled"
+            [class.selected]="share.id === selected()?.id">
+          @for (th of tableHeaders | keyvalue: originalOrderKeyValue; track th.key) {
+            <td [style.width.%]="th.value.width"
+                [class.text-align-center]="th.value.textCenter"
+                class="{{ th.value.class }}">
+              @switch (th.key) {
+                @case ('name') {
+                  <div class="d-flex align-items-center">
+                    <span class="circle-primary-icon">
+                      <svg [lucideIcon]="icons.SHARES"></svg>
+                    </span>
+                    <div class="d-flex flex-column text-truncate">
+                      <span class="no-pointer-events text-file-name-preserve" draggable="false">{{ share.name }}</span>
+                      <span class="no-pointer-events text-muted fs-xs" draggable="false">{{ share.description }}</span>
+                    </div>
+                  </div>
+                }
+                @case ('location') {
+                  <div class="text-truncate text-muted fs-sm" [title]="share.externalPath">{{ share.externalPath }}</div>
+                }
+                @case ('storage') {
+                  <app-storage-usage [storageUsage]="share.storageUsage" [storageQuota]="share.storageQuota"></app-storage-usage>
+                }
+                @case ('members') {
+                  <app-badge-members [members]="share.counts"></app-badge-members>
+                }
+                @case ('info') {
+                  @if (share.counts.shares) {
+                    <button (click)="openChildShareDialog(share)"
+                            [attr.aria-label]="'Edit children shares' | translate:locale.language"
+                            class="badge bg-purple border-0 cursor-pointer"
+                            data-app-tap-ignore
+                            type="button">
+                      <svg [lucideIcon]="icons.SHARES"></svg>
+                      {{ share.counts.shares }}
+                    </button>
+                  }
+                }
+                @case ('status') {
+                  <span class="badge" [class.bg-success]="share.enabled" [class.bg-secondary]="!share.enabled" l10nTranslate>
+                    {{ share.enabled ? 'enabled' : 'disabled' }}
+                  </span>
+                }
+                @case ('modified') {
+                  <span [title]="share.modifiedAt | amDateFormat">{{ share.modifiedAt | amTimeAgo }}</span>
+                }
+              }
+            </td>
+          }
+        </tr>
+      }
+    </tbody>
+  </table>
+</app-virtual-scroll>
+
+<div class="app-foot-menu">
+  <span>{{ shares().length }} {{ 'shares' | translate:locale.language }}</span>
+  <div class="ms-auto">{{ storageUsage() | toBytes }}</div>
+</div>
+
+<context-menu #MainContextMenu>
+  <ng-template (execute)="openShareDialog()" contextMenuItem>
+    <span l10nTranslate><svg [lucideIcon]="icons.LucidePlus"></svg>New share</span>
+  </ng-template>
+  <ng-template [divider]="true" contextMenuItem></ng-template>
+  <ng-template (execute)="loadShares()" contextMenuItem>
+    <span l10nTranslate><svg [lucideIcon]="icons.LucideRotateCw"></svg>Refresh</span>
+  </ng-template>
+</context-menu>
+<context-menu #TargetContextMenu>
+  <ng-template (execute)="openEditDialog()" contextMenuItem>
+    <span l10nTranslate><svg [lucideIcon]="icons.LucidePencil"></svg>Edit share</span>
+  </ng-template>
+  @if (selected()?.counts.shares) {
+    <ng-template (execute)="openChildShareDialog()" contextMenuItem>
+      <span l10nTranslate><svg [lucideIcon]="icons.SHARES"></svg>Edit children shares</span>
+    </ng-template>
+  }
+</context-menu>

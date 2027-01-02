@@ -12,6 +12,7 @@ import { UserRolesGuard } from '../users/guards/roles.guard.js'
 import { UserModel } from '../users/models/user.model.js'
 import { SHARES_ROUTE } from './constants/routes.js'
 import { createOrUpdateShareSchema, type ValidatedCreateOrUpdateShareDto } from './dto/create-or-update-share.dto.js'
+import type { AdminExternalShare } from './interfaces/admin-external-share.interface.js'
 import type { ShareFile } from './interfaces/share-file.interface.js'
 import { ShareLink } from './interfaces/share-link.interface.js'
 import type { ShareProps } from './interfaces/share-props.interface.js'
@@ -31,6 +32,12 @@ export class SharesController {
   @Get(SHARES_ROUTE.LIST)
   listShares(@GetUser() user: UserModel): Promise<ShareFile[]> {
     return this.sharesManager.listShares(user)
+  }
+
+  @Get(`${SHARES_ROUTE.ADMIN}/${SHARES_ROUTE.LIST}`)
+  @UserHaveRole(USER_ROLE.ADMINISTRATOR)
+  listExternalSharesAsAdmin(): Promise<AdminExternalShare[]> {
+    return this.sharesManager.listExternalSharesAsAdmin()
   }
 
   @Get(':id')

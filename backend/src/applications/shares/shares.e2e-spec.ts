@@ -22,6 +22,7 @@ import { USER_ROLE } from '../users/constants/user.js'
 import { UserModel } from '../users/models/user.model.js'
 import { users } from '../users/schemas/users.schema.js'
 import { UsersQueries } from '../users/services/users-queries.service.js'
+import { SHARE_TYPE } from './constants/shares.js'
 import { createOrUpdateShareSchema } from './dto/create-or-update-share.dto.js'
 import { SharesManager } from './services/shares-manager.service.js'
 import { SharesQueries } from './services/shares-queries.service.js'
@@ -144,6 +145,30 @@ describe('Shares (e2e)', () => {
     expect(recentComments).toEqual([
       expect.objectContaining({ file: expect.objectContaining({ path: `shares/${aliases.child}`, displayRootName: 'External child' }) })
     ])
+  })
+
+  it('lists common external roots with stored quotas and current reshare counts', async () => {
+    const managedAlias = `e2e-admin-share-${suffix}`
+    const linkAlias = `e2e-admin-share-link-${suffix}`
+    const staleCountKey = noCache.genSlugKey(SharesQueries.name, 'childSharesCount', externalRootId)
+    const staleCache = { ...noCache, get: async (key: string) => (key === staleCountKey ? 0 : undefined) } as unknown as Cache
+    try {
+      await db.insert(shares).values([
+        { alias: managedAlias, name: 'External root with quota', externalPath, storageUsage: 1024, storageQuota: 2048 },
+        { alias: linkAlias, name: 'External link', externalPath, type: SHARE_TYPE.LINK }
+      ])
+      const listed = (await new SharesQueries(db, staleCache).listExternalSharesAsAdmin()).filter(({ alias }) => alias.endsWith(suffix))
+
+      expect(listed).toHaveLength(2)
+      expect(listed).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ id: externalRootId, counts: { users: 0, groups: 0, links: 0, shares: 2 } }),
+          expect.objectContaining({ alias: managedAlias, externalPath, storageUsage: 1024, storageQuota: 2048 })
+        ])
+      )
+    } finally {
+      await db.delete(shares).where(inArray(shares.alias, [managedAlias, linkAlias]))
+    }
   })
 
   it('rolls back the parent and descendant permissions when a descendant write fails', async () => {

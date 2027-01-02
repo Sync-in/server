@@ -1,6 +1,8 @@
 import { HttpClient, HttpHeaders } from '@angular/common/http'
 import { inject, Injectable } from '@angular/core'
 import { Router } from '@angular/router'
+import { API_ADMIN_SHARES_LIST } from '@sync-in-server/backend/src/applications/shares/constants/routes'
+import type { AdminExternalShare } from '@sync-in-server/backend/src/applications/shares/interfaces/admin-external-share.interface'
 import { API_ADMIN_SPACES_LIST } from '@sync-in-server/backend/src/applications/spaces/constants/routes'
 import type { SpaceProps } from '@sync-in-server/backend/src/applications/spaces/models/space-props.model'
 import {
@@ -166,6 +168,10 @@ export class AdminService {
 
   listSpaces(): Observable<SpaceModel[]> {
     return this.http.get<SpaceProps[]>(API_ADMIN_SPACES_LIST).pipe(map((sps: SpaceProps[]) => sps.map((s: SpaceProps) => new SpaceModel(s))))
+  }
+
+  listExternalShares(): Observable<AdminExternalShare[]> {
+    return this.http.get<AdminExternalShare[]>(API_ADMIN_SHARES_LIST)
   }
 
   indexingStatus(): Observable<IndexingStatus> {

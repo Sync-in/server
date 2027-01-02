@@ -64,6 +64,7 @@ export class ShareDialogComponent implements OnInit {
   @Input() isSharesRepo = false
   @Input() inSharesList = false
   @Input() allowFilesOptions = true
+  @Input() externalOnly = false
   @Input() fromAdmin = false
   @Output() shareChange = new EventEmitter<['add' | 'update' | 'delete', ShareModel]>()
   protected readonly layout = inject(LayoutService)
@@ -178,7 +179,7 @@ export class ShareDialogComponent implements OnInit {
   }
 
   cantSubmit() {
-    return this.submitted() || (!this.share.externalPath && !this.share.file)
+    return this.submitted() || (!this.share.externalPath && (this.externalOnly || !this.share.file))
   }
 
   onSubmit() {

@@ -232,7 +232,7 @@ export class SharedComponent {
   openChildShareDialog(share?: ShareFileModel) {
     if (share) this.onSelect(share)
     const modalRef: BsModalRef<SharedChildrenDialogComponent> = this.layout.openDialog(SharedChildrenDialogComponent, null, {
-      initialState: { share: this.selected() } as SharedChildrenDialogComponent
+      initialState: { share: this.selected() }
     })
     modalRef.content.sharesCountEvent.subscribe((sharesCount: number) => {
       this.selected()!.counts.shares = sharesCount

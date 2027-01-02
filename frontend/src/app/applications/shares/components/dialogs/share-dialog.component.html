@@ -250,13 +250,15 @@
               class="btn btn-danger" type="button" l10nTranslate>
         Remove
       </button>
-    } @else if (allowFilesOptions) {
-      <button (click)="openSelectRootDialog()"
-              class="btn btn-success" type="button" l10nTranslate>
-        <svg [lucideIcon]="icons.LucidePlus"></svg>
-        <svg [lucideIcon]="icons.SHARED"></svg>
-        File
-      </button>
+    } @else if (allowFilesOptions || externalOnly) {
+      @if (allowFilesOptions && !externalOnly) {
+        <button (click)="openSelectRootDialog()"
+                class="btn btn-success" type="button" l10nTranslate>
+          <svg [lucideIcon]="icons.LucidePlus"></svg>
+          <svg [lucideIcon]="icons.SHARED"></svg>
+          File
+        </button>
+      }
       @if (user.isAdmin) {
         <button (click)="openAdminRootDialog()"
                 class="btn btn-warning" type="button" l10nTranslate>

@@ -771,7 +771,8 @@ describe(SharesManager.name, () => {
   })
 
   describe('updateLinkFromSpaceOrShare (from API)', () => {
-    it('intersects permissions and returns updated link object', async () => {
+    it.each([false, true])('intersects permissions and returns the updated link (admin: %s)', async (isAdmin) => {
+      const actor = { ...user, isAdmin }
       const baseLink: any = {
         id: '7',
         userId: '42',
@@ -785,7 +786,7 @@ describe(SharesManager.name, () => {
         shareDescription: 'OldDesc'
       }
       vi.spyOn(service, 'getLinkFromSpaceOrShare').mockResolvedValueOnce(baseLink)
-      vi.spyOn(service, 'getShareLink').mockResolvedValueOnce({ file: { permissions: 'SHARE_PERMS' } } as any)
+      const getShareLink = vi.spyOn(service, 'getShareLink').mockResolvedValueOnce({ file: { permissions: 'SHARE_PERMS' } } as any)
       vi.mocked(intersectPermissions).mockReturnValue('INTERSECTED')
       const persistenceCompleted = vi.fn()
       linksQueriesMock.updateLinkFromSpaceOrShare.mockImplementationOnce(async () => {
@@ -799,8 +800,9 @@ describe(SharesManager.name, () => {
         isActive: false
       }
 
-      const result = await service.updateLinkFromSpaceOrShare(user, '7', '55', LINK_TYPE.SHARE, dto, true)
+      const result = await service.updateLinkFromSpaceOrShare(actor, '7', '55', LINK_TYPE.SHARE, dto, true)
 
+      expect(getShareLink).toHaveBeenCalledWith(actor, '55', isAdmin)
       expect(linksQueriesMock.updateLinkFromSpaceOrShare).toHaveBeenCalled()
       expect(result.permissions).toBe('INTERSECTED')
       expect(result.language).toBe('fr')

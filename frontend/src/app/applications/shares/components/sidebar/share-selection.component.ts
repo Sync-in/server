@@ -40,7 +40,7 @@ export class ShareSelectionComponent {
 
   childShareDialog(share: ShareFileModel) {
     if (!share.counts.shares) return
-    this.layout.openDialog(SharedChildrenDialogComponent, null, { initialState: { share: share } as SharedChildrenDialogComponent })
+    this.layout.openDialog(SharedChildrenDialogComponent, null, { initialState: { share } })
   }
 
   goToComments() {

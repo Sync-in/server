@@ -45,6 +45,7 @@ import type { User } from '../../users/schemas/user.interface.js'
 import { UsersQueries } from '../../users/services/users-queries.service.js'
 import { SHARE_ALL_OPERATIONS, SHARE_TYPE } from '../constants/shares.js'
 import { type ShareMemberDto, shareMemberSchema, type ValidatedCreateOrUpdateShareDto } from '../dto/create-or-update-share.dto.js'
+import type { AdminExternalShare } from '../interfaces/admin-external-share.interface.js'
 import type { ShareChildMember, ShareDeletionNotifications, ShareDeletionRow } from '../interfaces/share-child.interface.js'
 import type { ShareEnv } from '../interfaces/share-env.interface.js'
 import type { ShareFile } from '../interfaces/share-file.interface.js'
@@ -99,6 +100,10 @@ export class SharesManager {
 
   listShares(user: UserModel): Promise<ShareFile[]> {
     return this.sharesQueries.listShares(user)
+  }
+
+  listExternalSharesAsAdmin(): Promise<AdminExternalShare[]> {
+    return this.sharesQueries.listExternalSharesAsAdmin()
   }
 
   listSpaceShares(spaceId: string): Promise<ShareChild[]> {
@@ -862,9 +867,8 @@ export class SharesManager {
             break
           case 'permissions':
             if (fromAPI && type === LINK_TYPE.SHARE) {
-              // permissions are only present if the share type is link
-              // intersect permissions to ensure that the user does not attempt to exceed his rights
-              const shareLink: ShareLink = await this.getShareLink(user, spaceOrShareId)
+              // The link lookup already authorizes administrators to manage links on behalf of their owners.
+              const shareLink = await this.getShareLink(user, spaceOrShareId, user.isAdmin)
               updateMember.permissions = intersectPermissions(shareLink.file.permissions!, v as string)
             }
             break
