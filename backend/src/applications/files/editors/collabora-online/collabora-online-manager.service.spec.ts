@@ -22,7 +22,7 @@ import * as filesUtils from '../../core/utils/files.js'
 import { FilesVersionStore } from '../../versions/services/files-version-store.service.js'
 import { FilesVersions } from '../../versions/services/files-versions.service.js'
 import { CollaboraOnlineManager } from './collabora-online-manager.service.js'
-import { COLLABORA_APP_LOCK, COLLABORA_HEADERS, COLLABORA_LOCK_ACTION } from './collabora-online.constants.js'
+import { COLLABORA_APP_LOCK, COLLABORA_HEADERS, COLLABORA_LOCK_ACTION, COLLABORA_TOKEN_MAX_TTL_SECONDS } from './collabora-online.constants.js'
 import type { FastifyCollaboraOnlineSpaceRequest } from './collabora-online.interface.js'
 import { API_COLLABORA_ONLINE_FILES } from './collabora-online.routes.js'
 
@@ -177,6 +177,34 @@ describe(CollaboraOnlineManager.name, () => {
       const editorUrl = new URL(result.documentServerUrl)
       expect(editorUrl.searchParams.get('access_token')).toBe('mock-jwt-token')
       expect(editorUrl.searchParams.get('access_token_ttl')).toBe(String(expiresAt * 1000))
+    })
+
+    it('should cap the token lifetime at 24 days to stay below browser setTimeout overflow', async () => {
+      const previousRefreshConfig = configuration.auth.token.refresh
+      configuration.auth.token.refresh = { ...previousRefreshConfig, expiration: '30d' }
+      let cappedService: CollaboraOnlineManager
+      try {
+        cappedService = new CollaboraOnlineManager(
+          jwtService,
+          filesLockManager,
+          { saveEditorFile } as unknown as FilesVersions,
+          { revisionContent } as unknown as FilesVersionStore
+        )
+      } finally {
+        configuration.auth.token.refresh = previousRefreshConfig
+      }
+
+      const currentTime = currentTimeStamp()
+      const expectedExpiresAt = currentTime + COLLABORA_TOKEN_MAX_TTL_SECONDS
+      const user = { ...mockUser, exp: currentTime + 26 * 24 * 60 * 60 } as unknown as UserModel
+
+      const result = await cappedService.getSettings(user, mockSpace)
+
+      expect(jwtService.signAsync).toHaveBeenCalledWith(expect.objectContaining({ tokenType: TOKEN_TYPE.COLLABORA_ONLINE, exp: expectedExpiresAt }), {
+        secret: configuration.auth.token.access.secret
+      })
+      const editorUrl = new URL(result.documentServerUrl)
+      expect(editorUrl.searchParams.get('access_token_ttl')).toBe(String(expectedExpiresAt * 1000))
     })
 
     it.each([

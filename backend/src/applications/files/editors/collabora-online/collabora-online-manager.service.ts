@@ -37,6 +37,7 @@ import {
   COLLABORA_HEADERS,
   COLLABORA_LOCK_ACTION,
   COLLABORA_ONLINE_EXTENSIONS,
+  COLLABORA_TOKEN_MAX_TTL_SECONDS,
   COLLABORA_TOKEN_QUERY_PARAM_NAME,
   COLLABORA_TOKEN_TTL_QUERY_PARAM_NAME,
   COLLABORA_URI,
@@ -100,7 +101,7 @@ export class CollaboraOnlineManager {
     if (user.exp === undefined || !Number.isSafeInteger(user.exp) || user.exp <= now) {
       throw new UnauthorizedException()
     }
-    const tokenExpiresAt = Math.min(now + this.expiration, user.exp)
+    const tokenExpiresAt = Math.min(now + this.expiration, now + COLLABORA_TOKEN_MAX_TTL_SECONDS, user.exp)
     const authToken = await this.genAuthToken(user, space, documentId, tokenExpiresAt, revisionId, readOnly)
     return { documentServerUrl: this.getDocumentUrl(documentId, authToken, tokenExpiresAt), mode, hasLock }
   }

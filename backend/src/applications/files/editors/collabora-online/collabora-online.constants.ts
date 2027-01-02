@@ -3,6 +3,9 @@ export const COLLABORA_CONTEXT = 'CollaboraOnlineEnvironment' as const
 export const COLLABORA_WOPI_SRC_QUERY_PARAM_NAME = 'WOPISrc' as const
 export const COLLABORA_TOKEN_QUERY_PARAM_NAME = 'access_token' as const
 export const COLLABORA_TOKEN_TTL_QUERY_PARAM_NAME = 'access_token_ttl' as const
+// Browser setTimeout() overflows above 2^31 - 1 ms (~24.85 days), causing Collabora's
+// access_token_ttl expiry timer to fire immediately. 24 days leaves ~20h headroom for clock skew.
+export const COLLABORA_TOKEN_MAX_TTL_SECONDS = 24 * 24 * 60 * 60
 export const COLLABORA_EDITOR = 'collabora' as const
 export const COLLABORA_APP_LOCK = 'Collabora' as const
 
