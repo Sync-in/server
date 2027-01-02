@@ -180,7 +180,6 @@ describe(SpacesManager.name, () => {
       const clearMemberCaches = vi.spyOn(spacesQueries, 'clearSpaceMemberCaches').mockResolvedValue(undefined)
       const clearRootPermissions = vi.spyOn(spacesQueries, 'clearCachePermissionEntries').mockResolvedValue(undefined)
       vi.spyOn(spacesQueries, 'getSpaceMemberIds').mockResolvedValue({ userIds: ['43'], groupIds: ['52'] })
-      vi.spyOn(spacesManager['usersQueries'], 'allUserIdsFromGroupsAndSubGroups').mockResolvedValueOnce(['44', '45'])
       const groupMembers = vi.spyOn(spacesManager['usersQueries'], 'groupMemberships').mockResolvedValueOnce([{ groupId: '52', userId: '44' }])
 
       const revoke = await manager.captureSpaceGroupRevocation(memberships, transaction)
@@ -189,7 +188,7 @@ describe(SpacesManager.name, () => {
 
       await revoke()
 
-      expect(removeRootShares).toHaveBeenCalledExactlyOnceWith(space.id, '42', transaction, { branchOwnerAction: ACTION.DELETE })
+      expect(removeRootShares).toHaveBeenCalledExactlyOnceWith(space.id, '42', transaction)
       expect(removeRoot).toHaveBeenCalledExactlyOnceWith(space.id, '42', tx)
       expect(updateShares).toHaveBeenCalledExactlyOnceWith(
         space.id,
@@ -572,6 +571,84 @@ describe(SpacesManager.name, () => {
 
       expect(updateMembers).toHaveBeenCalledExactlyOnceWith(space.id, [], [], [], undefined)
     })
+
+    it('notifies only the first saved grant and the loss of the last grant', async () => {
+      const author = new UserModel({ ...generateUserTest(false), id: '7' })
+      const member = (id: string, type: MEMBER_TYPE = MEMBER_TYPE.USER) => ({
+        id,
+        type,
+        name: id,
+        description: null,
+        permissions: '',
+        spaceRole: SPACE_ROLE.IS_MEMBER,
+        linkSettings: null
+      })
+      const actor = { ...member(author.id), spaceRole: SPACE_ROLE.IS_MANAGER }
+      const direct = member('42')
+      const removedDirect = member('49')
+      const alreadyAbsent = member('59')
+      const removedGroup = member('50', MEMBER_TYPE.GROUP)
+      const remainingGroup = member('51', MEMBER_TYPE.GROUP)
+      const addedGroup = member('52', MEMBER_TYPE.PGROUP)
+      const addedDirect = { ...member('48'), spaceRole: SPACE_ROLE.IS_MANAGER }
+      const failedAddition = member('58')
+      const space = new SpaceProps({
+        id: '100',
+        alias: spaceAlias,
+        name: 'Project',
+        members: [actor, direct, removedDirect, alreadyAbsent, removedGroup, remainingGroup]
+      })
+      const tx = {} as SharePermissionTransaction['tx']
+      vi.spyOn(sharesManager['db'], 'transaction').mockImplementationOnce((work) => work(tx))
+      vi.spyOn(sharesManager, 'updateSharesFromSpace').mockResolvedValueOnce(undefined)
+      vi.spyOn(spacesQueries, 'clearSpaceMemberCaches').mockResolvedValueOnce(undefined)
+      const usersQueries = spacesManager['usersQueries']
+      vi.spyOn(usersQueries, 'usersWhitelist').mockResolvedValueOnce([addedDirect.id, failedAddition.id])
+      vi.spyOn(usersQueries, 'groupsWhitelist').mockResolvedValueOnce([addedGroup.id])
+      const memberships = [
+        { groupId: removedGroup.id, userId: '43' },
+        { groupId: removedGroup.id, userId: '44' },
+        { groupId: removedGroup.id, userId: '46' },
+        { groupId: remainingGroup.id, userId: '44' },
+        { groupId: remainingGroup.id, userId: '45' },
+        { groupId: addedGroup.id, userId: '42' },
+        { groupId: addedGroup.id, userId: '45' },
+        { groupId: addedGroup.id, userId: '46' },
+        { groupId: addedGroup.id, userId: '47' },
+        { groupId: addedGroup.id, userId: addedDirect.id },
+        { groupId: addedGroup.id, userId: author.id }
+      ]
+      const groupMemberships = vi
+        .spyOn(usersQueries, 'groupMemberships')
+        .mockImplementation(async (groupIds, userIds) =>
+          memberships.filter(({ groupId, userId }) => groupIds.includes(groupId) && (!userIds || userIds.includes(userId)))
+        )
+      vi.spyOn(spacesQueries, 'updateMembers').mockResolvedValueOnce({
+        status: {
+          [ACTION.ADD]: { userIds: [addedDirect.id], groupIds: [addedGroup.id] },
+          [ACTION.UPDATE]: { userIds: [], groupIds: [] },
+          [ACTION.DELETE]: { userIds: [removedDirect.id], groupIds: [removedGroup.id] }
+        },
+        applied: [
+          { action: ACTION.ADD, member: addedGroup },
+          { action: ACTION.ADD, member: addedDirect },
+          { action: ACTION.DELETE, member: removedGroup },
+          { action: ACTION.DELETE, member: removedDirect },
+          { action: ACTION.DELETE, member: alreadyAbsent }
+        ]
+      })
+      const notify = vi.fn().mockResolvedValue(undefined)
+      const manager = new SpacesManager(spacesQueries, usersQueries, sharesManager, spacesManager['filesQuotaManager'], {
+        create: notify
+      } as unknown as NotificationsManager)
+
+      await manager['updateMembers'](author, space, [actor, direct, remainingGroup, addedGroup, addedDirect, failedAddition])
+
+      expect(groupMemberships).toHaveBeenLastCalledWith([remainingGroup.id], ['48', '45', '47'])
+      expect(notify).toHaveBeenCalledTimes(2)
+      expect(notify).toHaveBeenNthCalledWith(1, ['48', '47'], expect.objectContaining({ element: space.name }), { action: ACTION.ADD })
+      expect(notify).toHaveBeenNthCalledWith(2, ['49', '43'], expect.objectContaining({ element: space.name }), { action: ACTION.DELETE })
+    })
   })
 
   describe('deleteSpace', () => {
@@ -583,7 +660,12 @@ describe(SpacesManager.name, () => {
       const admin = new UserModel({ ...generateUserTest(), role: USER_ROLE.ADMINISTRATOR })
       const space = new SpaceProps({ id: '42', alias: spaceAlias, name: 'Project' })
       vi.spyOn(spacesQueries, 'getSpaceAsAdminOrManager').mockResolvedValueOnce(space)
-      vi.spyOn(spacesQueries, 'getSpaceMemberIds').mockResolvedValueOnce({ groupIds: [], userIds: [] })
+      vi.spyOn(spacesQueries, 'getSpaceMemberIds').mockResolvedValueOnce({ groupIds: ['52'], userIds: ['43', '44'] })
+      const groupMembers = vi.spyOn(spacesManager['usersQueries'], 'groupMemberships').mockResolvedValueOnce([{ groupId: '52', userId: '44' }])
+      const notify = vi.fn().mockResolvedValue(undefined)
+      const manager = new SpacesManager(spacesQueries, spacesManager['usersQueries'], sharesManager, spacesManager['filesQuotaManager'], {
+        create: notify
+      } as unknown as NotificationsManager)
       vi.spyOn(sharesManager, 'deleteAllLinkMembers').mockResolvedValueOnce(undefined)
       const removeShares = vi.spyOn(sharesManager, 'removeSharesFromSpace').mockResolvedValueOnce(undefined)
       vi.spyOn(fs, 'access').mockRejectedValueOnce(new Error('Space directory does not exist'))
@@ -602,7 +684,7 @@ describe(SpacesManager.name, () => {
         return result
       })
       let completed = false
-      const deletion = spacesManager.deleteSpace(admin, space.id, { deleteNow: true }).then(() => {
+      const deletion = manager.deleteSpace(admin, space.id, { deleteNow: true }).then(() => {
         completed = true
       })
 
@@ -614,6 +696,10 @@ describe(SpacesManager.name, () => {
         finishInvalidation()
         await deletion
       }
+      expect(groupMembers).toHaveBeenCalledExactlyOnceWith(['52'])
+      expect(notify).toHaveBeenCalledExactlyOnceWith(['44', '43'], expect.objectContaining({ element: space.name }), {
+        action: ACTION.DELETE_PERMANENTLY
+      })
     })
   })
 

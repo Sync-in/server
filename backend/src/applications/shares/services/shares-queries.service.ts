@@ -318,6 +318,7 @@ export class SharesQueries {
              CAST(${anchorFile.shareExternalId} AS CHAR) AS anchorShareExternalId,
              ${shares.alias}, ${shares.name},
              CAST(${sharesMembers.userId} AS CHAR) AS userId,
+             CAST(${sharesMembers.groupId} AS CHAR) AS groupId,
              CAST(IF(${users.role} = ${USER_ROLE.LINK}, ${sharesMembers.linkId}, NULL) AS CHAR) AS linkId
       FROM affected
         INNER JOIN ${shares} ON ${shares.id} = affected.id

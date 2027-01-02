@@ -7,6 +7,7 @@ import { DB_TOKEN_PROVIDER } from '../../../infrastructure/database/constants.js
 import type { DBTransaction } from '../../../infrastructure/database/interfaces/database.interface.js'
 import { LINK_TYPE } from '../../links/constants/links.js'
 import { LinksQueries } from '../../links/services/links-queries.service.js'
+import { NOTIFICATION_APP_EVENT } from '../../notifications/constants/notifications.js'
 import { NotificationsManager } from '../../notifications/services/notifications-manager.service.js'
 import { SPACE_OPERATION } from '../../spaces/constants/spaces.js'
 import { SpaceEnv } from '../../spaces/models/space-env.model.js'
@@ -79,9 +80,8 @@ describe(SharesManager.name, () => {
     deleteGuestLink: vi.fn(),
     usersWhitelist: vi.fn().mockResolvedValue([]),
     groupsWhitelist: vi.fn().mockResolvedValue([]),
-    groupMemberships: vi.fn(),
-    adminUserIds: vi.fn(),
-    allUserIdsFromGroupsAndSubGroups: vi.fn().mockResolvedValue([])
+    groupMemberships: vi.fn().mockResolvedValue([]),
+    adminUserIds: vi.fn()
   }
 
   const linksQueriesMock = {
@@ -102,6 +102,7 @@ describe(SharesManager.name, () => {
     getShareWithMembers: vi.fn(),
     createShare: vi.fn(),
     updateShare: vi.fn(),
+    fileDeletionDependencies: vi.fn(),
     selectShares: vi.fn(),
     selectShareGroupGrants: vi.fn(),
     selectShareUserGrants: vi.fn(),
@@ -369,6 +370,138 @@ describe(SharesManager.name, () => {
     )
   })
 
+  it('uses the loss-of-parent message only for the reshare whose owner actually lost access', async () => {
+    const previousGroup = { id: '20', type: MEMBER_TYPE.GROUP, permissions: SPACE_OPERATION.MODIFY }
+    const nextGroup = { ...previousGroup, id: '21' }
+    const directMember = { ...previousGroup, id: '5', type: MEMBER_TYPE.USER }
+    const share = {
+      id: '10',
+      ownerId: '2',
+      alias: 'share',
+      name: 'Share',
+      storageQuota: null,
+      file: { ownerId: user.id },
+      members: [previousGroup, directMember]
+    }
+    const child = { id: '11', ownerId: '4', alias: 'child', name: 'Child share', parentId: share.id, userId: '4', linkId: null }
+    const descendant = { ...child, id: '12', ownerId: '8', alias: 'descendant', name: 'Descendant share', parentId: child.id, userId: '8' }
+    const memberships = [
+      ...['2', '3', '4', '5'].map((userId) => ({ userId, groupId: previousGroup.id })),
+      ...['3', '6'].map((userId) => ({ userId, groupId: nextGroup.id }))
+    ]
+    const findMemberships = async (groupIds: string[], userIds?: string[]) =>
+      memberships.filter(({ groupId, userId }) => groupIds.includes(groupId) && (!userIds || userIds.includes(userId)))
+    usersQueriesMock.groupMemberships
+      .mockImplementationOnce(findMemberships)
+      .mockImplementationOnce(findMemberships)
+      .mockImplementationOnce(findMemberships)
+    usersQueriesMock.groupsWhitelist.mockResolvedValueOnce([nextGroup.id])
+    sharesQueriesMock.getShareWithMembers.mockResolvedValueOnce(share).mockResolvedValueOnce(share)
+    sharesQueriesMock.updateShare.mockResolvedValueOnce(true)
+    sharesQueriesMock.updateMembers.mockResolvedValueOnce({
+      status: {
+        [ACTION.ADD]: { userIds: [], groupIds: [nextGroup.id] },
+        [ACTION.UPDATE]: { userIds: [], groupIds: [] },
+        [ACTION.DELETE]: { userIds: [], groupIds: [previousGroup.id] }
+      },
+      applied: [
+        { action: ACTION.ADD, member: nextGroup },
+        { action: ACTION.DELETE, member: previousGroup }
+      ]
+    })
+    sharesQueriesMock.sharesCascadingFromChildren.mockResolvedValueOnce([child, descendant])
+    sharesQueriesMock.deleteShare.mockResolvedValueOnce(true).mockResolvedValueOnce(true)
+    vi.mocked(intersectPermissions).mockReturnValueOnce(nextGroup.permissions).mockReturnValueOnce(directMember.permissions)
+
+    await service.updateShare(user, share.id, createOrUpdateShareSchema.parse({ name: share.name, members: [nextGroup, directMember] }))
+
+    expect(notificationsManagerMock.create).toHaveBeenCalledTimes(4)
+    expect(notificationsManagerMock.create).toHaveBeenCalledWith(['6'], expect.objectContaining({ element: share.name }), {
+      author: user,
+      action: ACTION.ADD
+    })
+    expect(notificationsManagerMock.create).toHaveBeenCalledWith([share.ownerId, '4'], expect.objectContaining({ element: share.name }), {
+      author: user,
+      action: ACTION.DELETE
+    })
+    expect(notificationsManagerMock.create).toHaveBeenCalledWith(
+      [child.ownerId],
+      expect.objectContaining({ element: child.name, event: NOTIFICATION_APP_EVENT.SHARES_WITHOUT_OWNER[ACTION.DELETE_PERMANENTLY] }),
+      { author: undefined, action: ACTION.DELETE_PERMANENTLY }
+    )
+    expect(notificationsManagerMock.create).toHaveBeenCalledWith(
+      [descendant.ownerId],
+      expect.objectContaining({ element: descendant.name, event: NOTIFICATION_APP_EVENT.SHARES_WITHOUT_OWNER[ACTION.DELETE] }),
+      { author: undefined, action: ACTION.DELETE }
+    )
+  })
+
+  it.each([
+    { ownerId: '3', change: 'gains' },
+    { ownerId: '5', change: 'loses' }
+  ])('notifies a reshare owner who $change access and scopes unchanged groups to affected users', async ({ ownerId }) => {
+    const stableGroup = { id: '20', type: MEMBER_TYPE.GROUP, permissions: SPACE_OPERATION.MODIFY }
+    const userGrant = { type: MEMBER_TYPE.USER, permissions: stableGroup.permissions }
+    const addedMembers = [
+      { ...userGrant, id: '2' },
+      { ...userGrant, id: '3' }
+    ]
+    const removedMembers = [
+      { ...userGrant, id: '4' },
+      { ...userGrant, id: '5' }
+    ]
+    const share = {
+      id: '10',
+      ownerId,
+      alias: 'share',
+      name: 'Share',
+      storageQuota: null,
+      parent: { id: '9', alias: 'parent', ownerId: user.id },
+      file: {},
+      members: [stableGroup, ...removedMembers]
+    }
+    const members = [stableGroup, ...addedMembers]
+    usersQueriesMock.usersWhitelist.mockResolvedValueOnce(addedMembers.map(({ id }) => id))
+    usersQueriesMock.groupMemberships.mockResolvedValueOnce([{ groupId: stableGroup.id, userId: '4' }]).mockResolvedValueOnce([
+      { groupId: stableGroup.id, userId: '2' },
+      { groupId: stableGroup.id, userId: '4' }
+    ])
+    sharesQueriesMock.getShareWithMembers.mockResolvedValueOnce(share).mockResolvedValueOnce({ ...share, members })
+    sharesQueriesMock.childExistsForShareOwner.mockResolvedValueOnce(true)
+    sharesQueriesMock.permissions
+      .mockResolvedValueOnce({ permissions: SHARE_ALL_OPERATIONS })
+      .mockResolvedValueOnce({ permissions: SHARE_ALL_OPERATIONS })
+    sharesQueriesMock.updateShare.mockResolvedValueOnce(true)
+    sharesQueriesMock.updateMembers.mockResolvedValueOnce({
+      status: {
+        [ACTION.ADD]: { userIds: ['2', '3'], groupIds: [] },
+        [ACTION.UPDATE]: { userIds: [], groupIds: [] },
+        [ACTION.DELETE]: { userIds: ['4', '5'], groupIds: [] }
+      },
+      applied: [
+        ...addedMembers.map((member) => ({ action: ACTION.ADD, member })),
+        ...removedMembers.map((member) => ({ action: ACTION.DELETE, member }))
+      ]
+    })
+    sharesQueriesMock.sharesCascadingFromChildren.mockResolvedValueOnce([])
+    for (const member of members) vi.mocked(intersectPermissions).mockReturnValueOnce(member.permissions)
+
+    await service.updateChildShare(user, share.parent.id, share.id, createOrUpdateShareSchema.parse({ name: share.name, members }))
+
+    expect(usersQueriesMock.groupMemberships).toHaveBeenCalledTimes(2)
+    expect(usersQueriesMock.groupMemberships).toHaveBeenNthCalledWith(1, [stableGroup.id], ['4', '5'], tx)
+    expect(usersQueriesMock.groupMemberships).toHaveBeenNthCalledWith(2, [stableGroup.id], ['2', '3', '4', '5'])
+    expect(notificationsManagerMock.create).toHaveBeenCalledTimes(2)
+    expect(notificationsManagerMock.create).toHaveBeenCalledWith(['3'], expect.objectContaining({ element: share.name }), {
+      author: user,
+      action: ACTION.ADD
+    })
+    expect(notificationsManagerMock.create).toHaveBeenCalledWith(['5'], expect.objectContaining({ element: share.name }), {
+      author: user,
+      action: ACTION.DELETE
+    })
+  })
+
   describe('updateShare group removal', () => {
     afterEach(() => {
       usersQueriesMock.groupsWhitelist.mockReset().mockResolvedValue([])
@@ -429,15 +562,18 @@ describe(SharesManager.name, () => {
       sharesQueriesMock.membersFromChildSharesPermissions.mockResolvedValue([childMember, childGroupMember])
       sharesQueriesMock.updateMember.mockResolvedValue(true)
       usersQueriesMock.groupsWhitelist.mockResolvedValue([remainingGroup.id])
-      usersQueriesMock.allUserIdsFromGroupsAndSubGroups.mockResolvedValueOnce([alice.id])
-      if (insertedGroup) usersQueriesMock.allUserIdsFromGroupsAndSubGroups.mockResolvedValueOnce([alice.id])
       usersQueriesMock.groupMemberships
         .mockResolvedValueOnce([{ userId: alice.id, groupId: removedGroup.id }])
         .mockResolvedValueOnce(remainingGroupMembership ? [{ userId: alice.id, groupId: remainingGroup.id }] : [])
+        .mockResolvedValueOnce([{ userId: alice.id, groupId: removedGroup.id }])
+      if (!insertedGroup) {
+        usersQueriesMock.groupMemberships.mockResolvedValueOnce(remainingGroupMembership ? [{ userId: alice.id, groupId: remainingGroup.id }] : [])
+      }
       for (const member of requestedMembers) vi.mocked(intersectPermissions).mockReturnValueOnce(member.permissions)
       vi.mocked(permissionsUtils.removePermissions).mockReturnValue(SPACE_OPERATION.ADD)
       await service.updateShare(user, share.id, createOrUpdateShareSchema.parse({ name: share.name, members: requestedMembers }))
 
+      expect(notificationsManagerMock.create).not.toHaveBeenCalled()
       expect(sharesQueriesMock.clearCacheIdentities).toHaveBeenCalledExactlyOnceWith()
       if (remainingGroupMembership && !insertedGroup) {
         expect(sharesQueriesMock.updateMember).not.toHaveBeenCalled()
@@ -476,11 +612,12 @@ describe(SharesManager.name, () => {
       },
       applied: [{ action: ACTION.DELETE, member: { id: removedAdmin.id, type: removedAdmin.type } }]
     })
-    usersQueriesMock.adminUserIds.mockResolvedValueOnce([removedAdmin.id])
+    usersQueriesMock.adminUserIds.mockResolvedValueOnce([removedAdmin.id]).mockResolvedValueOnce([removedAdmin.id])
     await service.updateShare(admin, share.id, createOrUpdateShareSchema.parse({ name: share.name, externalPath: share.externalPath }))
 
     expect(sharesQueriesMock.sharesCascadingFromChildren).not.toHaveBeenCalled()
     expect(sharesQueriesMock.membersFromChildSharesPermissions).not.toHaveBeenCalled()
+    expect(notificationsManagerMock.create).not.toHaveBeenCalled()
   })
 
   it('waits for invalidation of the revoked permissions before returning the updated share', async () => {
@@ -947,7 +1084,7 @@ describe(SharesManager.name, () => {
       expect(logError).toHaveBeenCalledWith(expect.objectContaining({ msg: expect.stringContaining(cleanupError.message) }))
     })
 
-    it('invalidates all branch permissions together and only notifies direct members after deletion', async () => {
+    it('notifies descendant owners and deduplicates direct and group recipients after deletion', async () => {
       const share = { id: '456', ownerId: user.id, alias: 'share', name: 'Share', parentId: null, shareExternalId: null, userId: null }
       const child = {
         id: '51',
@@ -967,19 +1104,60 @@ describe(SharesManager.name, () => {
         shareExternalId: share.id,
         userId: null
       }
-      sharesQueriesMock.sharesCascadingFromShares.mockResolvedValueOnce([share, child, { ...child, userId: '3' }, leaf])
+      sharesQueriesMock.sharesCascadingFromShares.mockResolvedValueOnce([share, { ...child, groupId: '20' }, { ...child, userId: '3' }, leaf])
       sharesQueriesMock.deleteShare.mockResolvedValueOnce(true).mockResolvedValueOnce(true).mockResolvedValueOnce(true)
+      usersQueriesMock.groupMemberships.mockResolvedValueOnce([
+        { groupId: '20', userId: '3' },
+        { groupId: '20', userId: '4' },
+        { groupId: '20', userId: user.id }
+      ])
 
       await service.deleteShare(user, share.id, true)
 
       expect(sharesQueriesMock.clearCachePermissionEntries).toHaveBeenCalledExactlyOnceWith(new Set([share.alias, child.alias, leaf.alias]))
-      expect(notificationsManagerMock.create).toHaveBeenCalledExactlyOnceWith(['3'], expect.objectContaining({ element: child.name }), {
+      expect(usersQueriesMock.groupMemberships).toHaveBeenCalledExactlyOnceWith(['20'], undefined, tx)
+      expect(notificationsManagerMock.create).toHaveBeenCalledTimes(2)
+      expect(notificationsManagerMock.create).toHaveBeenCalledWith(['3', '4', child.ownerId], expect.objectContaining({ element: child.name }), {
+        author: undefined,
+        action: ACTION.DELETE
+      })
+      expect(notificationsManagerMock.create).toHaveBeenCalledWith([leaf.ownerId], expect.objectContaining({ element: leaf.name }), {
         author: undefined,
         action: ACTION.DELETE
       })
       expect(sharesQueriesMock.clearCachePermissionEntries.mock.invocationCallOrder[0]).toBeLessThan(
         notificationsManagerMock.create.mock.invocationCallOrder[0]
       )
+    })
+
+    it('notifies a reshare owner only once with the neutral message when another owner deletes it', async () => {
+      const child = { id: '51', ownerId: '2', alias: 'child', name: 'Child share', parentId: '40', userId: '2', linkId: null }
+      sharesQueriesMock.childExistsForShareOwner.mockResolvedValueOnce(true)
+      sharesQueriesMock.sharesCascadingFromShares.mockResolvedValueOnce([child])
+      sharesQueriesMock.deleteShare.mockResolvedValueOnce(true)
+
+      await service.deleteChildShare(user, child.parentId, child.id)
+
+      expect(notificationsManagerMock.create).toHaveBeenCalledExactlyOnceWith(
+        [child.ownerId],
+        expect.objectContaining({ element: child.name, event: NOTIFICATION_APP_EVENT.SHARES_WITHOUT_OWNER[ACTION.DELETE] }),
+        { author: undefined, action: ACTION.DELETE }
+      )
+    })
+
+    it('notifies a member without sending a separate owner notification when deleting the shared file', async () => {
+      const child = { id: '51', ownerId: '2', alias: 'child', name: 'Child share', parentId: '40', userId: '3', linkId: null }
+      sharesQueriesMock.fileDeletionDependencies.mockResolvedValueOnce({ shares: [child], spaceAliases: [] })
+      sharesQueriesMock.deleteShare.mockResolvedValueOnce(true)
+
+      await service.inPermissionTransaction((transaction) =>
+        service.removeSharesFromFile({ path: 'example.txt', inTrash: false }, false, transaction)
+      )
+
+      expect(notificationsManagerMock.create).toHaveBeenCalledExactlyOnceWith(['3'], expect.objectContaining({ element: child.name }), {
+        author: undefined,
+        action: ACTION.DELETE
+      })
     })
 
     it('keeps all link homes when a descendant guest account deletion fails', async () => {
